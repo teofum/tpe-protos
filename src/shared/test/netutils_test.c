@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "netutils.h"
+#include <shared/netutils.h>
 
 START_TEST(test_sockaddr_to_human_ipv4) {
   char buff[50] = {0};

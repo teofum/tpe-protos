@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "parser_utils.h"
+#include <shared/parser_utils.h>
 
 static void assert_eq(const unsigned type, const int c,
                       const struct parser_event *e) {

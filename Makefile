@@ -7,14 +7,26 @@ SRC_DIR			= src
 OUT_DIR			= out
 BUILD_DIR		= build
 TEST_DIR		= $(BUILD_DIR)/test
+CLIENT_DIR	= $(BUILD_DIR)/client
+SERVER_DIR	= $(BUILD_DIR)/server
+SHARED_DIR	= $(BUILD_DIR)/shared
 
-OUTPUT			= $(OUT_DIR)/tpe
+SERVER			= $(OUT_DIR)/server
+CLIENT			= $(OUT_DIR)/client
 
-SOURCES = $(filter-out %_test.c,$(wildcard $(SRC_DIR)/*.c))
-HEADERS = $(wildcard $(SRC_DIR)/*.h)
-OBJECTS = $(foreach I,$(notdir $(SOURCES:.c=.o)),$(BUILD_DIR)/$I)
+CLIENT_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/client/*.c))
+CLIENT_HEADERS	= $(wildcard $(SRC_DIR)/client/*.h)
+CLIENT_OBJECTS	= $(foreach I,$(notdir $(CLIENT_SOURCES:.c=.o)),$(BUILD_DIR)/client/$I)
 
-TEST_SOURCES 	= $(filter %_test.c,$(wildcard $(SRC_DIR)/*.c))
+SERVER_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/server/*.c))
+SERVER_HEADERS	= $(wildcard $(SRC_DIR)/server/*.h)
+SERVER_OBJECTS	= $(foreach I,$(notdir $(SERVER_SOURCES:.c=.o)),$(BUILD_DIR)/server/$I)
+
+SHARED_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/shared/*.c))
+SHARED_HEADERS	= $(wildcard $(SRC_DIR)/shared/*.h)
+SHARED_OBJECTS	= $(foreach I,$(notdir $(SHARED_SOURCES:.c=.o)),$(BUILD_DIR)/shared/$I)
+
+TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*.c)
 TEST_BINARIES = $(foreach I,$(notdir $(TEST_SOURCES:_test.c=_test)),$(TEST_DIR)/$I)
 
 # Make all targets in the docker container
@@ -22,9 +34,15 @@ TEST_BINARIES = $(foreach I,$(notdir $(TEST_SOURCES:_test.c=_test)),$(TEST_DIR)/
 remote:
 	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make all
 
-# Run in the docker container
-run:
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev $(OUTPUT)
+# Run server in the docker container
+serve:
+	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make $(SERVER)
+	docker compose run -q --rm --user "$(id -u):$(id -g)" dev $(SERVER)
+
+# Run client in the docker container
+connect:
+	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make $(CLIENT)
+	docker compose run -q --rm --user "$(id -u):$(id -g)" dev $(CLIENT)
 
 # Run tests in the docker container
 test:
@@ -33,37 +51,55 @@ test:
 
 build_tests: $(TEST_BINARIES)
 
-all: $(OUTPUT)
+all: $(SERVER) $(CLIENT)
 
-$(OUTPUT): $(LOADEROBJECT) $(OBJECTS) | $(OUT_DIR)
-	$(LD) $(LDFLAGS) -o $(OUTPUT) $(OBJECTS)
+$(SERVER): $(SERVER_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
+	$(LD) $(LDFLAGS) -o $(SERVER) $(SERVER_OBJECTS) $(SHARED_OBJECTS)
 
-$(TEST_DIR)/buffer_test: $(SRC_DIR)/buffer_test.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) $^ $(CHECK_LIBS) -o $@
+$(CLIENT): $(CLIENT_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
+	$(LD) $(LDFLAGS) -o $(CLIENT) $(CLIENT_OBJECTS) $(SHARED_OBJECTS)
 
-$(TEST_DIR)/netutils_test: $(SRC_DIR)/netutils_test.c $(SRC_DIR)/netutils.c $(SRC_DIR)/buffer.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) $^ $(CHECK_LIBS) -o $@
+$(TEST_DIR)/buffer_test: $(SRC_DIR)/shared/test/buffer_test.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/parser_test: $(SRC_DIR)/parser_test.c $(SRC_DIR)/parser.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) $^ $(CHECK_LIBS) -o $@
+$(TEST_DIR)/netutils_test: $(SRC_DIR)/shared/test/netutils_test.c $(SRC_DIR)/shared/netutils.c $(SRC_DIR)/shared/buffer.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/parser_utils_test: $(SRC_DIR)/parser_utils_test.c $(SRC_DIR)/parser_utils.c $(SRC_DIR)/parser.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) $^ $(CHECK_LIBS) -o $@
+$(TEST_DIR)/parser_test: $(SRC_DIR)/shared/test/parser_test.c $(SRC_DIR)/shared/parser.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/selector_test: $(SRC_DIR)/selector_test.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) $^ $(CHECK_LIBS) -o $@
+$(TEST_DIR)/parser_utils_test: $(SRC_DIR)/shared/test/parser_utils_test.c $(SRC_DIR)/shared/parser_utils.c $(SRC_DIR)/shared/parser.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/stm_test: $(SRC_DIR)/stm_test.c $(SRC_DIR)/stm.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) $^ $(CHECK_LIBS) -o $@
+$(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(HEADERS) | $(BUILD_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -I$(dir $<) -c $< -o $@
+$(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
+
+$(CLIENT_DIR)/%.o: $(SRC_DIR)/client/%.c $(CLIENT_HEADERS) $(SHARED_HEADERS) | $(CLIENT_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
+
+$(SERVER_DIR)/%.o: $(SRC_DIR)/server/%.c $(SERVER_HEADERS) $(SHARED_HEADERS) | $(SERVER_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
+
+$(SHARED_DIR)/%.o: $(SRC_DIR)/shared/%.c $(SHARED_HEADERS) | $(SHARED_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
 
 $(OUT_DIR):
 	mkdir -p $(OUT_DIR)
 
 $(TEST_DIR): $(BUILD_DIR)
 	mkdir -p $(TEST_DIR)
+
+$(CLIENT_DIR): $(BUILD_DIR)
+	mkdir -p $(CLIENT_DIR)
+
+$(SERVER_DIR): $(BUILD_DIR)
+	mkdir -p $(SERVER_DIR)
+
+$(SHARED_DIR): $(BUILD_DIR)
+	mkdir -p $(SHARED_DIR)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
@@ -77,4 +113,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean run report watch_report remote run_remote
+.PHONY: clean serve connect test report watch_report remote

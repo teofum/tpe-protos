@@ -1,6 +1,6 @@
-#include "selector.h"
-#include "stm.h"
 #include <check.h>
+#include <shared/selector.h>
+#include <shared/stm.h>
 #include <stdbool.h>
 #include <stdlib.h>
 
