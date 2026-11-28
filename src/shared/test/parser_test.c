@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "parser.h"
+#include <shared/parser.h>
 
 // definición de maquina
 
