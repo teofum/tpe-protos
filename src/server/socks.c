@@ -24,51 +24,43 @@ struct socks_server {
 static void _passive_accept(selector_key *key) {}
 
 static fd_handler _passive_handler = {
-    .handle_read = _passive_accept,
-    .handle_write = NULL,
-    .handle_close = NULL,
+  .handle_read = _passive_accept,
+  .handle_write = NULL,
+  .handle_close = NULL,
 };
 
 socks_server *socks_init() {
   // Initialize passive socket to accept connections
   i32 passive = socket(AF_INET, SOCK_STREAM, 0);
-  if (passive == -1)
-    goto on_error;
+  if (passive == -1) goto on_error;
 
   struct sockaddr srv_addr;
-  if (!build_sockaddr("127.0.0.1", 1080, &srv_addr))
-    goto on_error;
+  if (!build_sockaddr("127.0.0.1", 1080, &srv_addr)) goto on_error;
 
-  if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0)
-    goto on_error;
+  if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0) goto on_error;
 
-  if (listen(passive, 10) != 0)
-    goto on_error;
+  if (listen(passive, 10) != 0) goto on_error;
 
   selector_fd_set_nio(passive);
 
   fd_selector s = selector_new(FD_SETSIZE);
-  if (!s)
-    goto on_error;
+  if (!s) goto on_error;
 
   selector_status ss =
-      selector_register(s, passive, &_passive_handler, OP_READ, NULL);
-  if (ss != SELECTOR_SUCCESS)
-    goto on_error;
+    selector_register(s, passive, &_passive_handler, OP_READ, NULL);
+  if (ss != SELECTOR_SUCCESS) goto on_error;
 
   socks_server *srv = new (socks_server);
-  *srv = (socks_server){
-      .passive_fd = passive,
-      .selector = s,
+  *srv = (socks_server) {
+    .passive_fd = passive,
+    .selector = s,
   };
 
   return srv;
 
 on_error:
-  if (s)
-    selector_destroy(s);
-  if (passive != -1)
-    close(passive);
+  if (s) selector_destroy(s);
+  if (passive != -1) close(passive);
   return NULL;
 }
 

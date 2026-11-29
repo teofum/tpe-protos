@@ -37,14 +37,14 @@ inline uint8_t *buffer_read_ptr(buffer *b, size_t *nbyte) {
 
 inline void buffer_write_adv(buffer *b, const ssize_t bytes) {
   if (bytes > -1) {
-    b->write += (size_t)bytes;
+    b->write += (size_t) bytes;
     assert(b->write <= b->limit);
   }
 }
 
 inline void buffer_read_adv(buffer *b, const ssize_t bytes) {
   if (bytes > -1) {
-    b->read += (size_t)bytes;
+    b->read += (size_t) bytes;
     assert(b->read <= b->write);
 
     if (b->read == b->write) {

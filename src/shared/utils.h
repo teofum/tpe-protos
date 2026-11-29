@@ -4,6 +4,6 @@
 #include <stdlib.h>
 
 // Simple memory allocation helpers
-#define new(T) ((T *)calloc(1, sizeof(T)))
+#define new(T) ((T *) calloc(1, sizeof(T)))
 
 #endif

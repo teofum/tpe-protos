@@ -73,17 +73,17 @@ struct parser_definition parser_utils_strcmpi(const char *s) {
   struct parser_state_transition **states = calloc(n + 2, sizeof(*states));
   size_t *nstates = calloc(n + 2, sizeof(*nstates));
   struct parser_state_transition *transitions =
-      calloc(3 * (n + 2), sizeof(*transitions));
+    calloc(3 * (n + 2), sizeof(*transitions));
   if (states == NULL || nstates == NULL || transitions == NULL) {
     free(states);
     free(nstates);
     free(transitions);
 
     struct parser_definition def = {
-        .start_state = 0,
-        .states_count = 0,
-        .states = NULL,
-        .states_n = NULL,
+      .start_state = 0,
+      .states_count = 0,
+      .states = NULL,
+      .states_n = NULL,
     };
     return def;
   }
@@ -121,17 +121,17 @@ struct parser_definition parser_utils_strcmpi(const char *s) {
   nstates[(n + 1)] = 1;
 
   struct parser_definition def = {
-      .start_state = 0,
-      .states_count = n + 2,
-      .states = (const struct parser_state_transition **)states,
-      .states_n = (const size_t *)nstates,
+    .start_state = 0,
+    .states_count = n + 2,
+    .states = (const struct parser_state_transition **) states,
+    .states_n = (const size_t *) nstates,
   };
 
   return def;
 }
 
 void parser_utils_strcmpi_destroy(const struct parser_definition *p) {
-  free((void *)p->states[0]);
-  free((void *)p->states);
-  free((void *)p->states_n);
+  free((void *) p->states[0]);
+  free((void *) p->states);
+  free((void *) p->states_n);
 }
