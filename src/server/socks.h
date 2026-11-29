@@ -6,20 +6,10 @@
 #include <shared/stm.h>
 #include <shared/types.h>
 
-typedef enum {
-  ST_AWAIT_GREETING,
-  ST_AWAIT_AUTH,
-  ST_REQUEST,
-  ST_RESOLVE,
-  ST_CONNECT,
-  ST_RELAY,
-  ST_DONE,
-} socks_state;
-
 typedef struct socks_session socks_session;
 typedef struct socks_server socks_server;
 
-socks_server *socks_init();
+socks_server *socks_init(fd_selector s);
 void socks_shutdown(socks_server *srv);
 
 #endif
