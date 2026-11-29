@@ -42,28 +42,27 @@ static unsigned on_write_ready(struct selector_key *key) {
   return on_read_ready(key);
 }
 
-static const struct state_definition statbl[] = {
-    {
-        .state = A,
-        .on_arrival = on_arrival,
-        .on_departure = on_departure,
-        .on_read_ready = on_read_ready,
-        .on_write_ready = on_write_ready,
-    },
-    {
-        .state = B,
-        .on_arrival = on_arrival,
-        .on_departure = on_departure,
-        .on_read_ready = on_read_ready,
-        .on_write_ready = on_write_ready,
-    },
-    {
-        .state = C,
-        .on_arrival = on_arrival,
-        .on_departure = on_departure,
-        .on_read_ready = on_read_ready,
-        .on_write_ready = on_write_ready,
-    }};
+static const struct state_def statbl[] = {{
+                                              .state = A,
+                                              .on_arrival = on_arrival,
+                                              .on_departure = on_departure,
+                                              .on_read_ready = on_read_ready,
+                                              .on_write_ready = on_write_ready,
+                                          },
+                                          {
+                                              .state = B,
+                                              .on_arrival = on_arrival,
+                                              .on_departure = on_departure,
+                                              .on_read_ready = on_read_ready,
+                                              .on_write_ready = on_write_ready,
+                                          },
+                                          {
+                                              .state = C,
+                                              .on_arrival = on_arrival,
+                                              .on_departure = on_departure,
+                                              .on_read_ready = on_read_ready,
+                                              .on_write_ready = on_write_ready,
+                                          }};
 
 // static bool init = false;
 

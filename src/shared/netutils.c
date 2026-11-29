@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "netutils.h"
+#include "shared/utils.h"
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
@@ -51,6 +52,27 @@ extern const char *sockaddr_to_human(char *buff, const size_t buffsize,
   buff[buffsize - 1] = 0;
 
   return buff;
+}
+
+static bool build_sockaddr_impl(i32 af, const char *addr, u16 port,
+                                struct sockaddr_in *sa) {
+  *sa = (struct sockaddr_in){
+      .sin_family = af,
+      .sin_port = htons(port),
+  };
+  if (inet_pton(af, addr, &sa->sin_addr) == 1) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+bool build_sockaddr(const char *addr, u16 port, struct sockaddr *sa) {
+  if (strchr(addr, ':') != NULL) {
+    return build_sockaddr_impl(AF_INET6, addr, port, (struct sockaddr_in *)sa);
+  } else {
+    return build_sockaddr_impl(AF_INET, addr, port, (struct sockaddr_in *)sa);
+  }
 }
 
 int sock_blocking_write(const int fd, buffer *b) {
