@@ -102,6 +102,11 @@ struct buffer {
 void buffer_init(buffer *b, const size_t n, uint8_t *data);
 
 /**
+ * inicializa el buffer con memoria en heap
+ */
+void buffer_inita(buffer *b, const size_t n);
+
+/**
  * Retorna un puntero donde se pueden escribir hasta `*nbytes`.
  * Se debe notificar mediante la función `buffer_write_adv'
  */

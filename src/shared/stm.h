@@ -21,26 +21,27 @@
  * de selector.c.
  */
 
+typedef struct state_machine state_machine;
+typedef struct state_def state_def;
+typedef struct selector_key selector_key;
+
 struct state_machine {
   /** declaración de cual es el estado inicial */
   unsigned initial;
   /**
    * declaracion de los estados: deben estar ordenados segun .[].state.
    */
-  const struct state_definition *states;
+  const struct state_def *states;
   /** cantidad de estados */
   unsigned max_state;
   /** estado actual */
-  const struct state_definition *current;
+  const struct state_def *current;
 };
-
-// TODO use this typedef
-typedef struct selector_key *pselector_key;
 
 /**
  * definición de un estado de la máquina de estados
  */
-struct state_definition {
+struct state_def {
   /**
    * identificador del estado: típicamente viene de un enum que arranca
    * desde 0 y no es esparso.
@@ -48,33 +49,33 @@ struct state_definition {
   unsigned state;
 
   /** ejecutado al arribar al estado */
-  void (*on_arrival)(const unsigned state, struct selector_key *key);
+  void (*on_arrival)(const unsigned state, selector_key *key);
   /** ejecutado al salir del estado */
-  void (*on_departure)(const unsigned state, struct selector_key *key);
+  void (*on_departure)(const unsigned state, selector_key *key);
   /** ejecutado cuando hay datos disponibles para ser leidos */
-  unsigned (*on_read_ready)(struct selector_key *key);
+  unsigned (*on_read_ready)(selector_key *key);
   /** ejecutado cuando hay datos disponibles para ser escritos */
-  unsigned (*on_write_ready)(struct selector_key *key);
+  unsigned (*on_write_ready)(selector_key *key);
   /** ejecutado cuando hay una resolución de nombres lista */
-  unsigned (*on_block_ready)(struct selector_key *key);
+  unsigned (*on_block_ready)(selector_key *key);
 };
 
 /** inicializa el la máquina */
-void stm_init(struct state_machine *stm);
+void stm_init(state_machine *stm);
 
 /** obtiene el identificador del estado actual */
-unsigned stm_state(struct state_machine *stm);
+unsigned stm_state(state_machine *stm);
 
 /** indica que ocurrió el evento read. retorna nuevo id de nuevo estado. */
-unsigned stm_handler_read(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_read(state_machine *stm, selector_key *key);
 
 /** indica que ocurrió el evento write. retorna nuevo id de nuevo estado. */
-unsigned stm_handler_write(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_write(state_machine *stm, selector_key *key);
 
 /** indica que ocurrió el evento block. retorna nuevo id de nuevo estado. */
-unsigned stm_handler_block(struct state_machine *stm, struct selector_key *key);
+unsigned stm_handler_block(state_machine *stm, selector_key *key);
 
 /** indica que ocurrió el evento close. retorna nuevo id de nuevo estado. */
-void stm_handler_close(struct state_machine *stm, struct selector_key *key);
+void stm_handler_close(state_machine *stm, selector_key *key);
 
 #endif

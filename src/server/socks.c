@@ -1,0 +1,182 @@
+#include <assert.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+
+#include <server/state_hello.h>
+#include <shared/buffer.h>
+#include <shared/netutils.h>
+#include <shared/selector.h>
+#include <shared/stm.h>
+#include <shared/types.h>
+#include <shared/utils.h>
+
+#include "socks.h"
+
+/* -- Types ----------------------------------------------------------------- */
+
+struct socks_server {
+  i32 passive_fd;
+  fd_selector selector;
+};
+
+static void session_destroy(socks_session *ses);
+
+/* -- Session handlers ------------------------------------------------------ */
+
+static void session_finish(selector_key *key) {
+  socks_session *session = get_session(key);
+  if (session->client_fd != -1) {
+    selector_unregister_fd(key->s, session->client_fd);
+  }
+  if (session->remote_fd != -1) {
+    selector_unregister_fd(key->s, session->remote_fd);
+  }
+}
+
+static void session_read_handler(selector_key *key) {
+  state_machine *stm = &get_session(key)->stm;
+  socks_state st = stm_handler_read(stm, key);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+}
+
+static void session_write_handler(selector_key *key) {
+  state_machine *stm = &get_session(key)->stm;
+  socks_state st = stm_handler_write(stm, key);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+}
+
+static void session_block_handler(selector_key *key) {
+  state_machine *stm = &get_session(key)->stm;
+  socks_state st = stm_handler_read(stm, key);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+}
+
+static void session_close_handler(selector_key *key) {
+  session_destroy(get_session(key));
+}
+
+static fd_handler session_handler = {
+  .handle_read = session_read_handler,
+  .handle_write = session_write_handler,
+  .handle_block = session_block_handler,
+  .handle_close = session_close_handler,
+};
+
+/* -- Session state handlers ------------------------------------------------ */
+
+/* -- Session states -------------------------------------------------------- */
+/* Naming convention: sh_<state>_<event>
+ *  sh stands for "state handler"
+ *  <state> is a short name representing the state
+ *  <event> is one of: begin, end, read, write, block
+ * begin/end are mandatory for all states and handle transitions.
+ * Each state may have one or more of read/write/block.
+ */
+
+static const state_def session_states[N_SOCKS_STATES] = {
+  [ST_HELLO] = {
+    .state = ST_HELLO,
+    .on_arrival = sh_hello_begin,
+    .on_departure = sh_hello_end,
+    .on_read_ready = sh_hello_read,
+  },
+};
+
+/* -- Session lifecycle ----------------------------------------------------- */
+
+static void session_destroy(socks_session *ses) {
+  if (ses->client_fd != -1) close(ses->client_fd);
+  if (ses->remote_fd != -1) close(ses->remote_fd);
+  free(ses);
+}
+
+static socks_session *session_new(i32 client_fd, fd_selector s) {
+  // Create session
+  socks_session *session = new(socks_session);
+  *session = (socks_session){
+    .client_fd = client_fd,
+    .remote_fd = -1,
+    .stm = {
+      .max_state = N_SOCKS_STATES - 1,
+      .initial = ST_HELLO,
+      .states = session_states,
+    },
+  };
+  stm_init(&session->stm);
+
+  // Register session with the selector
+  selector_status ss =
+    selector_register(s, client_fd, &session_handler, OP_READ, session);
+  if (ss != SELECTOR_SUCCESS) {
+    session_destroy(session);
+    return NULL;
+  }
+
+  return session;
+}
+
+/* -- Passive socket handlers ----------------------------------------------- */
+
+static void passive_accept(selector_key *key) {
+  struct sockaddr client_addr;
+  socklen_t client_addr_len = sizeof(client_addr);
+
+  i32 client_fd = accept(key->fd, &client_addr, &client_addr_len);
+  if (client_fd == -1) goto on_error;
+
+  socks_session *session = session_new(client_fd, key->s);
+  if (!session) goto on_error;
+
+  return;
+
+on_error:
+  if (client_fd != -1) close(client_fd);
+}
+
+static fd_handler passive_handler = {
+  .handle_read = passive_accept,
+  .handle_write = NULL,
+  .handle_close = NULL,
+};
+
+/* -- Server lifecycle ------------------------------------------------------ */
+
+socks_server *socks_init(fd_selector s) {
+  assert(s != NULL); // Obviously
+
+  // Initialize passive socket to accept connections
+  i32 passive = socket(AF_INET, SOCK_STREAM, 0);
+  if (passive == -1) goto on_error;
+
+  struct sockaddr srv_addr;
+  if (!build_sockaddr("127.0.0.1", 1080, &srv_addr)) goto on_error;
+  if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0) goto on_error;
+  if (listen(passive, 10) != 0) goto on_error;
+
+  selector_fd_set_nio(passive);
+
+  // Register the passive socket with the selector
+  selector_status ss =
+    selector_register(s, passive, &passive_handler, OP_READ, NULL);
+  if (ss != SELECTOR_SUCCESS) goto on_error;
+
+  // Create the server
+  socks_server *srv = new(socks_server);
+  *srv = (socks_server){
+    .passive_fd = passive,
+    .selector = s,
+  };
+
+  return srv;
+
+on_error:
+  if (passive != -1) close(passive);
+  return NULL;
+}
+
+void socks_shutdown(socks_server *srv) {
+  close(srv->passive_fd);
+  selector_unregister_fd(srv->selector, srv->passive_fd);
+  // free(srv->sessions);
+  free(srv);
+}

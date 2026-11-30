@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "buffer.h"
+#include "types.h"
+#include "utils.h"
 
 inline void buffer_reset(buffer *b) {
   b->read = b->data;
@@ -15,6 +17,12 @@ inline void buffer_reset(buffer *b) {
 
 void buffer_init(buffer *b, const size_t n, uint8_t *data) {
   b->data = data;
+  buffer_reset(b);
+  b->limit = b->data + n;
+}
+
+void buffer_inita(buffer *b, const size_t n) {
+  b->data = new_array(u8, n);
   buffer_reset(b);
   b->limit = b->data + n;
 }
@@ -37,14 +45,14 @@ inline uint8_t *buffer_read_ptr(buffer *b, size_t *nbyte) {
 
 inline void buffer_write_adv(buffer *b, const ssize_t bytes) {
   if (bytes > -1) {
-    b->write += (size_t)bytes;
+    b->write += (size_t) bytes;
     assert(b->write <= b->limit);
   }
 }
 
 inline void buffer_read_adv(buffer *b, const ssize_t bytes) {
   if (bytes > -1) {
-    b->read += (size_t)bytes;
+    b->read += (size_t) bytes;
     assert(b->read <= b->write);
 
     if (b->read == b->write) {

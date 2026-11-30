@@ -1,0 +1,6 @@
+# Makes clangd on macOS shut up about gotos
+# This is only an error in C++, so this seems to be a clangd bug
+Diagnostics:
+  Suppress:
+    - goto_into_protected_scope
+    - err_goto_into_protected_scope

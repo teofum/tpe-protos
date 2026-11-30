@@ -4,8 +4,10 @@
 #include <netinet/in.h>
 
 #include "buffer.h"
+#include "types.h"
 
 #define SOCKADDR_TO_HUMAN_MIN (INET6_ADDRSTRLEN + 5 + 1)
+
 /**
  * Describe de forma humana un sockaddr:
  *
@@ -17,8 +19,11 @@
  * @param nport puerto en network byte order
  *
  */
-const char *sockaddr_to_human(char *buff, const size_t buffsize,
-                              const struct sockaddr *addr);
+const char *sockaddr_to_human(
+  char *buff, const size_t buffsize, const struct sockaddr *addr
+);
+
+bool build_sockaddr(const char *addr, u16 port, struct sockaddr *sa);
 
 /**
  * Escribe n bytes de buff en fd de forma bloqueante

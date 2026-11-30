@@ -63,7 +63,7 @@ selector_status selector_init(const struct selector_init *c) {
   //  March 24, 2006
   selector_status ret = SELECTOR_SUCCESS;
   struct sigaction act = {
-      .sa_handler = wake_handler,
+    .sa_handler = wake_handler,
   };
 
   // 0. calculamos mascara para evitar que se interrumpa antes de llegar al
@@ -174,9 +174,7 @@ static size_t next_capacity(const size_t n) {
   tmp = 1UL << bits;
 
   assert(tmp >= n);
-  if (tmp > ITEMS_MAX_SIZE) {
-    tmp = ITEMS_MAX_SIZE;
-  }
+  if (tmp > ITEMS_MAX_SIZE) { tmp = ITEMS_MAX_SIZE; }
 
   return tmp + 1;
 }
@@ -189,9 +187,7 @@ static inline void item_init(struct item *item) { item->fd = FD_UNUSED; }
  */
 static void items_init(fd_selector s, const size_t last) {
   assert(last <= s->fd_size);
-  for (size_t i = last; i < s->fd_size; i++) {
-    item_init(s->fds + i);
-  }
+  for (size_t i = last; i < s->fd_size; i++) { item_init(s->fds + i); }
 }
 
 /**
@@ -202,9 +198,7 @@ static int items_max_fd(fd_selector s) {
   for (int i = 0; i <= s->max_fd; i++) {
     struct item *item = s->fds + i;
     if (ITEM_USED(item)) {
-      if (item->fd > max) {
-        max = item->fd;
-      }
+      if (item->fd > max) { max = item->fd; }
     }
   }
   return max;
@@ -215,13 +209,9 @@ static void items_update_fdset_for_fd(fd_selector s, const struct item *item) {
   FD_CLR(item->fd, &s->master_w);
 
   if (ITEM_USED(item)) {
-    if (item->interest & OP_READ) {
-      FD_SET(item->fd, &(s->master_r));
-    }
+    if (item->interest & OP_READ) { FD_SET(item->fd, &(s->master_r)); }
 
-    if (item->interest & OP_WRITE) {
-      FD_SET(item->fd, &(s->master_w));
-    }
+    if (item->interest & OP_WRITE) { FD_SET(item->fd, &(s->master_w)); }
   }
 }
 
@@ -296,9 +286,7 @@ void selector_destroy(fd_selector s) {
   if (s != NULL) {
     if (s->fds != NULL) {
       for (size_t i = 0; i < s->fd_size; i++) {
-        if (ITEM_USED(s->fds + i)) {
-          selector_unregister_fd(s, i);
-        }
+        if (ITEM_USED(s->fds + i)) { selector_unregister_fd(s, i); }
       }
       pthread_mutex_destroy(&s->resolution_mutex);
       struct blocking_job *j = s->resolution_jobs;
@@ -317,9 +305,10 @@ void selector_destroy(fd_selector s) {
 
 #define INVALID_FD(fd) ((fd) < 0 || (fd) >= ITEMS_MAX_SIZE)
 
-selector_status selector_register(fd_selector s, const int fd,
-                                  const fd_handler *handler,
-                                  const fd_interest interest, void *data) {
+selector_status selector_register(
+  fd_selector s, const int fd, const fd_handler *handler,
+  const fd_interest interest, void *data
+) {
   selector_status ret = SELECTOR_SUCCESS;
   // 0. validación de argumentos
   if (s == NULL || INVALID_FD(fd) || handler == NULL) {
@@ -327,12 +316,10 @@ selector_status selector_register(fd_selector s, const int fd,
     goto finally;
   }
   // 1. tenemos espacio?
-  size_t ufd = (size_t)fd;
+  size_t ufd = (size_t) fd;
   if (ufd > s->fd_size) {
     ret = ensure_capacity(s, ufd);
-    if (SELECTOR_SUCCESS != ret) {
-      goto finally;
-    }
+    if (SELECTOR_SUCCESS != ret) { goto finally; }
   }
 
   // 2. registración
@@ -347,9 +334,7 @@ selector_status selector_register(fd_selector s, const int fd,
     item->data = data;
 
     // actualizo colaterales
-    if (fd > s->max_fd) {
-      s->max_fd = fd;
-    }
+    if (fd > s->max_fd) { s->max_fd = fd; }
     items_update_fdset_for_fd(s, item);
   }
 
@@ -373,9 +358,9 @@ selector_status selector_unregister_fd(fd_selector s, const int fd) {
 
   if (item->handler->handle_close != NULL) {
     struct selector_key key = {
-        .s = s,
-        .fd = item->fd,
-        .data = item->data,
+      .s = s,
+      .fd = item->fd,
+      .data = item->data,
     };
     item->handler->handle_close(&key);
   }
@@ -409,8 +394,8 @@ finally:
   return ret;
 }
 
-selector_status selector_set_interest_key(struct selector_key *key,
-                                          fd_interest i) {
+selector_status
+selector_set_interest_key(struct selector_key *key, fd_interest i) {
   selector_status ret;
 
   if (NULL == key || NULL == key->s || INVALID_FD(key->fd)) {
@@ -429,7 +414,7 @@ selector_status selector_set_interest_key(struct selector_key *key,
 static void handle_iteration(fd_selector s) {
   int n = s->max_fd;
   struct selector_key key = {
-      .s = s,
+    .s = s,
   };
 
   for (int i = 0; i <= n; i++) {
@@ -461,7 +446,7 @@ static void handle_iteration(fd_selector s) {
 
 static void handle_block_notifications(fd_selector s) {
   struct selector_key key = {
-      .s = s,
+    .s = s,
   };
   pthread_mutex_lock(&s->resolution_mutex);
   struct blocking_job *j = s->resolution_jobs;
@@ -516,8 +501,8 @@ selector_status selector_select(fd_selector s) {
 
   s->selector_thread = pthread_self();
 
-  int fds = pselect(s->max_fd + 1, &s->slave_r, &s->slave_w, 0, &s->slave_t,
-                    &emptyset);
+  int fds =
+    pselect(s->max_fd + 1, &s->slave_r, &s->slave_w, 0, &s->slave_t, &emptyset);
   if (-1 == fds) {
     switch (errno) {
     case EAGAIN:
@@ -543,9 +528,7 @@ selector_status selector_select(fd_selector s) {
   } else {
     handle_iteration(s);
   }
-  if (ret == SELECTOR_SUCCESS) {
-    handle_block_notifications(s);
-  }
+  if (ret == SELECTOR_SUCCESS) { handle_block_notifications(s); }
 finally:
   return ret;
 }
@@ -556,9 +539,7 @@ int selector_fd_set_nio(const int fd) {
   if (flags == -1) {
     ret = -1;
   } else {
-    if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
-      ret = -1;
-    }
+    if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) { ret = -1; }
   }
   return ret;
 }
