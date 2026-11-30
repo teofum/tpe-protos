@@ -100,8 +100,6 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
       .states = session_states,
     },
   };
-  buffer_inita(&session->hs_in, 512);
-  buffer_inita(&session->hs_out, 512);
   stm_init(&session->stm);
 
   // Register session with the selector
