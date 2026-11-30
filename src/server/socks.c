@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 
+#include <server/state_hello.h>
 #include <shared/buffer.h>
 #include <shared/netutils.h>
 #include <shared/selector.h>
@@ -13,24 +14,6 @@
 
 /* -- Types ----------------------------------------------------------------- */
 
-typedef enum {
-  ST_AWAIT_GREETING,
-  ST_AWAIT_AUTH,
-  ST_REQUEST,
-  ST_RESOLVE,
-  ST_CONNECT,
-  ST_RELAY,
-  ST_ERROR,
-  ST_DONE,
-  N_SOCKS_STATES,
-} socks_state;
-
-struct socks_session {
-  i32 client_fd, remote_fd;
-  buffer c2r, r2c;
-  state_machine stm;
-};
-
 struct socks_server {
   i32 passive_fd;
   fd_selector selector;
@@ -40,17 +23,15 @@ static void session_destroy(socks_session *ses);
 
 /* -- Session handlers ------------------------------------------------------ */
 
-#define get_session(key) ((socks_session *) key->data)
-
 static void session_finish(selector_key *key) {
-  socks_session *ses = get_session(key);
-  if (ses->client_fd != -1) {
-    selector_unregister_fd(key->s, ses->client_fd);
-    close(ses->client_fd);
+  socks_session *session = get_session(key);
+  if (session->client_fd != -1) {
+    selector_unregister_fd(key->s, session->client_fd);
+    close(session->client_fd);
   }
-  if (ses->remote_fd != -1) {
-    selector_unregister_fd(key->s, ses->remote_fd);
-    close(ses->remote_fd);
+  if (session->remote_fd != -1) {
+    selector_unregister_fd(key->s, session->remote_fd);
+    close(session->remote_fd);
   }
 }
 
@@ -83,11 +64,23 @@ static fd_handler session_handler = {
   .handle_close = session_close_handler,
 };
 
+/* -- Session state handlers ------------------------------------------------ */
+
 /* -- Session states -------------------------------------------------------- */
+/* Naming convention: sh_<state>_<event>
+ *  sh stands for "state handler"
+ *  <state> is a short name representing the state
+ *  <event> is one of: begin, end, read, write, block
+ * begin/end are mandatory for all states and handle transitions.
+ * Each state may have one or more of read/write/block.
+ */
 
 static const state_def session_states[N_SOCKS_STATES] = {
-  [ST_AWAIT_GREETING] = {
-    .state = ST_AWAIT_GREETING,
+  [ST_HELLO] = {
+    .state = ST_HELLO,
+    .on_arrival = sh_hello_begin,
+    .on_departure = sh_hello_end,
+    .on_read_ready = sh_hello_read,
   },
 };
 
@@ -101,14 +94,14 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   *session = (socks_session){
     .client_fd = client_fd,
     .remote_fd = -1,
-    .c2r = NULL,
-    .r2c = NULL,
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
-      .initial = ST_AWAIT_GREETING,
+      .initial = ST_HELLO,
       .states = session_states,
     },
   };
+  buffer_inita(&session->hs_in, 512);
+  buffer_inita(&session->hs_out, 512);
   stm_init(&session->stm);
 
   // Register session with the selector

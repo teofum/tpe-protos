@@ -6,8 +6,32 @@
 #include <shared/stm.h>
 #include <shared/types.h>
 
+#define get_session(key) ((socks_session *) key->data)
+
+typedef enum {
+  ST_HELLO,
+  ST_HELLO_REPLY,
+  ST_AUTH,
+  ST_AUTH_REPLY,
+  ST_REQUEST,
+  ST_RESOLVE,
+  ST_CONNECT,
+  ST_SOCKS_REPLY,
+  ST_RELAY,
+  ST_ERROR,
+  ST_DONE,
+  N_SOCKS_STATES,
+} socks_state;
+
 typedef struct socks_session socks_session;
 typedef struct socks_server socks_server;
+
+struct socks_session {
+  i32 client_fd, remote_fd; // Sockets
+  buffer hs_in, hs_out;     // Handshake buffers
+  buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
+  state_machine stm;
+};
 
 socks_server *socks_init(fd_selector s);
 void socks_shutdown(socks_server *srv);

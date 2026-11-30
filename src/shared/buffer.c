@@ -7,6 +7,8 @@
 #include <string.h>
 
 #include "buffer.h"
+#include "types.h"
+#include "utils.h"
 
 inline void buffer_reset(buffer *b) {
   b->read = b->data;
@@ -15,6 +17,12 @@ inline void buffer_reset(buffer *b) {
 
 void buffer_init(buffer *b, const size_t n, uint8_t *data) {
   b->data = data;
+  buffer_reset(b);
+  b->limit = b->data + n;
+}
+
+void buffer_inita(buffer *b, const size_t n) {
+  b->data = new_array(u8, n);
   buffer_reset(b);
   b->limit = b->data + n;
 }
