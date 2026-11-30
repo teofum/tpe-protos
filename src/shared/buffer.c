@@ -93,3 +93,9 @@ void buffer_compact(buffer *b) {
     b->write = b->data + n;
   }
 }
+
+void buffer_autocompact(buffer *b) {
+  if (b->data == b->read) return;
+  if (b->read == b->write || (b->read - b->data) > BUF_AUTOCOMPACT_THRESHOLD(b))
+    buffer_compact(b);
+}
