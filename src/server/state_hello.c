@@ -89,7 +89,7 @@ static socks_state _next_state(sd_hello *sd) {
     return ST_HELLO;
   case DONE:
     return ST_HELLO_REPLY;
-  case ERROR:
+  default:
     return ST_ERROR;
   }
 }
