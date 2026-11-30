@@ -43,16 +43,14 @@ static bp_result _parse(buffer *input_buf, sd_hello *sd) {
   switch (sd->state) {
   case READ_VER: {
     res = bp_expect_u8(input_buf, 0x05);
-    // _parse is only called if there is input in the buffer, so we should never
-    // get BP_NEED_MORE for a one-byte read
+    if (res == BP_NEED_MORE) return res;
     sd->state = res == BP_OK ? READ_NMETHODS : ERROR;
     break;
   }
   case READ_NMETHODS: {
     res = bp_read_u8(input_buf, &sd->n_methods);
-    // _parse is only called if there is input in the buffer, so we should never
-    // get BP_NEED_MORE for a one-byte read
-    sd->state = res == BP_OK ? READ_METHODS : ERROR;
+    if (res == BP_NEED_MORE) return res;
+    sd->state = (res == BP_OK && sd->n_methods != 0) ? READ_METHODS : ERROR;
     break;
   }
   case READ_METHODS: {
