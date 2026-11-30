@@ -20,7 +20,9 @@ typedef enum {
   ST_RESOLVE,
   ST_CONNECT,
   ST_RELAY,
+  ST_ERROR,
   ST_DONE,
+  N_SOCKS_STATES,
 } socks_state;
 
 struct socks_session {
@@ -34,49 +36,112 @@ struct socks_server {
   fd_selector selector;
 };
 
+static void session_destroy(socks_session *ses);
+
 /* -- Session handlers ------------------------------------------------------ */
 
-// TODO
-static fd_handler _session_handler = {
-  .handle_read = NULL,
-  .handle_write = NULL,
-  .handle_close = NULL,
-};
+#define get_session(key) ((socks_session *) key->data)
 
-/* -- Session --------------------------------------------------------------- */
-
-static socks_session *session_new(i32 client_fd) {
-  assert(false); // TODO
+static void session_finish(selector_key *key) {
+  socks_session *ses = get_session(key);
+  if (ses->client_fd != -1) {
+    selector_unregister_fd(key->s, ses->client_fd);
+    close(ses->client_fd);
+  }
+  if (ses->remote_fd != -1) {
+    selector_unregister_fd(key->s, ses->remote_fd);
+    close(ses->remote_fd);
+  }
 }
 
-static void session_destroy(socks_session *ses) {
-  assert(false); // TODO
+static void session_read_handler(selector_key *key) {
+  state_machine *stm = &get_session(key)->stm;
+  socks_state st = stm_handler_read(stm, key);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+}
+
+static void session_write_handler(selector_key *key) {
+  state_machine *stm = &get_session(key)->stm;
+  socks_state st = stm_handler_write(stm, key);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+}
+
+static void session_block_handler(selector_key *key) {
+  state_machine *stm = &get_session(key)->stm;
+  socks_state st = stm_handler_read(stm, key);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+}
+
+static void session_close_handler(selector_key *key) {
+  session_destroy(get_session(key));
+}
+
+static fd_handler session_handler = {
+  .handle_read = session_read_handler,
+  .handle_write = session_write_handler,
+  .handle_block = session_block_handler,
+  .handle_close = session_close_handler,
+};
+
+/* -- Session states -------------------------------------------------------- */
+
+static const state_def session_states[N_SOCKS_STATES] = {
+  [ST_AWAIT_GREETING] = {
+    .state = ST_AWAIT_GREETING,
+  },
+};
+
+/* -- Session lifecycle ----------------------------------------------------- */
+
+static void session_destroy(socks_session *ses) { free(ses); }
+
+static socks_session *session_new(i32 client_fd, fd_selector s) {
+  // Create session
+  socks_session *session = new(socks_session);
+  *session = (socks_session){
+    .client_fd = client_fd,
+    .remote_fd = -1,
+    .c2r = NULL,
+    .r2c = NULL,
+    .stm = {
+      .max_state = N_SOCKS_STATES - 1,
+      .initial = ST_AWAIT_GREETING,
+      .states = session_states,
+    },
+  };
+  stm_init(&session->stm);
+
+  // Register session with the selector
+  selector_status ss =
+    selector_register(s, client_fd, &session_handler, OP_READ, session);
+  if (ss != SELECTOR_SUCCESS) {
+    session_destroy(session);
+    return NULL;
+  }
+
+  return session;
 }
 
 /* -- Passive socket handlers ----------------------------------------------- */
 
-static void _passive_accept(selector_key *key) {
+static void passive_accept(selector_key *key) {
   struct sockaddr client_addr;
   socklen_t client_addr_len = sizeof(client_addr);
 
   i32 client_fd = accept(key->fd, &client_addr, &client_addr_len);
   if (client_fd == -1) goto on_error;
 
-  socks_session *session = session_new(client_fd);
+  socks_session *session = session_new(client_fd, key->s);
   if (!session) goto on_error;
 
-  selector_status ss =
-    selector_register(key->s, client_fd, &_session_handler, OP_READ, session);
-  if (ss != SELECTOR_SUCCESS) goto on_error;
   return;
 
 on_error:
   if (client_fd != -1) close(client_fd);
-  if (session) session_destroy(session);
 }
 
-static fd_handler _passive_handler = {
-  .handle_read = _passive_accept,
+static fd_handler passive_handler = {
+  .handle_read = passive_accept,
   .handle_write = NULL,
   .handle_close = NULL,
 };
@@ -99,12 +164,12 @@ socks_server *socks_init(fd_selector s) {
 
   // Register the passive socket with the selector
   selector_status ss =
-    selector_register(s, passive, &_passive_handler, OP_READ, NULL);
+    selector_register(s, passive, &passive_handler, OP_READ, NULL);
   if (ss != SELECTOR_SUCCESS) goto on_error;
 
   // Create the server
-  socks_server *srv = new (socks_server);
-  *srv = (socks_server) {
+  socks_server *srv = new(socks_server);
+  *srv = (socks_server){
     .passive_fd = passive,
     .selector = s,
   };

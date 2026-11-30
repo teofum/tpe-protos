@@ -11,7 +11,9 @@
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
 extern const char *sockaddr_to_human(
-  char *buff, const size_t buffsize, const struct sockaddr *addr
+  char *buff,
+  const size_t buffsize,
+  const struct sockaddr *addr
 ) {
   if (addr == 0) {
     strncpy(buff, "null", buffsize);
@@ -53,9 +55,12 @@ extern const char *sockaddr_to_human(
 }
 
 static bool build_sockaddr_impl(
-  i32 af, const char *addr, u16 port, struct sockaddr_in *sa
+  i32 af,
+  const char *addr,
+  u16 port,
+  struct sockaddr_in *sa
 ) {
-  *sa = (struct sockaddr_in) {
+  *sa = (struct sockaddr_in){
     .sin_family = af,
     .sin_port = htons(port),
   };
