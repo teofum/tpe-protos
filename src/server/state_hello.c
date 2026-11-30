@@ -125,7 +125,8 @@ socks_state sh_hello_read(selector_key *key) {
   // Parse available data
   sd_hello *sd = session->state_data.hello;
   while (buffer_can_read(&session->hs_in)) {
-    _parse(&session->hs_in, sd);
+    bp_result res = _parse(&session->hs_in, sd);
+    if (res == BP_NEED_MORE) return ST_HELLO;
     if (sd->state == DONE || sd->state == ERROR) break;
   }
 

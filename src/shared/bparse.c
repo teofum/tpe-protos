@@ -14,6 +14,7 @@ bp_result bp_read_u8(buffer *buf, u8 *out) {
   if (avail < 1) return BP_NEED_MORE;
 
   *out = read[0];
+  buffer_read_adv(buf, 1);
   return BP_OK;
 }
 
@@ -30,6 +31,7 @@ bp_result bp_read_u8_array(buffer *buf, usize n, usize *out_n, u8 *out_data) {
   u8 *read = buffer_read_ptr(buf, &avail);
   *out_n = min(avail, n);
   memcpy(out_data, read, *out_n);
+  buffer_read_adv(buf, *out_n);
 
   return (avail < n) ? BP_NEED_MORE : BP_OK;
 }
@@ -44,6 +46,7 @@ bp_result bp_read_u8_var(buffer *buf, u8 *out_n, u8 **out_data) {
 
   *out_data = malloc(*out_n);
   memcpy(*out_data, read, *out_n);
+  buffer_read_adv(buf, *out_n);
   return BP_OK;
 }
 
@@ -59,6 +62,7 @@ bp_result bp_read_string(buffer *buf, char **out) {
   *out = malloc(len + 1);
   memcpy(*out, read, len);
   (*out)[len] = 0;
+  buffer_read_adv(buf, len);
   return BP_OK;
 }
 
