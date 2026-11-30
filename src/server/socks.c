@@ -27,11 +27,9 @@ static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
   if (session->client_fd != -1) {
     selector_unregister_fd(key->s, session->client_fd);
-    close(session->client_fd);
   }
   if (session->remote_fd != -1) {
     selector_unregister_fd(key->s, session->remote_fd);
-    close(session->remote_fd);
   }
 }
 
@@ -86,7 +84,11 @@ static const state_def session_states[N_SOCKS_STATES] = {
 
 /* -- Session lifecycle ----------------------------------------------------- */
 
-static void session_destroy(socks_session *ses) { free(ses); }
+static void session_destroy(socks_session *ses) {
+  if (ses->client_fd != -1) close(ses->client_fd);
+  if (ses->remote_fd != -1) close(ses->remote_fd);
+  free(ses);
+}
 
 static socks_session *session_new(i32 client_fd, fd_selector s) {
   // Create session
