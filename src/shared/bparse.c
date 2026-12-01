@@ -36,36 +36,6 @@ bp_result bp_read_u8_array(buffer *buf, usize n, usize *out_n, u8 *out_data) {
   return (avail < n) ? BP_NEED_MORE : BP_OK;
 }
 
-bp_result bp_read_u8_var(buffer *buf, u8 *out_n, u8 **out_data) {
-  bp_result res = bp_read_u8(buf, out_n);
-  if (res != BP_OK) return res;
-
-  usize avail;
-  u8 *read = buffer_read_ptr(buf, &avail);
-  if (avail < *out_n) return BP_NEED_MORE;
-
-  *out_data = malloc(*out_n);
-  memcpy(*out_data, read, *out_n);
-  buffer_read_adv(buf, *out_n);
-  return BP_OK;
-}
-
-bp_result bp_read_string(buffer *buf, char **out) {
-  u8 len;
-  bp_result res = bp_read_u8(buf, &len);
-  if (res != BP_OK) return res;
-
-  usize avail;
-  u8 *read = buffer_read_ptr(buf, &avail);
-  if (avail < len) return BP_NEED_MORE;
-
-  *out = malloc(len + 1);
-  memcpy(*out, read, len);
-  (*out)[len] = 0;
-  buffer_read_adv(buf, len);
-  return BP_OK;
-}
-
 isize bp_recv(buffer *buf, i32 fd) {
   buffer_autocompact(buf); // Ensure there is space for writing
 
