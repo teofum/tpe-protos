@@ -1,0 +1,18 @@
+#ifndef MEM_HEADER
+#define MEM_HEADER
+
+#include <stdlib.h>
+
+#include <shared/types.h>
+
+/**
+ * Memory management utils
+ */
+
+// Simple memory allocation helpers
+#define new(T) ((T *) safe_calloc(1, sizeof(T)))
+#define new_array(T, n) ((T *) safe_calloc(n, sizeof(T)))
+
+void *safe_calloc(usize n, usize size);
+
+#endif

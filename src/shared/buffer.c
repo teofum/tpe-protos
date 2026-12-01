@@ -6,9 +6,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <shared/mem.h>
+#include <shared/types.h>
+
 #include "buffer.h"
-#include "types.h"
-#include "utils.h"
 
 inline void buffer_reset(buffer *b) {
   b->read = b->data;

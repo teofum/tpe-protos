@@ -3,8 +3,8 @@
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
+#include <shared/mem.h>
 #include <shared/types.h>
-#include <shared/utils.h>
 
 #include "state_hello.h"
 

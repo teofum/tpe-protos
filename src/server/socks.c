@@ -4,11 +4,11 @@
 
 #include <server/state_hello.h>
 #include <shared/buffer.h>
+#include <shared/mem.h>
 #include <shared/netutils.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
 #include <shared/types.h>
-#include <shared/utils.h>
 
 #include "socks.h"
 
