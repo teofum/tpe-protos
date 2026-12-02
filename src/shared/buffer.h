@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <unistd.h> // size_t, ssize_t
 
+#define BUF_AUTOCOMPACT_THRESHOLD(buf) ((buf->limit - buf->data) / 2)
+
 /**
  * buffer.c - buffer con acceso directo (útil para I/O) que mantiene
  *            mantiene puntero de lectura y de escritura.
@@ -128,6 +130,14 @@ void buffer_write(buffer *b, uint8_t c);
  * compacta el buffer
  */
 void buffer_compact(buffer *b);
+
+/**
+ * compacta el buffer si se cumple una de las condiciones:
+ *  - la compactación es "gratis" (no hay datos sin leer)
+ *  - los datos compactables (leídos) pasan una cierta cantidad de bytes;
+ *    esta cantidad está definida por BUF_AUTOCOMPACT_THRESHOLD
+ */
+void buffer_autocompact(buffer *b);
 
 /**
  * Reinicia todos los punteros

@@ -26,11 +26,28 @@ typedef enum {
 typedef struct socks_session socks_session;
 typedef struct socks_server socks_server;
 
+/**
+ * State data struct defs. Naming convention: sd_<state>
+ * State name should match the one used for handlers.
+ *
+ * The actual structs are defined in each state's implementation and are treated
+ * as opaque here, as their implementation should only ever be used by their
+ * corresponding state.
+ */
+typedef struct sd_hello sd_hello;
+
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   buffer hs_in, hs_out;     // Handshake buffers
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
+
   state_machine stm;
+
+  // Opaque state data used by each individual state internally.
+  // MUST be null on state transition (create on begin/destroy on end handler)
+  union {
+    sd_hello *hello;
+  } state_data;
 };
 
 socks_server *socks_init(fd_selector s);

@@ -59,10 +59,10 @@ $(SERVER): $(SERVER_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
 $(CLIENT): $(CLIENT_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
 	$(LD) $(LDFLAGS) -o $(CLIENT) $(CLIENT_OBJECTS) $(SHARED_OBJECTS)
 
-$(TEST_DIR)/buffer_test: $(SRC_DIR)/shared/test/buffer_test.c | $(TEST_DIR)
+$(TEST_DIR)/buffer_test: $(SRC_DIR)/shared/test/buffer_test.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/netutils_test: $(SRC_DIR)/shared/test/netutils_test.c $(SRC_DIR)/shared/netutils.c $(SRC_DIR)/shared/buffer.c | $(TEST_DIR)
+$(TEST_DIR)/netutils_test: $(SRC_DIR)/shared/test/netutils_test.c $(SRC_DIR)/shared/netutils.c $(SRC_DIR)/shared/buffer.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
 $(TEST_DIR)/parser_test: $(SRC_DIR)/shared/test/parser_test.c $(SRC_DIR)/shared/parser.c | $(TEST_DIR)

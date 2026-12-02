@@ -6,9 +6,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <shared/mem.h>
+#include <shared/types.h>
+
 #include "buffer.h"
-#include "types.h"
-#include "utils.h"
 
 inline void buffer_reset(buffer *b) {
   b->read = b->data;
@@ -92,4 +93,10 @@ void buffer_compact(buffer *b) {
     b->read = b->data;
     b->write = b->data + n;
   }
+}
+
+void buffer_autocompact(buffer *b) {
+  if (b->data == b->read) return;
+  if (b->read == b->write || (b->read - b->data) > BUF_AUTOCOMPACT_THRESHOLD(b))
+    buffer_compact(b);
 }
