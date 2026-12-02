@@ -1,0 +1,1 @@
+- Manejo de errores de memoria/OOM: la macro `new` aborta si `calloc` retorna `NULL`; la idea es que un OOM por lo general no es recuperable. Queda a ver (si hay tiempo) si se puede recuperar de estos errores en algunas situaciones (y por ejemplo simplemente deconectar al cliente para el que se produjo el error).
