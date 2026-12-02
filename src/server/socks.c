@@ -3,6 +3,7 @@
 #include <sys/socket.h>
 
 #include <server/state_hello.h>
+#include <server/state_hello_reply.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
@@ -74,11 +75,18 @@ static fd_handler session_handler = {
  */
 
 static const state_def session_states[N_SOCKS_STATES] = {
-  [ST_HELLO] = {
-    .state = ST_HELLO,
-    .on_arrival = sh_hello_begin,
-    .on_departure = sh_hello_end,
-    .on_read_ready = sh_hello_read,
+  [ST_HELLO] =
+    {
+      .state = ST_HELLO,
+      .on_arrival = sh_hello_begin,
+      .on_departure = sh_hello_end,
+      .on_read_ready = sh_hello_read,
+    },
+  [ST_HELLO_REPLY] = {
+    .state = ST_HELLO_REPLY,
+    .on_arrival = sh_hello_reply_begin,
+    .on_departure = sh_hello_reply_end,
+    .on_write_ready = sh_hello_reply_write,
   },
 };
 

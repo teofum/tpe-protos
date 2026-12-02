@@ -35,6 +35,7 @@ typedef struct socks_server socks_server;
  * corresponding state.
  */
 typedef struct sd_hello sd_hello;
+typedef struct sd_hello_reply sd_hello_reply;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
@@ -47,6 +48,7 @@ struct socks_session {
   // MUST be null on state transition (create on begin/destroy on end handler)
   union {
     sd_hello *hello;
+    sd_hello_reply *hello_reply;
   } state_data;
 };
 
