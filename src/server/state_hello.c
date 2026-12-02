@@ -4,11 +4,17 @@
 #include <shared/bparse.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
+#include <shared/selector.h>
 #include <shared/types.h>
 
+#include "shared/utils.h"
 #include "state_hello.h"
 
 /* -- Internal state -------------------------------------------------------- */
+
+// Acceptable authentication methods, ordered by descending priority.
+// Terminated with -1.
+static socks_auth_method acceptable_auth_methods[] = {S5A_USER_PASS, -1};
 
 typedef enum {
   READ_VER,
@@ -42,7 +48,7 @@ static bp_result _parse(buffer *input_buf, sd_hello *sd) {
 
   switch (sd->state) {
   case READ_VER: {
-    res = bp_expect_u8(input_buf, 0x05);
+    res = bp_expect_u8(input_buf, SOCKS_VER);
     if (res == BP_NEED_MORE) return res;
     sd->state = res == BP_OK ? READ_NMETHODS : ERROR;
     break;
@@ -92,23 +98,41 @@ static socks_state _next_state(sd_hello *sd) {
   }
 }
 
+/* -- Auth method choice ---------------------------------------------------- */
+
+socks_auth_method _get_auth_method(sd_hello *sd) {
+  for (u32 i = 0; acceptable_auth_methods[i] != -1; i++) {
+    for_range(j, 0, sd->n_methods) {
+      if (acceptable_auth_methods[i] == sd->methods[j]) return sd->methods[j];
+    }
+  }
+
+  return S5A_NO_ACCEPTABLE_METHODS;
+}
+
 /* -- Handlers -------------------------------------------------------------- */
 
 void sh_hello_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
-  // Initialize handshake buffers
-  // TODO free these when leaving the last state that uses them
+  // Initialize handshake input buffer
+  // TODO free when leaving the last state that uses them
   buffer_inita(&session->hs_in, 512);
-  buffer_inita(&session->hs_out, 512);
 
   // State data MUST be null on handoff
   assert(session->state_data.hello == NULL);
   session->state_data.hello = _sd_init();
+
+  // Notify read interest
+  selector_set_interest_key(key, OP_READ);
 }
 
 void sh_hello_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
+
+  // Choose an acceptable method
+  session->auth_method = _get_auth_method(session->state_data.hello);
+
   _sd_destroy(session->state_data.hello);
   session->state_data.hello = NULL;
 }
