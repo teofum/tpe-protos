@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 
+#include <server/state_auth.h>
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
 #include <shared/buffer.h>
@@ -94,6 +95,12 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_arrival = sh_hello_reply_begin,
     .on_departure = sh_hello_reply_end,
     .on_write_ready = sh_hello_reply_write,
+  },
+  [ST_AUTH] = {
+    .state = ST_AUTH,
+    .on_arrival = sh_auth_begin,
+    .on_departure = sh_auth_end,
+    .on_read_ready = sh_auth_read,
   },
 };
 // clang-format on

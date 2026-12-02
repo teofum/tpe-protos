@@ -45,12 +45,15 @@ typedef struct socks_server socks_server;
  */
 typedef struct sd_hello sd_hello;
 typedef struct sd_hello_reply sd_hello_reply;
+typedef struct sd_auth sd_auth;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   buffer hs_in, hs_out;     // Handshake buffers
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
+
   socks_auth_method auth_method;
+  bool authenticated;
 
   state_machine stm;
 
@@ -59,6 +62,7 @@ struct socks_session {
   union {
     sd_hello *hello;
     sd_hello_reply *hello_reply;
+    sd_auth *auth;
   } state_data;
 };
 
