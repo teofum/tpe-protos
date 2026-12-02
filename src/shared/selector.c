@@ -306,8 +306,11 @@ void selector_destroy(fd_selector s) {
 #define INVALID_FD(fd) ((fd) < 0 || (fd) >= ITEMS_MAX_SIZE)
 
 selector_status selector_register(
-  fd_selector s, const int fd, const fd_handler *handler,
-  const fd_interest interest, void *data
+  fd_selector s,
+  const int fd,
+  const fd_handler *handler,
+  const fd_interest interest,
+  void *data
 ) {
   selector_status ret = SELECTOR_SUCCESS;
   // 0. validación de argumentos
@@ -431,7 +434,7 @@ static void handle_iteration(fd_selector s) {
           }
         }
       }
-      if (FD_ISSET(i, &s->slave_w)) {
+      if (FD_ISSET(item->fd, &s->slave_w)) {
         if (OP_WRITE & item->interest) {
           if (0 == item->handler->handle_write) {
             assert(("OP_WRITE arrived but no handler. bug!" == 0));
@@ -535,7 +538,7 @@ finally:
 
 int selector_fd_set_nio(const int fd) {
   int ret = 0;
-  int flags = fcntl(fd, F_GETFD, 0);
+  int flags = fcntl(fd, F_GETFL, 0);
   if (flags == -1) {
     ret = -1;
   } else {
