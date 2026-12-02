@@ -2,6 +2,7 @@ LD					=	gcc
 GCC					=	gcc
 GCCFLAGS		=	-std=gnu11 -Wall -pedantic -Wno-missing-braces -Werror
 CHECK_LIBS 	= -lcheck -lsubunit -lpthread -lm
+DOCKER_USER	= $(shell id -u):$(shell id -g)
 
 SRC_DIR			= src
 OUT_DIR			= out
@@ -26,28 +27,28 @@ SHARED_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/shared/*.c))
 SHARED_HEADERS	= $(wildcard $(SRC_DIR)/shared/*.h)
 SHARED_OBJECTS	= $(foreach I,$(notdir $(SHARED_SOURCES:.c=.o)),$(BUILD_DIR)/shared/$I)
 
-TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*.c)
+TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*.c) $(wildcard $(SRC_DIR)/server/test/*.c)
 TEST_BINARIES = $(foreach I,$(notdir $(TEST_SOURCES:_test.c=_test)),$(TEST_DIR)/$I)
 
 # Make all targets in the docker container
 # This is the default target for convenience, to build locally use "make all"
 remote:
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make all
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev make all
 
 # Run server in the docker container
 serve:
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make $(SERVER)
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev $(SERVER)
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev make $(SERVER)
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev $(SERVER)
 
 # Run client in the docker container
 connect:
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make $(CLIENT)
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev $(CLIENT)
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev make $(CLIENT)
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev $(CLIENT)
 
 # Run tests in the docker container
 test:
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev make build_tests
-	docker compose run -q --rm --user "$(id -u):$(id -g)" dev .script/test.sh
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev make build_tests
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev .script/test.sh
 
 build_tests: $(TEST_BINARIES)
 
@@ -75,6 +76,11 @@ $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
 $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
+
+# Server state tests include their implementation .c file to access internals,
+# so they only need the shared library sources linked.
+$(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
 $(CLIENT_DIR)/%.o: $(SRC_DIR)/client/%.c $(CLIENT_HEADERS) $(SHARED_HEADERS) | $(CLIENT_DIR)
