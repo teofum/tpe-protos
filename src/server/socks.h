@@ -28,7 +28,6 @@ typedef enum {
 } socks_cmd;
 
 typedef enum {
-  S5ADDR_NONE = 0x00,
   S5ADDR_IPV4 = 0x01,
   S5ADDR_DNAME = 0x03,
   S5ADDR_IPV6 = 0x04,
@@ -39,7 +38,6 @@ typedef struct socks_address {
   union {
     u8 ipv4[IPV4_LEN];
     u8 ipv6[IPV6_LEN];
-    char *fqdn;
   };
 } socks_address;
 
@@ -80,7 +78,15 @@ struct socks_session {
 
   socks_auth_method auth_method;
   bool authenticated;
-  socks_address addr;
+
+  // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
+  // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT
+  // state, addr_count MUST be nonzero and addrs non-null.
+  u32 addr_count;
+  union {
+    socks_address *addrs;
+    char *fqdn;
+  };
 
   state_machine stm;
 

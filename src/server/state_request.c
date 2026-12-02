@@ -176,17 +176,23 @@ void sh_request_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
   sd_request *sd = session->state_data.request;
-  session->addr.type = sd->address_type;
   switch (sd->address_type) {
   case S5ADDR_IPV4:
-    memcpy(session->addr.ipv4, sd->addr, IPV4_LEN);
+    session->addr_count = 1;
+    session->addrs = new_array(socks_address, 1);
+    session->addrs[0].type = S5ADDR_IPV4;
+    memcpy(session->addrs[0].ipv4, sd->addr, IPV4_LEN);
     break;
   case S5ADDR_IPV6:
-    memcpy(session->addr.ipv6, sd->addr, IPV6_LEN);
+    session->addr_count = 1;
+    session->addrs = new_array(socks_address, 1);
+    session->addrs[0].type = S5ADDR_IPV6;
+    memcpy(session->addrs[0].ipv6, sd->addr, IPV6_LEN);
     break;
   case S5ADDR_DNAME:
     sd->addr[sd->addr_len] = 0;
-    session->addr.fqdn = strdup((char *) sd->addr);
+    session->addr_count = 0;
+    session->fqdn = strdup((char *) sd->addr);
     break;
   default:
     assert(false); // Unreachable
