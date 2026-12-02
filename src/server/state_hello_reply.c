@@ -58,6 +58,8 @@ socks_state sh_hello_reply_write(selector_key *key) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       // Can't send because TCP buffer is full; retry when socket writable
       return ST_HELLO_REPLY;
+    } else {
+      return ST_ERROR;
     }
   }
 
