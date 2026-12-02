@@ -11,7 +11,6 @@
 
 #include "state_auth.h"
 
-#define AUTH_VER 0x01
 #define AUTH_MAX_LEN 255
 
 // TODO these should live in configuration and obviously be more than one
