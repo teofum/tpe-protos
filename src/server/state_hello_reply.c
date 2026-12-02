@@ -13,6 +13,13 @@
 
 #define REPLY_SIZE 2 // Version + Method
 
+/* -- State machine logic --------------------------------------------------- */
+
+static socks_state _next_state(socks_auth_method auth_method) {
+  // Close the connection if we're returning no acceptable methods.
+  return auth_method == S5A_NO_ACCEPTABLE_METHODS ? ST_DONE : ST_AUTH;
+}
+
 /* -- Handlers -------------------------------------------------------------- */
 
 void sh_hello_reply_begin(u32 state, selector_key *key) {
@@ -65,8 +72,8 @@ socks_state sh_hello_reply_write(selector_key *key) {
 
   buffer_read_adv(&session->hs_out, bytes_sent);
   if (bytes_sent == bytes_left) {
-    selector_set_interest_key(key, OP_NOOP); // Clear write interest
-    return ST_AUTH;                          // Done
+    selector_set_interest_key(key, OP_NOOP);  // Clear write interest
+    return _next_state(session->auth_method); // Done
   }
 
   return ST_HELLO_REPLY; // More to send
