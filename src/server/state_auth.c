@@ -34,8 +34,8 @@ struct sd_auth {
   auth_state state;
   u8 uname_len, uname_read;
   u8 passwd_len, passwd_read;
-  u8 uname[AUTH_MAX_LEN];
-  u8 passwd[AUTH_MAX_LEN];
+  u8 uname[AUTH_MAX_LEN + 1];
+  u8 passwd[AUTH_MAX_LEN + 1];
 };
 
 static sd_auth *_sd_init() {
@@ -58,6 +58,7 @@ static void _sd_destroy(sd_auth *sd) {
   res = bp_read_u8_array(input_buf, left_to_read, &read, write_ptr);           \
   switch (res) {                                                               \
   case BP_OK:                                                                  \
+    buf[n_read] = 0; /* Null terminate */                                      \
     sd->state = NEXT_STATE;                                                    \
     break;                                                                     \
   case BP_NEED_MORE:                                                           \
@@ -133,10 +134,6 @@ static bool _authenticate(const sd_auth *sd) {
 
 void sh_auth_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
-
-  // Initialize handshake input buffer
-  // TODO free when leaving the last state that uses them
-  buffer_inita(&session->hs_in, 512);
 
   // State data MUST be null on handoff
   assert(session->state_data.auth == NULL);
