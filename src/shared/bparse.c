@@ -1,3 +1,4 @@
+#include <arpa/inet.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 
@@ -15,6 +16,17 @@ bp_result bp_read_u8(buffer *buf, u8 *out) {
 
   *out = read[0];
   buffer_read_adv(buf, 1);
+  return BP_OK;
+}
+
+bp_result bp_read_u16(buffer *buf, u16 *out) {
+  usize avail;
+  u8 *read = buffer_read_ptr(buf, &avail);
+  if (avail < 2) return BP_NEED_MORE;
+
+  *out = (((u16) read[0]) << 8) + read[1];
+  *out = ntohs(*out);
+  buffer_read_adv(buf, 2);
   return BP_OK;
 }
 
