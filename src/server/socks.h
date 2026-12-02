@@ -45,9 +45,7 @@ typedef struct socks_server socks_server;
  * corresponding state.
  */
 typedef struct sd_hello sd_hello;
-typedef struct sd_hello_reply sd_hello_reply;
 typedef struct sd_auth sd_auth;
-typedef struct sd_auth_reply sd_auth_reply;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
@@ -67,9 +65,7 @@ struct socks_session {
   //  3. Enforce null on state transition preventing uninitialized state bugs
   union {
     sd_hello *hello;
-    sd_hello_reply *hello_reply;
     sd_auth *auth;
-    sd_auth_reply *auth_reply;
   } state_data;
 };
 

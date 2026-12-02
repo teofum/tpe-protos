@@ -32,8 +32,6 @@ void sh_auth_reply_begin(u32 state, selector_key *key) {
   // TODO free when leaving the last state that uses them
   buffer_inita(&session->hs_out, 512);
 
-  // State data MUST be null on handoff
-  assert(session->state_data.auth_reply == NULL);
   // Auth-Reply state doesn't need any internal state
 
   // Fill out buffer with reply
