@@ -1,5 +1,6 @@
 #include <assert.h>
 
+#include <server/auth_store.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -12,10 +13,6 @@
 #include "state_auth.h"
 
 #define AUTH_MAX_LEN 255
-
-// TODO these should live in configuration and obviously be more than one
-#define AUTH_USERNAME "username"
-#define AUTH_PASSWORD "password"
 
 /* -- Internal state -------------------------------------------------------- */
 
@@ -125,9 +122,8 @@ static socks_state _next_state(const sd_auth *sd) {
 /* -- Authentication -------------------------------------------------------- */
 
 static bool _authenticate(const sd_auth *sd) {
-  // TODO replace with a proper check on a user/password store
-  return strncmp(AUTH_USERNAME, (char *) sd->uname, AUTH_MAX_LEN) == 0 &&
-         strncmp(AUTH_PASSWORD, (char *) sd->passwd, AUTH_MAX_LEN) == 0;
+  auth_result res = auth_authenticate((char *) sd->uname, (char *) sd->passwd);
+  return res == AUTH_SUCCESS;
 }
 
 /* -- Handlers -------------------------------------------------------------- */
