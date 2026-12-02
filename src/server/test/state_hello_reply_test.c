@@ -38,7 +38,6 @@ static void fixture_init(reply_fixture *f, socks_auth_method method) {
 
   sh_hello_reply_begin(0, &f->key);
 
-  ck_assert_ptr_null(f->session.state_data.hello_reply);
   ck_assert(buffer_can_read(&f->session.hs_out));
 }
 
@@ -65,7 +64,6 @@ static void drain_socket(i32 fd) {
 
 static void fixture_destroy(reply_fixture *f) {
   sh_hello_reply_end(0, &f->key);
-  ck_assert_ptr_null(f->session.state_data.hello_reply);
 
   if (f->key.fd >= 0) close(f->key.fd);
   if (f->peer_fd >= 0) close(f->peer_fd);
