@@ -57,6 +57,7 @@ static void _sd_destroy(sd_auth *sd) {
   res = bp_read_u8_array(input_buf, left_to_read, &read, write_ptr);           \
   switch (res) {                                                               \
   case BP_OK:                                                                  \
+    n_read += read;                                                            \
     buf[n_read] = 0; /* Null terminate */                                      \
     sd->state = NEXT_STATE;                                                    \
     break;                                                                     \
@@ -85,7 +86,7 @@ static bp_result _parse(buffer *input_buf, sd_auth *sd) {
     break;
   }
   case READ_UNAME: {
-    _parse_array_step(sd->uname, sd->uname_len, sd->uname_len, READ_PLEN);
+    _parse_array_step(sd->uname, sd->uname_len, sd->uname_read, READ_PLEN);
     break;
   }
   case READ_PLEN: {
@@ -95,7 +96,7 @@ static bp_result _parse(buffer *input_buf, sd_auth *sd) {
     break;
   }
   case READ_PASSWD: {
-    _parse_array_step(sd->passwd, sd->passwd_len, sd->passwd_len, DONE);
+    _parse_array_step(sd->passwd, sd->passwd_len, sd->passwd_read, DONE);
     break;
   }
   case DONE:

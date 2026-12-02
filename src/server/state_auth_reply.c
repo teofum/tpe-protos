@@ -19,8 +19,8 @@
 /* -- State machine logic --------------------------------------------------- */
 
 static socks_state _next_state(bool authenticated) {
-  // Close the connection if we're returning no acceptable methods.
-  return authenticated ? ST_DONE : ST_REQUEST;
+  // Close the connection if authentication failed.
+  return authenticated ? ST_REQUEST : ST_DONE;
 }
 
 /* -- Handlers -------------------------------------------------------------- */

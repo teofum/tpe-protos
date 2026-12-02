@@ -107,7 +107,7 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .state = ST_AUTH_REPLY,
     .on_arrival = sh_auth_reply_begin,
     .on_departure = sh_auth_reply_end,
-    .on_read_ready = sh_auth_reply_write,
+    .on_write_ready = sh_auth_reply_write,
   },
 };
 // clang-format on
