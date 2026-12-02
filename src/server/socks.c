@@ -3,6 +3,7 @@
 #include <sys/socket.h>
 
 #include <server/state_hello.h>
+#include <server/state_hello_reply.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
@@ -73,6 +74,14 @@ static fd_handler session_handler = {
  * Each state may have one or more of read/write/block.
  */
 
+/* Formatting is forced off below: clang-format breaks after the `=` of every
+ * element of a braced initializer (except the last one), i.e. turns `[X] = {`
+ * into `[X] =` + `{` on the next line. Where that brace goes is not controlled
+ * by any style option, so it can't be fixed from .clang-format.
+ * See https://github.com/llvm/llvm-project/issues/134539 (primary)
+ * and https://github.com/llvm/llvm-project/issues/59809 (related).
+ */
+// clang-format off
 static const state_def session_states[N_SOCKS_STATES] = {
   [ST_HELLO] = {
     .state = ST_HELLO,
@@ -80,7 +89,14 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_hello_end,
     .on_read_ready = sh_hello_read,
   },
+  [ST_HELLO_REPLY] = {
+    .state = ST_HELLO_REPLY,
+    .on_arrival = sh_hello_reply_begin,
+    .on_departure = sh_hello_reply_end,
+    .on_write_ready = sh_hello_reply_write,
+  },
 };
+// clang-format on
 
 /* -- Session lifecycle ----------------------------------------------------- */
 

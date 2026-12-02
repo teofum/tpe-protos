@@ -8,6 +8,15 @@
 
 #define get_session(key) ((socks_session *) key->data)
 
+#define SOCKS_VER 0x05
+
+typedef enum {
+  S5A_NONE = 0x00,
+  S5A_GSSAPI = 0x01,
+  S5A_USER_PASS = 0x02,
+  S5A_NO_ACCEPTABLE_METHODS = 0xFF,
+} socks_auth_method;
+
 typedef enum {
   ST_HELLO,
   ST_HELLO_REPLY,
@@ -40,6 +49,7 @@ struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   buffer hs_in, hs_out;     // Handshake buffers
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
+  socks_auth_method auth_method;
 
   state_machine stm;
 
