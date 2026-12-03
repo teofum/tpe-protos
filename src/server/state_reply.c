@@ -80,6 +80,9 @@ void sh_reply_end(u32 state, selector_key *key) {
 socks_state sh_reply_write(selector_key *key) {
   socks_session *session = get_session(key);
 
+  // If write interest is on for remote fd in reply state something's gone wrong
+  assert(key->fd == session->client_fd);
+
   usize bytes_left;
   u8 *read_ptr = buffer_read_ptr(&session->hs_out, &bytes_left);
 
