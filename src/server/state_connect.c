@@ -85,7 +85,12 @@ static socks_state _connect(socks_session *session, selector_key *key) {
 
     // Successful connection: add remote to session and register
     fd_interest interest = immediate_success ? OP_NOOP : OP_WRITE;
-    if (session_add_remote(session, key->s, remote_fd, interest)) break;
+    if (!session_add_remote(session, key->s, remote_fd, interest)) {
+      session->request_status = S5R_SERVFAIL;
+      continue;
+    };
+
+    break;
   }
 
   // On error, jump to error response
