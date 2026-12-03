@@ -102,15 +102,14 @@ static socks_state _confirm(socks_session *session, selector_key *key) {
   // Successful connection: jump to reply state
   if (!err) return ST_SOCKS_REPLY;
 
+  // Error: clean up
+  selector_unregister_fd(key->s, session->remote_fd);
+  close(session->remote_fd);
+  session->remote_fd = -1;
+
   // If there are more addresses, try connecting to those
   sd_connect *sd = session->state_data.connect;
   if (sd->next_addr < session->addr_count) {
-    // Clean up
-    selector_unregister_fd(key->s, session->remote_fd);
-    close(session->remote_fd);
-    session->remote_fd = -1;
-
-    // Try again
     selector_set_interest(key->s, session->client_fd, OP_WRITE);
     return ST_CONNECT;
   }
