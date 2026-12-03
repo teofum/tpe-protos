@@ -8,7 +8,8 @@
 
 #define get_session(key) ((socks_session *) key->data)
 
-#define SOCKS_VER 0x05
+#define SOCKS_VER 0x05 // SOCKS protocol version
+#define AUTH_VER 0x01  // Username/Password auth version
 
 typedef enum {
   S5A_NONE = 0x00,
@@ -44,19 +45,27 @@ typedef struct socks_server socks_server;
  * corresponding state.
  */
 typedef struct sd_hello sd_hello;
+typedef struct sd_auth sd_auth;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   buffer hs_in, hs_out;     // Handshake buffers
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
+
   socks_auth_method auth_method;
+  bool authenticated;
 
   state_machine stm;
 
   // Opaque state data used by each individual state internally.
-  // MUST be null on state transition (create on begin/destroy on end handler)
+  // MUST be null on state transition (create on begin/destroy on end handler).
+  // The indirection here costs a few allocations but lets us:
+  //  1. Allocate large state data structs only for the duration of that state
+  //  2. Make the types opaque for better encapsulation
+  //  3. Enforce null on state transition preventing uninitialized state bugs
   union {
     sd_hello *hello;
+    sd_auth *auth;
   } state_data;
 };
 

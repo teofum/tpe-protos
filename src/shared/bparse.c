@@ -3,10 +3,10 @@
 
 #include <shared/buffer.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 #include <string.h>
 
 #include "bparse.h"
-#include "shared/utils.h"
 
 bp_result bp_read_u8(buffer *buf, u8 *out) {
   usize avail;

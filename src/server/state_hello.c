@@ -85,7 +85,7 @@ static bp_result _parse(buffer *input_buf, sd_hello *sd) {
   return res;
 }
 
-static socks_state _next_state(sd_hello *sd) {
+static socks_state _next_state(const sd_hello *sd) {
   switch (sd->state) {
   case READ_VER:
   case READ_METHODS:
@@ -100,7 +100,7 @@ static socks_state _next_state(sd_hello *sd) {
 
 /* -- Auth method choice ---------------------------------------------------- */
 
-static socks_auth_method _get_auth_method(sd_hello *sd) {
+static socks_auth_method _get_auth_method(const sd_hello *sd) {
   for (u32 i = 0; acceptable_auth_methods[i] != -1; i++) {
     for_range(j, 0, sd->n_methods) {
       if (acceptable_auth_methods[i] == sd->methods[j]) return sd->methods[j];
