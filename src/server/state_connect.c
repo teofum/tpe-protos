@@ -39,6 +39,7 @@ static socks_state _connect(socks_session *session, selector_key *key) {
   bool immediate_success = false;
   while (sd->next_addr < session->addr_count) {
     sd->active_addr = sd->next_addr++;
+    immediate_success = false;
 
     const socks_address *addr = &session->addrs[sd->active_addr];
     assert(addr->type != S5ADDR_DNAME);
@@ -164,6 +165,8 @@ void sh_connect_end(u32 state, selector_key *key) {
   // Clean up addresses, leaving only connected one if successful
   free(session->addrs);
   if (session->request_status == S5R_SUCCESS) {
+    assert(session->remote_fd != -1);
+
     socks_address bnd_addr = {0};
     socklen_t len = sizeof(struct sockaddr_in6);
     getsockname(session->remote_fd, (struct sockaddr *) &bnd_addr.sa, &len);
