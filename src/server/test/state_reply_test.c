@@ -25,6 +25,22 @@ typedef struct {
   i32 peer_fd;
 } reply_fixture;
 
+static void _sockaddr_v4(const u8 *data, u16 port, struct sockaddr_in *sa) {
+  *sa = (struct sockaddr_in){
+    .sin_family = AF_INET,
+    .sin_port = htons(port),
+  };
+  memcpy(&sa->sin_addr, data, IPV4_LEN);
+}
+
+static void _sockaddr_v6(const u8 *data, u16 port, struct sockaddr_in6 *sa) {
+  *sa = (struct sockaddr_in6){
+    .sin6_family = AF_INET6,
+    .sin6_port = htons(port),
+  };
+  memcpy(&sa->sin6_addr, data, IPV6_LEN);
+}
+
 static void fixture_init(
   reply_fixture *f,
   socks_status status,
@@ -49,9 +65,9 @@ static void fixture_init(
     f->session.addrs[0].type = atyp;
 
     if (atyp == S5ADDR_IPV4) {
-      memcpy(f->session.addrs[0].ipv4, addr, IPV4_LEN);
+      _sockaddr_v4(addr, port, &f->session.addrs[0].ipv4);
     } else {
-      memcpy(f->session.addrs[0].ipv6, addr, IPV6_LEN);
+      _sockaddr_v6(addr, port, &f->session.addrs[0].ipv6);
     }
 
     f->session.port = port;

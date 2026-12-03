@@ -35,11 +35,11 @@ static usize _build_reply(socks_session *session, u8 *write_ptr) {
     u16 nport = htons(session->port);
 
     if (session->addrs[0].type == S5ADDR_IPV6) {
-      memcpy(write_ptr + 4, session->addrs[0].ipv6, IPV6_LEN);
+      memcpy(write_ptr + 4, &session->addrs[0].ipv6.sin6_addr, IPV6_LEN);
       memcpy(write_ptr + 4 + IPV6_LEN, &nport, sizeof(u16));
       return 6 + IPV6_LEN;
     } else {
-      memcpy(write_ptr + 4, session->addrs[0].ipv4, IPV4_LEN);
+      memcpy(write_ptr + 4, &session->addrs[0].ipv4.sin_addr, IPV4_LEN);
       memcpy(write_ptr + 4 + IPV4_LEN, &nport, sizeof(u16));
       return 6 + IPV4_LEN;
     }

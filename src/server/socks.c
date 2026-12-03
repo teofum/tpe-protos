@@ -165,6 +165,25 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   return session;
 }
 
+bool session_add_remote(socks_session *session, fd_selector s, i32 remote_fd) {
+  // Set the remote socket to nonblocking
+  if (selector_fd_set_nio(remote_fd) == -1) {
+    close(remote_fd);
+    return false;
+  }
+
+  // Register remote with the selector
+  selector_status ss =
+    selector_register(s, remote_fd, &session_handler, OP_WRITE, session);
+  if (ss != SELECTOR_SUCCESS) {
+    close(remote_fd);
+    return false;
+  }
+
+  session->remote_fd = remote_fd;
+  return true;
+}
+
 /* -- Passive socket handlers ----------------------------------------------- */
 
 static void passive_accept(selector_key *key) {

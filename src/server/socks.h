@@ -1,6 +1,8 @@
 #ifndef SOCKS_SERVER_HEADER
 #define SOCKS_SERVER_HEADER
 
+#include <arpa/inet.h>
+
 #include <shared/buffer.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
@@ -36,8 +38,8 @@ typedef enum {
 typedef struct socks_address {
   socks_address_type type;
   union {
-    u8 ipv4[IPV4_LEN];
-    u8 ipv6[IPV6_LEN];
+    struct sockaddr_in ipv4;
+    struct sockaddr_in6 ipv6;
   };
 } socks_address;
 
@@ -117,6 +119,8 @@ struct socks_session {
     sd_request *request;
   } state_data;
 };
+
+bool session_add_remote(socks_session *session, fd_selector s, i32 remote_fd);
 
 socks_server *socks_init(fd_selector s);
 void socks_shutdown(socks_server *srv);

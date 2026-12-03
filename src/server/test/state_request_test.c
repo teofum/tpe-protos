@@ -494,7 +494,7 @@ START_TEST(test_read_valid_ipv4) {
   ck_assert_int_eq(f.session.request_status, S5R_SUCCESS);
   ck_assert_uint_eq(f.session.addr_count, 1);
   ck_assert_int_eq(f.session.addrs[0].type, S5ADDR_IPV4);
-  ck_assert_mem_eq(f.session.addrs[0].ipv4, addr, IPV4_LEN);
+  ck_assert_mem_eq(&f.session.addrs[0].ipv4.sin_addr, addr, IPV4_LEN);
 
   fixture_destroy(&f);
 }
@@ -532,7 +532,7 @@ START_TEST(test_read_valid_ipv6) {
   ck_assert_int_eq(f.session.request_status, S5R_SUCCESS);
   ck_assert_uint_eq(f.session.addr_count, 1);
   ck_assert_int_eq(f.session.addrs[0].type, S5ADDR_IPV6);
-  ck_assert_mem_eq(f.session.addrs[0].ipv6, addr, IPV6_LEN);
+  ck_assert_mem_eq(&f.session.addrs[0].ipv6.sin6_addr, addr, IPV6_LEN);
 
   fixture_destroy(&f);
 }
@@ -579,7 +579,7 @@ START_TEST(test_read_partial_then_complete) {
   fixture_end(&f);
   ck_assert_int_eq(f.session.request_status, S5R_SUCCESS);
   ck_assert_uint_eq(f.session.addr_count, 1);
-  ck_assert_mem_eq(f.session.addrs[0].ipv4, addr, IPV4_LEN);
+  ck_assert_mem_eq(&f.session.addrs[0].ipv4.sin_addr, addr, IPV4_LEN);
 
   fixture_destroy(&f);
 }
@@ -603,7 +603,7 @@ START_TEST(test_read_byte_by_byte) {
 
   fixture_end(&f);
   ck_assert_int_eq(f.session.request_status, S5R_SUCCESS);
-  ck_assert_mem_eq(f.session.addrs[0].ipv4, addr, IPV4_LEN);
+  ck_assert_mem_eq(&f.session.addrs[0].ipv4.sin_addr, addr, IPV4_LEN);
 
   fixture_destroy(&f);
 }

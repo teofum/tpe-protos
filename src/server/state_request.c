@@ -58,6 +58,22 @@ static void _sd_destroy(sd_request *sd) {
 
 /* -- Helpers --------------------------------------------------------------- */
 
+static void _sockaddr_v4(const u8 *addr, u16 port, struct sockaddr_in *sa) {
+  *sa = (struct sockaddr_in){
+    .sin_family = AF_INET,
+    .sin_port = htons(port),
+  };
+  memcpy(&sa->sin_addr, addr, IPV4_LEN);
+}
+
+static void _sockaddr_v6(const u8 *addr, u16 port, struct sockaddr_in6 *sa) {
+  *sa = (struct sockaddr_in6){
+    .sin6_family = AF_INET6,
+    .sin6_port = htons(port),
+  };
+  memcpy(&sa->sin6_addr, addr, IPV6_LEN);
+}
+
 static bool _is_valid_cmd(socks_cmd cmd) {
   return cmd == S5CMD_CONNECT || cmd == S5CMD_BIND || cmd == S5CMD_UDP_ASSOC;
 }
@@ -221,13 +237,13 @@ void sh_request_end(u32 state, selector_key *key) {
         session->addr_count = 1;
         session->addrs = new_array(socks_address, 1);
         session->addrs[0].type = S5ADDR_IPV4;
-        memcpy(session->addrs[0].ipv4, sd->addr, IPV4_LEN);
+        _sockaddr_v4(sd->addr, sd->port, &session->addrs[0].ipv4);
         break;
       case S5ADDR_IPV6:
         session->addr_count = 1;
         session->addrs = new_array(socks_address, 1);
         session->addrs[0].type = S5ADDR_IPV6;
-        memcpy(session->addrs[0].ipv6, sd->addr, IPV6_LEN);
+        _sockaddr_v6(sd->addr, sd->port, &session->addrs[0].ipv6);
         break;
       case S5ADDR_DNAME:
         sd->addr[sd->addr_len] = 0;
