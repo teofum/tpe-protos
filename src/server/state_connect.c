@@ -181,8 +181,8 @@ void sh_connect_end(u32 state, selector_key *key) {
 socks_state sh_connect_write(selector_key *key) {
   socks_session *session = get_session(key);
 
+  selector_set_interest_key(key, OP_NOOP);
   if (key->fd == session->client_fd) {
-    selector_set_interest_key(key, OP_NOOP);
     return _connect(session, key);
   } else if (key->fd == session->remote_fd) {
     return _confirm(session, key);
