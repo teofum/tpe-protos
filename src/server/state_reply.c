@@ -1,3 +1,4 @@
+#include <arpa/inet.h>
 #include <assert.h>
 #include <errno.h>
 #include <string.h>
@@ -22,7 +23,7 @@ static socks_state _next_state(socks_status status) {
 }
 
 static usize _build_reply(socks_session *session, u8 *write_ptr) {
-  write_ptr[0] = AUTH_VER;
+  write_ptr[0] = SOCKS_VER;
   write_ptr[1] = session->request_status;
   write_ptr[2] = 0x00;
 
@@ -31,13 +32,15 @@ static usize _build_reply(socks_session *session, u8 *write_ptr) {
     assert(session->addr_count == 1 && session->addrs[0].type != S5ADDR_DNAME);
 
     write_ptr[3] = session->addrs[0].type;
+    u16 nport = htons(session->port);
+
     if (session->addrs[0].type == S5ADDR_IPV6) {
       memcpy(write_ptr + 4, session->addrs[0].ipv6, IPV6_LEN);
-      memcpy(write_ptr + 4 + IPV6_LEN, &session->port, sizeof(u16));
+      memcpy(write_ptr + 4 + IPV6_LEN, &nport, sizeof(u16));
       return 6 + IPV6_LEN;
     } else {
       memcpy(write_ptr + 4, session->addrs[0].ipv4, IPV4_LEN);
-      memcpy(write_ptr + 4 + IPV4_LEN, &session->port, sizeof(u16));
+      memcpy(write_ptr + 4 + IPV4_LEN, &nport, sizeof(u16));
       return 6 + IPV4_LEN;
     }
   } else {
@@ -96,8 +99,8 @@ socks_state sh_reply_write(selector_key *key) {
 
   buffer_read_adv(&session->hs_out, bytes_sent);
   if (bytes_sent == bytes_left) {
-    selector_set_interest_key(key, OP_NOOP);    // Clear write interest
-    return _next_state(session->authenticated); // Done
+    selector_set_interest_key(key, OP_NOOP);     // Clear write interest
+    return _next_state(session->request_status); // Done
   }
 
   return ST_SOCKS_REPLY; // More to send
