@@ -28,9 +28,8 @@ static socks_state _next_state(bool authenticated) {
 void sh_auth_reply_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
-  // Initialize handshake output buffer
-  // TODO free when leaving the last state that uses them
-  buffer_inita(&session->hs_out, 512);
+  // Reset the output buffer
+  buffer_reset(&session->hs_out);
 
   // Auth-Reply state doesn't need any internal state
 
@@ -48,7 +47,7 @@ void sh_auth_reply_begin(u32 state, selector_key *key) {
 
 void sh_auth_reply_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
-  buffer_compact(&session->hs_out);
+  buffer_reset(&session->hs_out);
 }
 
 socks_state sh_auth_reply_write(selector_key *key) {
@@ -59,7 +58,7 @@ socks_state sh_auth_reply_write(selector_key *key) {
 
   isize bytes_sent;
   do {
-    bytes_sent = send(key->fd, read_ptr, bytes_left, 0);
+    bytes_sent = send(key->fd, read_ptr, bytes_left, MSG_NOSIGNAL);
   } while (bytes_sent == -1 && errno == EINTR);
 
   if (bytes_sent == -1) {
