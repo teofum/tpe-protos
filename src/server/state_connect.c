@@ -158,12 +158,17 @@ void sh_connect_end(u32 state, selector_key *key) {
   sd_connect *sd = session->state_data.connect;
 
   // Clean up addresses, leaving only connected one if successful
-  socks_address connected_addr = session->addrs[sd->active_addr];
   free(session->addrs);
   if (session->request_status == S5R_SUCCESS) {
+    socks_address bnd_addr = {0};
+    socklen_t len = sizeof(struct sockaddr_in6);
+    getsockname(session->remote_fd, (struct sockaddr *) &bnd_addr.sa, &len);
+    bnd_addr.type =
+      bnd_addr.sa.sa_family == AF_INET6 ? S5ADDR_IPV6 : S5ADDR_IPV4;
+
     session->addr_count = 1;
     session->addrs = new_array(socks_address, 1);
-    session->addrs[0] = connected_addr;
+    session->addrs[0] = bnd_addr;
   } else {
     session->addr_count = 0;
     session->addrs = NULL;
