@@ -38,6 +38,7 @@ typedef enum {
 typedef struct socks_address {
   socks_address_type type;
   union {
+    struct sockaddr sa;
     struct sockaddr_in ipv4;
     struct sockaddr_in6 ipv6;
   };
@@ -84,6 +85,7 @@ typedef struct socks_server socks_server;
 typedef struct sd_hello sd_hello;
 typedef struct sd_auth sd_auth;
 typedef struct sd_request sd_request;
+typedef struct sd_connect sd_connect;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
@@ -117,10 +119,16 @@ struct socks_session {
     sd_hello *hello;
     sd_auth *auth;
     sd_request *request;
+    sd_connect *connect;
   } state_data;
 };
 
-bool session_add_remote(socks_session *session, fd_selector s, i32 remote_fd);
+bool session_add_remote(
+  socks_session *session,
+  fd_selector s,
+  i32 remote_fd,
+  fd_interest interest
+);
 
 socks_server *socks_init(fd_selector s);
 void socks_shutdown(socks_server *srv);

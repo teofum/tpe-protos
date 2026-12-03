@@ -52,12 +52,15 @@ static void session_write_handler(selector_key *key) {
 
 static void session_block_handler(selector_key *key) {
   state_machine *stm = &get_session(key)->stm;
-  socks_state st = stm_handler_read(stm, key);
+  socks_state st = stm_handler_block(stm, key);
   if (st == ST_ERROR || st == ST_DONE) session_finish(key);
 }
 
 static void session_close_handler(selector_key *key) {
-  session_destroy(get_session(key));
+  socks_session *session = get_session(key);
+  if (key->fd != session->client_fd) return;
+
+  session_destroy(session);
 }
 
 static fd_handler session_handler = {
@@ -165,16 +168,15 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   return session;
 }
 
-bool session_add_remote(socks_session *session, fd_selector s, i32 remote_fd) {
-  // Set the remote socket to nonblocking
-  if (selector_fd_set_nio(remote_fd) == -1) {
-    close(remote_fd);
-    return false;
-  }
-
+bool session_add_remote(
+  socks_session *session,
+  fd_selector s,
+  i32 remote_fd,
+  fd_interest interest
+) {
   // Register remote with the selector
   selector_status ss =
-    selector_register(s, remote_fd, &session_handler, OP_WRITE, session);
+    selector_register(s, remote_fd, &session_handler, interest, session);
   if (ss != SELECTOR_SUCCESS) {
     close(remote_fd);
     return false;
