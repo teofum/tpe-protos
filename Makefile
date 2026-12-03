@@ -78,10 +78,15 @@ $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
 $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-# Server state tests include their implementation .c file to access internals,
-# so they only need the shared library sources linked.
-$(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
+# Server state tests include their implementation .c file (and possibly other
+# server sources) to access internals, so they only need the shared library
+# sources linked. The included sources are prerequisites so tests are rebuilt
+# when they change, but the recipe must not compile them again (already
+# #included): hence the explicit inputs instead of $^.
+SERVER_TEST_DEPS = $(filter-out $(SRC_DIR)/server/main.c,$(SERVER_SOURCES))
+
+$(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) $(SERVER_TEST_DEPS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
 $(CLIENT_DIR)/%.o: $(SRC_DIR)/client/%.c $(CLIENT_HEADERS) $(SHARED_HEADERS) | $(CLIENT_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
