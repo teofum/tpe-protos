@@ -135,6 +135,12 @@ static void session_destroy(socks_session *ses) {
 }
 
 static socks_session *session_new(i32 client_fd, fd_selector s) {
+  // Set the client socket to nonblocking
+  if (selector_fd_set_nio(client_fd) == -1) {
+    close(client_fd);
+    return NULL;
+  }
+
   // Create session
   socks_session *session = new(socks_session);
   *session = (socks_session){
@@ -196,8 +202,7 @@ socks_server *socks_init(fd_selector s) {
   if (!build_sockaddr("127.0.0.1", 1080, &srv_addr)) goto on_error;
   if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0) goto on_error;
   if (listen(passive, 10) != 0) goto on_error;
-
-  selector_fd_set_nio(passive);
+  if (selector_fd_set_nio(passive) == -1) goto on_error;
 
   // Register the passive socket with the selector
   selector_status ss =
@@ -210,7 +215,6 @@ socks_server *socks_init(fd_selector s) {
     .passive_fd = passive,
     .selector = s,
   };
-
   return srv;
 
 on_error:
