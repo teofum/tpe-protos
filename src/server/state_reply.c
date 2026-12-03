@@ -69,7 +69,7 @@ void sh_reply_begin(u32 state, selector_key *key) {
   buffer_write_adv(&session->hs_out, actual_size);
 
   // Notify write interest
-  selector_set_interest_key(key, OP_WRITE);
+  selector_set_interest(key->s, session->client_fd, OP_WRITE);
 }
 
 void sh_reply_end(u32 state, selector_key *key) {
