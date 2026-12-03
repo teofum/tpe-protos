@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +25,7 @@ typedef struct {
 
 static void fixture_init(auth_fixture *f) {
   i32 sv[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
@@ -37,7 +38,7 @@ static void fixture_init(auth_fixture *f) {
   buffer_inita(&f->session.hs_in, 512);
 
   auth_init();
-  ck_assert(auth_register_user("username", "password"));
+  assert(auth_register_user("username", "password"));
 
   sh_auth_begin(0, &f->key);
 
@@ -46,7 +47,7 @@ static void fixture_init(auth_fixture *f) {
 
 static void fixture_send(auth_fixture *f, const u8 *bytes, usize n) {
   isize written = write(f->peer_fd, bytes, n);
-  ck_assert_int_eq(written, (isize) n);
+  assert(written == (isize) n);
 }
 
 /** Builds an RFC 1929 username/password request. Returns its length. */
@@ -245,7 +246,7 @@ START_TEST(test_read_eof) {
   auth_fixture f;
   fixture_init(&f);
 
-  ck_assert_int_eq(shutdown(f.peer_fd, SHUT_WR), 0);
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
   ck_assert_int_eq(sh_auth_read(&f.key), ST_ERROR);
 
   fixture_destroy(&f);

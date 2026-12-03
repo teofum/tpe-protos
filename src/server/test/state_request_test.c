@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,7 @@
 static void buf_put(buffer *b, const u8 *bytes, usize n) {
   usize avail;
   u8 *write_ptr = buffer_write_ptr(b, &avail);
-  ck_assert(avail >= n);
+  assert(avail >= n);
 
   memcpy(write_ptr, bytes, n);
   buffer_write_adv(b, n);
@@ -68,7 +69,8 @@ static usize build_request(
     i += addr_len;
     break;
   default:
-    ck_abort_msg("unsupported test address type");
+    assert(false && "unsupported test address type");
+    abort();
   }
 
   put_u16_be(out + i, port);
@@ -86,7 +88,7 @@ typedef struct {
 
 static void fixture_init(request_fixture *f) {
   i32 sv[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
@@ -104,7 +106,7 @@ static void fixture_init(request_fixture *f) {
 
 static void fixture_send(request_fixture *f, const u8 *bytes, usize n) {
   isize written = write(f->peer_fd, bytes, n);
-  ck_assert_int_eq(written, (isize) n);
+  assert(written == (isize) n);
 }
 
 /** Runs the departure handler, as the state machine does on every transition.
@@ -714,7 +716,7 @@ START_TEST(test_read_eof) {
   request_fixture f;
   fixture_init(&f);
 
-  ck_assert_int_eq(shutdown(f.peer_fd, SHUT_WR), 0);
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
   ck_assert_int_eq(sh_request_read(&f.key), ST_ERROR);
 
   fixture_destroy(&f);
@@ -725,7 +727,7 @@ START_TEST(test_read_eof_runs_departure) {
   request_fixture f;
   fixture_init(&f);
 
-  ck_assert_int_eq(shutdown(f.peer_fd, SHUT_WR), 0);
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
   ck_assert_int_eq(sh_request_read(&f.key), ST_ERROR);
 
   // The state machine calls on_departure on every transition, including
