@@ -91,6 +91,8 @@ struct socks_session {
   socks_auth_method auth_method;
   bool authenticated;
 
+  socks_status request_status;
+
   // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
   // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT
   // state, addr_count MUST be nonzero and addrs non-null.
@@ -99,8 +101,7 @@ struct socks_session {
     socks_address *addrs;
     char *fqdn;
   };
-
-  socks_status request_status;
+  u16 port;
 
   state_machine stm;
 

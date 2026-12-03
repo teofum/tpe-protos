@@ -237,6 +237,8 @@ void sh_request_end(u32 state, selector_key *key) {
       default:
         assert(false); // Unreachable
       }
+
+      session->port = sd->port;
     }
   }
 

@@ -6,6 +6,7 @@
 #include <server/state_auth_reply.h>
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
+#include <server/state_reply.h>
 #include <server/state_request.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
@@ -115,6 +116,12 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_arrival = sh_request_begin,
     .on_departure = sh_request_end,
     .on_read_ready = sh_request_read,
+  },
+  [ST_SOCKS_REPLY] = {
+    .state = ST_SOCKS_REPLY,
+    .on_arrival = sh_reply_begin,
+    .on_departure = sh_reply_end,
+    .on_write_ready = sh_reply_write,
   },
 };
 // clang-format on
