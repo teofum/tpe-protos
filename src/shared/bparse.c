@@ -24,7 +24,7 @@ bp_result bp_read_u16(buffer *buf, u16 *out) {
   u8 *read = buffer_read_ptr(buf, &avail);
   if (avail < 2) return BP_NEED_MORE;
 
-  *out = (((u16) read[1]) << 8) + read[0];
+  memcpy(out, read, 2);
   *out = ntohs(*out);
   buffer_read_adv(buf, 2);
   return BP_OK;
