@@ -1,4 +1,5 @@
 #include <arpa/inet.h>
+#include <assert.h>
 #include <check.h>
 #include <poll.h>
 #include <stdlib.h>
@@ -57,13 +58,13 @@ typedef struct {
 
 static void fixture_init(connect_fixture *f, u32 addr_count) {
   i32 sv[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
   f->client_fd = sv[0];
   f->peer_fd = sv[1];
 
   f->selector = selector_new(0);
-  ck_assert_ptr_nonnull(f->selector);
+  assert(f->selector != NULL);
 
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = f->client_fd;
@@ -82,15 +83,14 @@ static void fixture_init(connect_fixture *f, u32 addr_count) {
     .data = &f->session,
   };
 
-  ck_assert_int_eq(
+  assert(
     selector_register(
       f->selector,
       f->client_fd,
       &dummy_handler,
       OP_READ,
       &f->session
-    ),
-    SELECTOR_SUCCESS
+    ) == SELECTOR_SUCCESS
   );
 
   fail_add_remote = false;
@@ -144,7 +144,7 @@ static socks_state fixture_confirm(connect_fixture *f) {
 }
 
 static void fixture_end(connect_fixture *f) {
-  ck_assert(!f->ended);
+  assert(!f->ended);
 
   sh_connect_end(0, &f->client_key);
   f->ended = true;
@@ -237,18 +237,18 @@ on_error:
 /** Returns an address pointing at a loopback port with nothing listening. */
 static socks_address make_closed_ipv4(void) {
   i32 fd = socket(AF_INET, SOCK_STREAM, 0);
-  ck_assert_int_ne(fd, -1);
+  assert(fd != -1);
 
   struct sockaddr_in addr = {
     .sin_family = AF_INET,
     .sin_port = 0,
   };
-  ck_assert_int_eq(inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr), 1);
-  ck_assert_int_eq(bind(fd, (struct sockaddr *) &addr, sizeof addr), 0);
+  assert(inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr) == 1);
+  assert(bind(fd, (struct sockaddr *) &addr, sizeof addr) == 0);
 
   socklen_t len = sizeof addr;
-  ck_assert_int_eq(getsockname(fd, (struct sockaddr *) &addr, &len), 0);
-  ck_assert_int_eq(close(fd), 0);
+  assert(getsockname(fd, (struct sockaddr *) &addr, &len) == 0);
+  assert(close(fd) == 0);
 
   socks_address out = {0};
   out.type = S5ADDR_IPV4;
@@ -261,7 +261,7 @@ static socks_address make_closed_ipv4(void) {
 START_TEST(test_connect_success_ipv4) {
   socks_address target;
   i32 listener = make_listener(AF_INET, &target);
-  ck_assert_int_ne(listener, -1);
+  assert(listener != -1);
 
   connect_fixture f;
   fixture_init(&f, 1);
@@ -333,7 +333,7 @@ END_TEST
 START_TEST(test_connect_retries_after_confirm_failure) {
   socks_address good;
   i32 listener = make_listener(AF_INET, &good);
-  ck_assert_int_ne(listener, -1);
+  assert(listener != -1);
   socks_address bad = make_closed_ipv4();
 
   connect_fixture f;
@@ -373,7 +373,7 @@ END_TEST
 START_TEST(test_connect_register_failure_replies_servfail) {
   socks_address target;
   i32 listener = make_listener(AF_INET, &target);
-  ck_assert_int_ne(listener, -1);
+  assert(listener != -1);
 
   connect_fixture f;
   fixture_init(&f, 1);
