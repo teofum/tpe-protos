@@ -45,10 +45,9 @@ static socks_state _connect(socks_session *session, selector_key *key) {
 
     // Create remote socket and set nonblocking
     i32 remote_fd = socket(addr->sa.sa_family, SOCK_STREAM, 0);
-    if (remote_fd == -1) continue;
-    if (selector_fd_set_nio(remote_fd) == -1) {
+    if (remote_fd == -1 || selector_fd_set_nio(remote_fd) == -1) {
       session->request_status = S5R_SERVFAIL;
-      close(remote_fd);
+      if (remote_fd != -1) close(remote_fd);
       continue;
     }
 

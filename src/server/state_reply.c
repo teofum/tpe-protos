@@ -32,22 +32,22 @@ static usize _build_reply(socks_session *session, u8 *write_ptr) {
     assert(session->addr_count == 1 && session->addrs[0].type != S5ADDR_DNAME);
 
     write_ptr[3] = session->addrs[0].type;
-    u16 nport = htons(session->port);
-
     if (session->addrs[0].type == S5ADDR_IPV6) {
+      void *port_ptr = write_ptr + 4 + IPV6_LEN;
       memcpy(write_ptr + 4, &session->addrs[0].ipv6.sin6_addr, IPV6_LEN);
-      memcpy(write_ptr + 4 + IPV6_LEN, &nport, sizeof(u16));
-      return 6 + IPV6_LEN;
+      memcpy(port_ptr, &session->addrs[0].ipv6.sin6_port, sizeof(u16));
+      return REPLY_SIZE(IPV6_LEN);
     } else {
+      void *port_ptr = write_ptr + 4 + IPV4_LEN;
       memcpy(write_ptr + 4, &session->addrs[0].ipv4.sin_addr, IPV4_LEN);
-      memcpy(write_ptr + 4 + IPV4_LEN, &nport, sizeof(u16));
-      return 6 + IPV4_LEN;
+      memcpy(port_ptr, &session->addrs[0].ipv4.sin_port, sizeof(u16));
+      return REPLY_SIZE(IPV4_LEN);
     }
   } else {
     // Valid, but unused zeroed-out address/port fields on error response
     write_ptr[3] = S5ADDR_IPV4;
     memset(write_ptr + 4, 0, IPV4_LEN + sizeof(u16));
-    return 6 + IPV4_LEN;
+    return REPLY_SIZE(IPV4_LEN);
   }
 }
 
