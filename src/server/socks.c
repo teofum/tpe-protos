@@ -31,12 +31,15 @@ static void session_destroy(socks_session *ses);
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
+
   if (session->client_fd != -1) {
     selector_unregister_fd(key->s, session->client_fd);
   }
   if (session->remote_fd != -1) {
     selector_unregister_fd(key->s, session->remote_fd);
   }
+
+  session_destroy(session);
 }
 
 static void session_read_handler(selector_key *key) {
@@ -58,10 +61,7 @@ static void session_block_handler(selector_key *key) {
 }
 
 static void session_close_handler(selector_key *key) {
-  socks_session *session = get_session(key);
-  if (key->fd != session->client_fd) return;
-
-  session_destroy(session);
+  // Don't need to do anything here
 }
 
 static fd_handler session_handler = {
