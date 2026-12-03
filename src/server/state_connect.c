@@ -47,12 +47,15 @@ static socks_state _connect(socks_session *session, selector_key *key) {
     i32 remote_fd = socket(addr->sa.sa_family, SOCK_STREAM, 0);
     if (remote_fd == -1) continue;
     if (selector_fd_set_nio(remote_fd) == -1) {
+      session->request_status = S5R_SERVFAIL;
       close(remote_fd);
       continue;
     }
 
     // Connect remote socket
-    i32 res = connect(remote_fd, &addr->sa, sizeof(addr->sa));
+    usize addr_size =
+      addr->type == S5ADDR_IPV6 ? sizeof(addr->ipv6) : sizeof(addr->ipv4);
+    i32 res = connect(remote_fd, &addr->sa, addr_size);
     if (res == 0) {
       session->request_status = S5R_SUCCESS;
       immediate_success = true;
