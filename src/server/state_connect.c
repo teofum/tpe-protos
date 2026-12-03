@@ -160,7 +160,7 @@ void sh_connect_end(u32 state, selector_key *key) {
   if (session->request_status == S5R_SUCCESS) {
     session->addr_count = 1;
     session->addrs = new_array(socks_address, 1);
-    session->addrs[1] = connected_addr;
+    session->addrs[0] = connected_addr;
   } else {
     session->addr_count = 0;
     session->addrs = NULL;
