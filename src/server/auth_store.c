@@ -26,5 +26,8 @@ auth_result auth_authenticate(const char *username, const char *password) {
 }
 
 bool auth_register_user(const char *username, const char *password) {
+  const char *existing = map_get(&_store, username);
+  if (existing) return false;
+
   return map_insert(&_store, username, strdup(password));
 }
