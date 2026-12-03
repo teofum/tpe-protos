@@ -15,6 +15,13 @@
 
 /* -- Internal state -------------------------------------------------------- */
 
+/**
+ * Implementation note: the ERROR state is used for internal, unrecoverable
+ * errors; it will jump to ST_ERROR and close the connection abruptly.
+ * Since this step has a defined error response as per RFC 1928, errors that can
+ * be handled should instead set sd->status and use the DONE state; a
+ * non-success status will jump to the reply step directly.
+ */
 typedef enum {
   READ_VER,
   READ_CMD,
@@ -34,11 +41,13 @@ struct sd_request {
   u8 addr_len, addr_read;
   u8 addr[ADDR_MAX_LEN + 1];
   u16 port;
+  socks_status status;
 };
 
 static sd_request *_sd_init() {
   sd_request *sd = new(sd_request);
   sd->state = READ_VER;
+  sd->status = S5R_SUCCESS;
   return sd;
 }
 
@@ -53,6 +62,15 @@ static bool _is_valid_cmd(socks_cmd cmd) {
   return cmd == S5CMD_CONNECT || cmd == S5CMD_BIND || cmd == S5CMD_UDP_ASSOC;
 }
 
+static request_state _cmd_next_state(sd_request *sd) {
+  if (!_is_valid_cmd(sd->cmd)) {
+    sd->status = S5R_BAD_COMMAND;
+    return DONE;
+  }
+
+  return READ_RSV;
+}
+
 static request_state _atype_next_state(sd_request *sd) {
   switch (sd->address_type) {
   case S5ADDR_IPV4:
@@ -64,7 +82,8 @@ static request_state _atype_next_state(sd_request *sd) {
   case S5ADDR_DNAME:
     return READ_ADDR_LEN;
   default:
-    return ERROR;
+    sd->status = S5R_BAD_ATYPE;
+    return DONE;
   }
 }
 
@@ -96,19 +115,29 @@ static bp_result _parse(buffer *input_buf, sd_request *sd) {
   case READ_VER: {
     res = bp_expect_u8(input_buf, SOCKS_VER);
     if (res == BP_NEED_MORE) return res;
-    sd->state = res == BP_OK ? READ_CMD : ERROR;
+    if (res == BP_OK) {
+      sd->state = READ_CMD;
+    } else {
+      sd->status = S5R_SERVFAIL;
+      sd->state = DONE;
+    }
     break;
   }
   case READ_CMD: {
     res = bp_read_u8(input_buf, (u8 *) &sd->cmd);
     if (res == BP_NEED_MORE) return res;
-    sd->state = (res == BP_OK && _is_valid_cmd(sd->cmd)) ? READ_RSV : ERROR;
+    sd->state = res == BP_OK ? _cmd_next_state(sd) : ERROR;
     break;
   }
   case READ_RSV: {
     res = bp_expect_u8(input_buf, 0x00);
     if (res == BP_NEED_MORE) return res;
-    sd->state = res == BP_OK ? READ_ATYP : ERROR;
+    if (res == BP_OK) {
+      sd->state = READ_ATYP;
+    } else {
+      sd->status = S5R_SERVFAIL;
+      sd->state = DONE;
+    }
     break;
   }
   case READ_ATYP: {
@@ -120,7 +149,12 @@ static bp_result _parse(buffer *input_buf, sd_request *sd) {
   case READ_ADDR_LEN: {
     res = bp_read_u8(input_buf, &sd->addr_len);
     if (res == BP_NEED_MORE) return res;
-    sd->state = (res == BP_OK && sd->addr_len != 0) ? READ_ADDR : ERROR;
+    if (res == BP_OK && sd->addr_len > 0) {
+      sd->state = READ_ADDR;
+    } else {
+      sd->status = S5R_SERVFAIL;
+      sd->state = DONE;
+    }
     break;
   }
   case READ_ADDR: {
@@ -130,7 +164,8 @@ static bp_result _parse(buffer *input_buf, sd_request *sd) {
   case READ_PORT: {
     res = bp_read_u16(input_buf, &sd->port);
     if (res == BP_NEED_MORE) return res;
-    sd->state = res == BP_OK ? DONE : ERROR;
+    if (res != BP_OK) sd->status = S5R_SERVFAIL;
+    sd->state = DONE;
     break;
   }
   case DONE:
@@ -152,6 +187,7 @@ static socks_state _next_state(const sd_request *sd) {
   case READ_PORT:
     return ST_REQUEST;
   case DONE:
+    if (sd->status != S5R_SUCCESS) return ST_SOCKS_REPLY;
     if (sd->address_type == S5ADDR_DNAME) return ST_RESOLVE;
     return ST_CONNECT;
   default:
@@ -176,6 +212,8 @@ void sh_request_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
   sd_request *sd = session->state_data.request;
+  session->request_status = sd->status;
+
   switch (sd->address_type) {
   case S5ADDR_IPV4:
     session->addr_count = 1;

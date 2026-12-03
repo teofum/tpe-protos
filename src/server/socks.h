@@ -42,6 +42,18 @@ typedef struct socks_address {
 } socks_address;
 
 typedef enum {
+  S5R_SUCCESS = 0x00,
+  S5R_SERVFAIL = 0x01,
+  S5R_CONN_NOT_ALLOWED = 0x02,
+  S5R_UNREACHABLE_NETWORK = 0x03,
+  S5R_UNREACHABLE_HOST = 0x04,
+  S5R_CONN_REFUSED = 0x05,
+  S5R_TTL_EXPIRED = 0x06,
+  S5R_BAD_COMMAND = 0x07,
+  S5R_BAD_ATYPE = 0x08,
+} socks_status;
+
+typedef enum {
   ST_HELLO,
   ST_HELLO_REPLY,
   ST_AUTH,
@@ -87,6 +99,8 @@ struct socks_session {
     socks_address *addrs;
     char *fqdn;
   };
+
+  socks_status request_status;
 
   state_machine stm;
 
