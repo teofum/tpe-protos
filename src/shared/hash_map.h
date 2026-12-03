@@ -4,7 +4,8 @@
  * rewritten from scratch because I wanted to know how hashmaps work
  */
 
-// TODO: the hashmap doesn't handle alloc failures
+// TODO: the hashmap uses safe_calloc which aborts on alloc fail; we might want
+// more graceful handling later.
 
 #ifndef HASH_MAP_HEADER
 #define HASH_MAP_HEADER
@@ -65,7 +66,7 @@ typedef struct {
       &(m)->_map,                                                              \
       (_map_base_hash_fn) _hash_fn,                                            \
       (_map_base_compare_fn) _compare_fn,                                      \
-      calloc,                                                                  \
+      safe_calloc,                                                             \
       free                                                                     \
     );                                                                         \
   } while (0)

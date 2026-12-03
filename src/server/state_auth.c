@@ -161,6 +161,6 @@ socks_state sh_auth_read(selector_key *key) {
     if (sd->state == DONE || sd->state == ERROR) break;
   }
 
-  session->authenticated = _authenticate(sd);
+  if (sd->state == DONE) session->authenticated = _authenticate(sd);
   return _next_state(sd);
 }
