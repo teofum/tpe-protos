@@ -9,6 +9,7 @@
 #include <shared/selector.h>
 #include <shared/types.h>
 #include <shared/utils.h>
+#include <sys/socket.h>
 
 #include "state_relay.h"
 
@@ -16,7 +17,12 @@
 
 /* -- Internal state -------------------------------------------------------- */
 
-struct sd_relay {};
+struct sd_relay {
+  bool client_eof;
+  bool remote_eof;
+  bool client_shutdown;
+  bool remote_shutdown;
+};
 
 static sd_relay *_sd_init() {
   sd_relay *sd = new(sd_relay);
@@ -26,6 +32,45 @@ static sd_relay *_sd_init() {
 static void _sd_destroy(sd_relay *sd) {
   if (!sd) return;
   free(sd);
+}
+
+/* -- EOF handling ---------------------------------------------------------- */
+
+static void _on_client_eof(socks_session *session, fd_selector s) {
+  sd_relay *sd = session->state_data.relay;
+  sd->client_eof = true;
+
+  selector_clear_interest(s, session->client_fd, OP_READ);
+  if (!buffer_can_read(&session->c2r) && !sd->remote_shutdown) {
+    shutdown(session->remote_fd, SHUT_WR);
+    sd->remote_shutdown = true;
+  }
+}
+
+static void _on_remote_eof(socks_session *session, fd_selector s) {
+  sd_relay *sd = session->state_data.relay;
+  sd->remote_eof = true;
+
+  selector_clear_interest(s, session->remote_fd, OP_READ);
+  if (!buffer_can_read(&session->r2c) && !sd->client_shutdown) {
+    shutdown(session->client_fd, SHUT_WR);
+    sd->client_shutdown = true;
+  }
+}
+
+static socks_state _on_eof(i32 fd, socks_session *session, fd_selector s) {
+  sd_relay *sd = session->state_data.relay;
+
+  if (fd == session->client_fd) {
+    _on_client_eof(session, s);
+  } else if (fd == session->remote_fd) {
+    _on_remote_eof(session, s);
+  } else {
+    assert(false); // Invalid fd
+  }
+
+  if (sd->client_shutdown && sd->remote_shutdown) return ST_DONE;
+  return ST_RELAY;
 }
 
 /* -- I/O ------------------------------------------------------------------- */
@@ -43,16 +88,9 @@ static socks_state _read(
   // Receive bytes
   isize recvd = bp_recv(buffer, from_fd);
   if (recvd < 0) return ST_ERROR;
+  if (recvd == 0) return _on_eof(from_fd, session, s);
 
-  // EOF
-  if (recvd == 0) {
-    // TODO close this side of the relay
-  }
-
-  // Clear read interest on source if buffer is full
   if (!buffer_can_write(buffer)) selector_clear_interest(s, from_fd, OP_READ);
-
-  // Set write interest on target if buffer has new data
   if (buffer_can_read(buffer)) selector_append_interest(s, to_fd, OP_WRITE);
 
   return ST_RELAY;
@@ -73,17 +111,30 @@ static socks_state _write(
   socks_session *session,
   fd_selector s
 ) {
+  sd_relay *sd = session->state_data.relay;
+  bool source_eof =
+    from_fd == session->client_fd ? sd->client_eof : sd->remote_eof;
+  bool *target_shutdown =
+    to_fd == session->client_fd ? &sd->client_shutdown : &sd->remote_shutdown;
+
   // Write handler should never be called on an empty buffer
   assert(buffer_can_read(buffer));
 
   isize sent = bp_send(buffer, to_fd);
   if (sent <= 0) return ST_ERROR;
 
-  // Clear write interest on target if buffer is empty
-  if (!buffer_can_read(buffer)) selector_clear_interest(s, to_fd, OP_WRITE);
+  if (!buffer_can_read(buffer)) {
+    selector_clear_interest(s, to_fd, OP_WRITE);
+    if (source_eof && !(*target_shutdown)) {
+      shutdown(to_fd, SHUT_WR);
+      *target_shutdown = true;
+      if (sd->client_shutdown && sd->remote_shutdown) return ST_DONE;
+    }
+  }
 
-  // Set write interest on target if buffer has available space
-  if (buffer_can_write(buffer)) selector_append_interest(s, from_fd, OP_READ);
+  if (buffer_can_write(buffer) && !source_eof) {
+    selector_append_interest(s, from_fd, OP_READ);
+  }
 
   return ST_RELAY;
 }
