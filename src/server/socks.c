@@ -7,6 +7,7 @@
 #include <server/state_connect.h>
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
+#include <server/state_relay.h>
 #include <server/state_reply.h>
 #include <server/state_request.h>
 #include <shared/buffer.h>
@@ -17,6 +18,8 @@
 #include <shared/types.h>
 
 #include "socks.h"
+
+#define HS_BUFFER_SIZE 512
 
 /* -- Types ----------------------------------------------------------------- */
 
@@ -121,6 +124,9 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_request_end,
     .on_read_ready = sh_request_read,
   },
+  [ST_RESOLVE] = {
+    .state = ST_RESOLVE,
+  },
   [ST_CONNECT] = {
     .state = ST_CONNECT,
     .on_arrival = sh_connect_begin,
@@ -133,6 +139,15 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_reply_end,
     .on_write_ready = sh_reply_write,
   },
+  [ST_RELAY] = {
+    .state = ST_RELAY,
+    .on_arrival = sh_relay_begin,
+    .on_departure = sh_relay_end,
+    .on_read_ready = sh_relay_read,
+    .on_write_ready = sh_relay_write,
+  },
+  [ST_ERROR] = { .state = ST_ERROR },
+  [ST_DONE] = { .state = ST_DONE },
 };
 // clang-format on
 
@@ -141,6 +156,10 @@ static const state_def session_states[N_SOCKS_STATES] = {
 static void session_destroy(socks_session *ses) {
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
+  free(ses->hs_out.data);
+  ses->hs_out = (buffer){0};
+  free(ses->hs_in.data);
+  ses->hs_in = (buffer){0};
   free(ses);
 }
 
@@ -163,6 +182,10 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
     },
   };
   stm_init(&session->stm);
+
+  // Initialize handshake buffers
+  buffer_inita(&session->hs_in, HS_BUFFER_SIZE);
+  buffer_inita(&session->hs_out, HS_BUFFER_SIZE);
 
   // Register session with the selector
   selector_status ss =

@@ -37,6 +37,7 @@ static void fixture_init(reply_fixture *f, socks_auth_method method) {
   // Keep the peer nonblocking so a failed assertion can't hang the test.
   assert(selector_fd_set_nio(f->peer_fd) == 0);
 
+  buffer_inita(&f->session.hs_out, 512);
   sh_hello_reply_begin(0, &f->key);
 
   ck_assert(buffer_can_read(&f->session.hs_out));
