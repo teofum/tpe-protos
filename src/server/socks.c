@@ -122,6 +122,9 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_request_end,
     .on_read_ready = sh_request_read,
   },
+  [ST_RESOLVE] = {
+    .state = ST_RESOLVE,
+  },
   [ST_CONNECT] = {
     .state = ST_CONNECT,
     .on_arrival = sh_connect_begin,
@@ -141,6 +144,8 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_read_ready = sh_relay_read,
     .on_write_ready = sh_relay_write,
   },
+  [ST_ERROR] = { .state = ST_ERROR },
+  [ST_DONE] = { .state = ST_DONE },
 };
 // clang-format on
 
