@@ -56,7 +56,11 @@ isize bp_recv(buffer *buf, i32 fd) {
 
   usize avail;
   u8 *write_head = buffer_write_ptr(buf, &avail);
-  isize recvd = recv(fd, write_head, avail, 0);
+
+  isize recvd;
+  do {
+    recvd = recv(fd, write_head, avail, 0);
+  } while (recvd == -1 && errno == EINTR);
 
   if (recvd > 0) buffer_write_adv(buf, recvd);
 
@@ -66,17 +70,17 @@ isize bp_recv(buffer *buf, i32 fd) {
 isize bp_send(buffer *buf, i32 fd) {
   assert(fd != -1);
 
-  usize bytes_left;
-  u8 *read_ptr = buffer_read_ptr(buf, &bytes_left);
+  usize avail;
+  u8 *read_head = buffer_read_ptr(buf, &avail);
 
-  isize bytes_sent;
+  isize sent;
   do {
-    bytes_sent = send(fd, read_ptr, bytes_left, MSG_NOSIGNAL);
-  } while (bytes_sent == -1 && errno == EINTR);
+    sent = send(fd, read_head, avail, MSG_NOSIGNAL);
+  } while (sent == -1 && errno == EINTR);
 
-  if (bytes_sent == -1) return -1;
+  if (sent == -1) return -1;
 
-  buffer_read_adv(buf, bytes_sent);
+  buffer_read_adv(buf, sent);
   buffer_autocompact(buf); // Ensure there is space for writing
-  return bytes_sent;
+  return sent;
 }
