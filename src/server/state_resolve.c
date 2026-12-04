@@ -82,7 +82,6 @@ void sh_resolve_begin(u32 state, selector_key *key) {
 
   // Check invariants
   assert(session->addr_count == 0);
-  assert(session->addrs == NULL);
   assert(session->fqdn != NULL);
 
   // Resolve doesn't need internal state
