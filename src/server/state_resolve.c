@@ -78,12 +78,13 @@ static void _resolve(selector_key *key) {
 
   u32 idx = 0;
   for (struct addrinfo *ai = out; ai; ai = ai->ai_next) {
-    socks_address *addr = &session->addrs[idx++];
     if (ai->ai_family == AF_INET6) {
+      socks_address *addr = &session->addrs[idx++];
       addr->type = S5ADDR_IPV6;
       memcpy(&addr->ipv6, ai->ai_addr, ai->ai_addrlen);
       addr->ipv6.sin6_port = htons(session->port);
     } else if (ai->ai_family == AF_INET) {
+      socks_address *addr = &session->addrs[idx++];
       addr->type = S5ADDR_IPV4;
       memcpy(&addr->ipv4, ai->ai_addr, ai->ai_addrlen);
       addr->ipv4.sin_port = htons(session->port);
