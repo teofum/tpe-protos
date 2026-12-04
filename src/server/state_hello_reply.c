@@ -51,15 +51,8 @@ void sh_hello_reply_end(u32 state, selector_key *key) {
 socks_state sh_hello_reply_write(selector_key *key) {
   socks_session *session = get_session(key);
 
-  usize bytes_left;
-  u8 *read_ptr = buffer_read_ptr(&session->hs_out, &bytes_left);
-
-  isize bytes_sent;
-  do {
-    bytes_sent = send(key->fd, read_ptr, bytes_left, MSG_NOSIGNAL);
-  } while (bytes_sent == -1 && errno == EINTR);
-
-  if (bytes_sent == -1) {
+  isize sent = bp_send(&session->hs_out, key->fd);
+  if (sent == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       // Can't send because TCP buffer is full; retry when socket writable
       return ST_HELLO_REPLY;
@@ -68,8 +61,7 @@ socks_state sh_hello_reply_write(selector_key *key) {
     }
   }
 
-  buffer_read_adv(&session->hs_out, bytes_sent);
-  if (bytes_sent == bytes_left) {
+  if (!buffer_can_read(&session->hs_out)) {
     selector_set_interest_key(key, OP_NOOP);  // Clear write interest
     return _next_state(session->auth_method); // Done
   }
