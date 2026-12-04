@@ -108,7 +108,7 @@ void sh_resolve_begin(u32 state, selector_key *key) {
 }
 
 void sh_resolve_end(u32 state, selector_key *key) {
-  socks_session *session = get_session(key);
+  // Nothing to clean up
 }
 
 socks_state sh_resolve_write(selector_key *key) {
