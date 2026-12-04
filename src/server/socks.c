@@ -4,8 +4,11 @@
 
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
+#include <server/state_connect.h>
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
+#include <server/state_reply.h>
+#include <server/state_request.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
@@ -28,12 +31,15 @@ static void session_destroy(socks_session *ses);
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
+
   if (session->client_fd != -1) {
     selector_unregister_fd(key->s, session->client_fd);
   }
   if (session->remote_fd != -1) {
     selector_unregister_fd(key->s, session->remote_fd);
   }
+
+  session_destroy(session);
 }
 
 static void session_read_handler(selector_key *key) {
@@ -50,12 +56,12 @@ static void session_write_handler(selector_key *key) {
 
 static void session_block_handler(selector_key *key) {
   state_machine *stm = &get_session(key)->stm;
-  socks_state st = stm_handler_read(stm, key);
+  socks_state st = stm_handler_block(stm, key);
   if (st == ST_ERROR || st == ST_DONE) session_finish(key);
 }
 
 static void session_close_handler(selector_key *key) {
-  session_destroy(get_session(key));
+  // Don't need to do anything here
 }
 
 static fd_handler session_handler = {
@@ -109,6 +115,24 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_auth_reply_end,
     .on_write_ready = sh_auth_reply_write,
   },
+  [ST_REQUEST] = {
+    .state = ST_REQUEST,
+    .on_arrival = sh_request_begin,
+    .on_departure = sh_request_end,
+    .on_read_ready = sh_request_read,
+  },
+  [ST_CONNECT] = {
+    .state = ST_CONNECT,
+    .on_arrival = sh_connect_begin,
+    .on_departure = sh_connect_end,
+    .on_write_ready = sh_connect_write,
+  },
+  [ST_SOCKS_REPLY] = {
+    .state = ST_SOCKS_REPLY,
+    .on_arrival = sh_reply_begin,
+    .on_departure = sh_reply_end,
+    .on_write_ready = sh_reply_write,
+  },
 };
 // clang-format on
 
@@ -121,6 +145,12 @@ static void session_destroy(socks_session *ses) {
 }
 
 static socks_session *session_new(i32 client_fd, fd_selector s) {
+  // Set the client socket to nonblocking
+  if (selector_fd_set_nio(client_fd) == -1) {
+    close(client_fd);
+    return NULL;
+  }
+
   // Create session
   socks_session *session = new(socks_session);
   *session = (socks_session){
@@ -143,6 +173,24 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   }
 
   return session;
+}
+
+bool session_add_remote(
+  socks_session *session,
+  fd_selector s,
+  i32 remote_fd,
+  fd_interest interest
+) {
+  // Register remote with the selector
+  selector_status ss =
+    selector_register(s, remote_fd, &session_handler, interest, session);
+  if (ss != SELECTOR_SUCCESS) {
+    close(remote_fd);
+    return false;
+  }
+
+  session->remote_fd = remote_fd;
+  return true;
 }
 
 /* -- Passive socket handlers ----------------------------------------------- */
@@ -182,8 +230,7 @@ socks_server *socks_init(fd_selector s) {
   if (!build_sockaddr("127.0.0.1", 1080, &srv_addr)) goto on_error;
   if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0) goto on_error;
   if (listen(passive, 10) != 0) goto on_error;
-
-  selector_fd_set_nio(passive);
+  if (selector_fd_set_nio(passive) == -1) goto on_error;
 
   // Register the passive socket with the selector
   selector_status ss =
@@ -196,7 +243,6 @@ socks_server *socks_init(fd_selector s) {
     .passive_fd = passive,
     .selector = s,
   };
-
   return srv;
 
 on_error:

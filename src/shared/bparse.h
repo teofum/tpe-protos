@@ -17,6 +17,7 @@ typedef enum {
 } bp_result;
 
 bp_result bp_read_u8(buffer *buf, u8 *out);
+bp_result bp_read_u16(buffer *buf, u16 *out);
 
 bp_result bp_expect_u8(buffer *buf, u8 expected);
 

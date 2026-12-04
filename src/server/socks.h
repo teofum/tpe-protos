@@ -1,6 +1,8 @@
 #ifndef SOCKS_SERVER_HEADER
 #define SOCKS_SERVER_HEADER
 
+#include <arpa/inet.h>
+
 #include <shared/buffer.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
@@ -11,12 +13,48 @@
 #define SOCKS_VER 0x05 // SOCKS protocol version
 #define AUTH_VER 0x01  // Username/Password auth version
 
+#define IPV4_LEN 4
+#define IPV6_LEN 16
+
 typedef enum {
   S5A_NONE = 0x00,
   S5A_GSSAPI = 0x01,
   S5A_USER_PASS = 0x02,
   S5A_NO_ACCEPTABLE_METHODS = 0xFF,
 } socks_auth_method;
+
+typedef enum {
+  S5CMD_CONNECT = 0x01,
+  S5CMD_BIND = 0x02,
+  S5CMD_UDP_ASSOC = 0x03,
+} socks_cmd;
+
+typedef enum {
+  S5ADDR_IPV4 = 0x01,
+  S5ADDR_DNAME = 0x03,
+  S5ADDR_IPV6 = 0x04,
+} socks_address_type;
+
+typedef struct socks_address {
+  socks_address_type type;
+  union {
+    struct sockaddr sa;
+    struct sockaddr_in ipv4;
+    struct sockaddr_in6 ipv6;
+  };
+} socks_address;
+
+typedef enum {
+  S5R_SUCCESS = 0x00,
+  S5R_SERVFAIL = 0x01,
+  S5R_CONN_NOT_ALLOWED = 0x02,
+  S5R_UNREACHABLE_NETWORK = 0x03,
+  S5R_UNREACHABLE_HOST = 0x04,
+  S5R_CONN_REFUSED = 0x05,
+  S5R_TTL_EXPIRED = 0x06,
+  S5R_BAD_COMMAND = 0x07,
+  S5R_BAD_ATYPE = 0x08,
+} socks_status;
 
 typedef enum {
   ST_HELLO,
@@ -46,6 +84,9 @@ typedef struct socks_server socks_server;
  */
 typedef struct sd_hello sd_hello;
 typedef struct sd_auth sd_auth;
+typedef struct sd_request sd_request;
+typedef struct sd_connect sd_connect;
+typedef struct sd_relay sd_relay;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
@@ -54,6 +95,18 @@ struct socks_session {
 
   socks_auth_method auth_method;
   bool authenticated;
+
+  socks_status request_status;
+
+  // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
+  // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT
+  // state, addr_count MUST be nonzero and addrs non-null.
+  u32 addr_count;
+  union {
+    socks_address *addrs;
+    char *fqdn;
+  };
+  u16 port;
 
   state_machine stm;
 
@@ -66,8 +119,18 @@ struct socks_session {
   union {
     sd_hello *hello;
     sd_auth *auth;
+    sd_request *request;
+    sd_connect *connect;
+    sd_relay *relay;
   } state_data;
 };
+
+bool session_add_remote(
+  socks_session *session,
+  fd_selector s,
+  i32 remote_fd,
+  fd_interest interest
+);
 
 socks_server *socks_init(fd_selector s);
 void socks_shutdown(socks_server *srv);
