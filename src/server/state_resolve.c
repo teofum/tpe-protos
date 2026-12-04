@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <netdb.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -35,7 +36,9 @@
 
 /* -- DNS Resolution -------------------------------------------------------- */
 
-static socks_state _resolve(socks_session *session, selector_key *key) {
+static void _resolve(selector_key *key) {
+  socks_session *session = get_session(key);
+
   struct addrinfo *out = NULL;
   struct addrinfo hints = {
     .ai_family = AF_UNSPEC,
@@ -57,7 +60,8 @@ static socks_state _resolve(socks_session *session, selector_key *key) {
     } else {
       session->request_status = S5R_SERVFAIL;
     }
-    return ST_SOCKS_REPLY;
+    selector_notify_block(key->s, key->fd);
+    return;
   }
 
   for (struct addrinfo *ai = out; ai; ai = ai->ai_next) {
@@ -69,7 +73,8 @@ static socks_state _resolve(socks_session *session, selector_key *key) {
 
   if (session->addr_count == 0) {
     session->request_status = S5R_SERVFAIL;
-    return ST_SOCKS_REPLY;
+    selector_notify_block(key->s, key->fd);
+    return;
   }
 
   u32 idx = 0;
@@ -87,7 +92,12 @@ static socks_state _resolve(socks_session *session, selector_key *key) {
   }
 
   freeaddrinfo(out);
-  return ST_CONNECT;
+  selector_notify_block(key->s, key->fd);
+}
+
+static void *_resolve_thread(void *key) {
+  _resolve((selector_key *) key);
+  return NULL;
 }
 
 /* -- Handlers -------------------------------------------------------------- */
@@ -115,5 +125,21 @@ socks_state sh_resolve_write(selector_key *key) {
   socks_session *session = get_session(key);
 
   selector_set_interest_key(key, OP_NOOP);
-  return _resolve(session, key);
+
+  // Spawn worker thread for DNS resolve
+  pthread_t thread;
+  i32 res = pthread_create(&thread, NULL, _resolve_thread, key);
+  if (res != 0) {
+    session->request_status = S5R_SERVFAIL;
+    return ST_SOCKS_REPLY;
+  }
+
+  // Detach it; thread will notify selector when done
+  pthread_detach(thread);
+  return ST_RESOLVE;
+}
+
+socks_state sh_resolve_block(selector_key *key) {
+  socks_session *session = get_session(key);
+  return session->request_status == S5R_SUCCESS ? ST_CONNECT : ST_SOCKS_REPLY;
 }
