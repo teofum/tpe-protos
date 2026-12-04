@@ -1,0 +1,107 @@
+#include <arpa/inet.h>
+#include <assert.h>
+#include <errno.h>
+#include <netdb.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+
+#include <server/socks.h>
+#include <shared/bparse.h>
+#include <shared/buffer.h>
+#include <shared/mem.h>
+#include <shared/selector.h>
+#include <shared/types.h>
+#include <shared/utils.h>
+
+#include "state_resolve.h"
+
+// Portability for macOS systems: macOS defines AI_UNUSABLE to mean "no flags"
+// and 0 defaults to AI_ADDRCONFIG | AI_V4MAPPED_CFG; on Linux/BSD 0 means "no
+// flags" as expected.
+#ifndef AI_UNUSABLE
+#define AI_UNUSABLE 0
+#endif
+
+/* -- DNS Resolution -------------------------------------------------------- */
+
+static socks_state _resolve(socks_session *session, selector_key *key) {
+  struct addrinfo *out = NULL;
+  struct addrinfo hints = {
+    .ai_family = AF_UNSPEC,
+    .ai_socktype = SOCK_STREAM,
+    .ai_protocol = IPPROTO_TCP,
+    // Default ADDRCONFIG may hide valid addresses; this also makes IPv6 only
+    // remotes fail with a more accurate network unreachable if the server
+    // doesn't have IPv6 configured.
+    .ai_flags = AI_UNUSABLE,
+  };
+
+  i32 res = getaddrinfo(session->fqdn, NULL, &hints, &out);
+  if (res != 0) {
+    if (res == EAI_NONAME) {
+      session->request_status = S5R_UNREACHABLE_HOST;
+    } else {
+      session->request_status = S5R_SERVFAIL;
+    }
+    return ST_SOCKS_REPLY;
+  }
+
+  if (!out) {
+    session->request_status = S5R_SERVFAIL;
+    return ST_SOCKS_REPLY;
+  }
+
+  // Loop to count. I hate linked lists.
+  for (struct addrinfo *ai = out; ai; ai = ai->ai_next) session->addr_count++;
+  session->addrs = new_array(socks_address, session->addr_count);
+
+  // Copy address info to array
+  u32 idx = 0;
+  for (struct addrinfo *ai = out; ai; ai = ai->ai_next) {
+    socks_address *addr = &session->addrs[idx++];
+    if (ai->ai_family == AF_INET6) {
+      addr->type = S5ADDR_IPV6;
+      memcpy(&addr->ipv6, ai->ai_addr, ai->ai_addrlen);
+      addr->ipv6.sin6_port = htons(session->port);
+    } else if (ai->ai_family == AF_INET) {
+      addr->type = S5ADDR_IPV4;
+      memcpy(&addr->ipv4, ai->ai_addr, ai->ai_addrlen);
+      addr->ipv4.sin_port = htons(session->port);
+    }
+  }
+
+  freeaddrinfo(out);
+  return ST_CONNECT;
+}
+
+/* -- Handlers -------------------------------------------------------------- */
+
+void sh_resolve_begin(u32 state, selector_key *key) {
+  socks_session *session = get_session(key);
+
+  // Check invariants
+  assert(session->addr_count == 0);
+  assert(session->addrs == NULL);
+  assert(session->fqdn != NULL);
+
+  // Resolve doesn't need internal state
+
+  // The state machine API is designed around the idea that arrival/departure
+  // handlers should not do fallible work; we use a writable event on the client
+  // FD as the place to resolve and dispatch the correct state.
+  selector_set_interest_key(key, OP_WRITE);
+}
+
+void sh_resolve_end(u32 state, selector_key *key) {
+  socks_session *session = get_session(key);
+  free(session->fqdn);
+  session->fqdn = NULL;
+}
+
+socks_state sh_resolve_write(selector_key *key) {
+  socks_session *session = get_session(key);
+
+  selector_set_interest_key(key, OP_NOOP);
+  return _resolve(session, key);
+}
