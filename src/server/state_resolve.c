@@ -136,7 +136,9 @@ socks_state sh_resolve_write(selector_key *key) {
   *key_clone = *key;
   i32 res = pthread_create(&thread, NULL, _resolve_thread, key_clone);
   if (res != 0) {
+    free(key_clone);
     free(session->fqdn);
+    session->fqdn = NULL;
     session->request_status = S5R_SERVFAIL;
     return ST_SOCKS_REPLY;
   }
