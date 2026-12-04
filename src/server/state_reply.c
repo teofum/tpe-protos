@@ -86,15 +86,8 @@ socks_state sh_reply_write(selector_key *key) {
   // If write interest is on for remote fd in reply state something's gone wrong
   assert(key->fd == session->client_fd);
 
-  usize bytes_left;
-  u8 *read_ptr = buffer_read_ptr(&session->hs_out, &bytes_left);
-
-  isize bytes_sent;
-  do {
-    bytes_sent = send(key->fd, read_ptr, bytes_left, MSG_NOSIGNAL);
-  } while (bytes_sent == -1 && errno == EINTR);
-
-  if (bytes_sent == -1) {
+  isize sent = bp_send(&session->hs_out, key->fd);
+  if (sent == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       // Can't send because TCP buffer is full; retry when socket writable
       return ST_SOCKS_REPLY;
@@ -103,8 +96,7 @@ socks_state sh_reply_write(selector_key *key) {
     }
   }
 
-  buffer_read_adv(&session->hs_out, bytes_sent);
-  if (bytes_sent == bytes_left) {
+  if (!buffer_can_read(&session->hs_out)) {
     selector_set_interest_key(key, OP_NOOP);     // Clear write interest
     return _next_state(session->request_status); // Done
   }
