@@ -50,16 +50,18 @@ static socks_state _resolve(socks_session *session, selector_key *key) {
     return ST_SOCKS_REPLY;
   }
 
-  if (!out) {
+  for (struct addrinfo *ai = out; ai; ai = ai->ai_next) {
+    if (ai->ai_family == AF_INET || ai->ai_family == AF_INET6) {
+      session->addr_count++;
+    }
+  }
+  session->addrs = new_array(socks_address, session->addr_count);
+
+  if (session->addr_count == 0) {
     session->request_status = S5R_SERVFAIL;
     return ST_SOCKS_REPLY;
   }
 
-  // Loop to count. I hate linked lists.
-  for (struct addrinfo *ai = out; ai; ai = ai->ai_next) session->addr_count++;
-  session->addrs = new_array(socks_address, session->addr_count);
-
-  // Copy address info to array
   u32 idx = 0;
   for (struct addrinfo *ai = out; ai; ai = ai->ai_next) {
     socks_address *addr = &session->addrs[idx++];
