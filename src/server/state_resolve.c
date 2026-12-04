@@ -38,6 +38,9 @@ static socks_state _resolve(socks_session *session, selector_key *key) {
   };
 
   i32 res = getaddrinfo(session->fqdn, NULL, &hints, &out);
+  free(session->fqdn);
+  session->fqdn = NULL;
+
   if (res != 0) {
     if (res == EAI_NONAME) {
       session->request_status = S5R_UNREACHABLE_HOST;
@@ -94,8 +97,6 @@ void sh_resolve_begin(u32 state, selector_key *key) {
 
 void sh_resolve_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
-  free(session->fqdn);
-  session->fqdn = NULL;
 }
 
 socks_state sh_resolve_write(selector_key *key) {
