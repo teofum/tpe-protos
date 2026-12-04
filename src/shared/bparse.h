@@ -24,5 +24,6 @@ bp_result bp_expect_u8(buffer *buf, u8 expected);
 bp_result bp_read_u8_array(buffer *buf, usize n, usize *out_n, u8 *out_data);
 
 isize bp_recv(buffer *buf, i32 fd);
+isize bp_send(buffer *buf, i32 fd);
 
 #endif

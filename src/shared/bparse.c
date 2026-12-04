@@ -1,4 +1,6 @@
 #include <arpa/inet.h>
+#include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 
@@ -49,6 +51,7 @@ bp_result bp_read_u8_array(buffer *buf, usize n, usize *out_n, u8 *out_data) {
 }
 
 isize bp_recv(buffer *buf, i32 fd) {
+  assert(fd != -1);
   buffer_autocompact(buf); // Ensure there is space for writing
 
   usize avail;
@@ -58,4 +61,22 @@ isize bp_recv(buffer *buf, i32 fd) {
   if (recvd > 0) buffer_write_adv(buf, recvd);
 
   return recvd;
+}
+
+isize bp_send(buffer *buf, i32 fd) {
+  assert(fd != -1);
+
+  usize bytes_left;
+  u8 *read_ptr = buffer_read_ptr(buf, &bytes_left);
+
+  isize bytes_sent;
+  do {
+    bytes_sent = send(fd, read_ptr, bytes_left, MSG_NOSIGNAL);
+  } while (bytes_sent == -1 && errno == EINTR);
+
+  if (bytes_sent == -1) return -1;
+
+  buffer_read_adv(buf, bytes_sent);
+  buffer_autocompact(buf); // Ensure there is space for writing
+  return bytes_sent;
 }

@@ -179,7 +179,9 @@ static size_t next_capacity(const size_t n) {
   return tmp + 1;
 }
 
-static inline void item_init(struct item *item) { item->fd = FD_UNUSED; }
+static inline void item_init(struct item *item) {
+  item->fd = FD_UNUSED;
+}
 
 /**
  * inicializa los nuevos items. `last' es el indice anterior.
@@ -407,6 +409,42 @@ selector_set_interest_key(struct selector_key *key, fd_interest i) {
     ret = selector_set_interest(key->s, key->fd, i);
   }
 
+  return ret;
+}
+
+selector_status selector_append_interest(fd_selector s, int fd, fd_interest i) {
+  selector_status ret = SELECTOR_SUCCESS;
+
+  if (NULL == s || INVALID_FD(fd)) {
+    ret = SELECTOR_IARGS;
+    goto finally;
+  }
+  struct item *item = s->fds + fd;
+  if (!ITEM_USED(item)) {
+    ret = SELECTOR_IARGS;
+    goto finally;
+  }
+  item->interest |= i;
+  items_update_fdset_for_fd(s, item);
+finally:
+  return ret;
+}
+
+selector_status selector_clear_interest(fd_selector s, int fd, fd_interest i) {
+  selector_status ret = SELECTOR_SUCCESS;
+
+  if (NULL == s || INVALID_FD(fd)) {
+    ret = SELECTOR_IARGS;
+    goto finally;
+  }
+  struct item *item = s->fds + fd;
+  if (!ITEM_USED(item)) {
+    ret = SELECTOR_IARGS;
+    goto finally;
+  }
+  item->interest &= ~i;
+  items_update_fdset_for_fd(s, item);
+finally:
   return ret;
 }
 
