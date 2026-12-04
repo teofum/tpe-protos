@@ -168,6 +168,15 @@ void sh_relay_begin(u32 state, selector_key *key) {
 void sh_relay_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
+  // Clean up
+  free(session->c2r.data);
+  session->c2r = (buffer){0};
+  free(session->r2c.data);
+  session->r2c = (buffer){0};
+
+  selector_set_interest(key->s, session->client_fd, OP_NOOP);
+  selector_set_interest(key->s, session->remote_fd, OP_NOOP);
+
   _sd_destroy(session->state_data.relay);
   session->state_data.relay = NULL;
 }
