@@ -4,6 +4,7 @@
 #include <netdb.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 
@@ -61,6 +62,7 @@ static void _resolve(selector_key *key) {
       session->request_status = S5R_SERVFAIL;
     }
     selector_notify_block(key->s, key->fd);
+    free(key);
     return;
   }
 
@@ -72,6 +74,7 @@ static void _resolve(selector_key *key) {
   if (session->addr_count == 0) {
     session->request_status = S5R_SERVFAIL;
     selector_notify_block(key->s, key->fd);
+    free(key);
     return;
   }
   session->addrs = new_array(socks_address, session->addr_count);
@@ -93,6 +96,7 @@ static void _resolve(selector_key *key) {
 
   freeaddrinfo(out);
   selector_notify_block(key->s, key->fd);
+  free(key);
 }
 
 static void *_resolve_thread(void *key) {
@@ -128,7 +132,9 @@ socks_state sh_resolve_write(selector_key *key) {
 
   // Spawn worker thread for DNS resolve
   pthread_t thread;
-  i32 res = pthread_create(&thread, NULL, _resolve_thread, key);
+  selector_key *key_clone = new(selector_key);
+  *key_clone = *key;
+  i32 res = pthread_create(&thread, NULL, _resolve_thread, key_clone);
   if (res != 0) {
     session->request_status = S5R_SERVFAIL;
     return ST_SOCKS_REPLY;
