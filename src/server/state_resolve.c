@@ -23,6 +23,16 @@
 #define AI_UNUSABLE 0
 #endif
 
+// Similar portability stuff; macOS defines NODATA and ADDRFAMILY, Linux does
+// not.
+#ifndef EAI_NODATA
+#define EAI_NODATA EAI_NONAME
+#endif
+
+#ifndef EAI_ADDRFAMILY
+#define EAI_ADDRFAMILY EAI_NONAME
+#endif
+
 /* -- DNS Resolution -------------------------------------------------------- */
 
 static socks_state _resolve(socks_session *session, selector_key *key) {
@@ -42,7 +52,7 @@ static socks_state _resolve(socks_session *session, selector_key *key) {
   session->fqdn = NULL;
 
   if (res != 0) {
-    if (res == EAI_NONAME) {
+    if (res == EAI_NONAME || res == EAI_NODATA || res == EAI_ADDRFAMILY) {
       session->request_status = S5R_UNREACHABLE_HOST;
     } else {
       session->request_status = S5R_SERVFAIL;
