@@ -73,11 +73,7 @@ void sh_reply_begin(u32 state, selector_key *key) {
 }
 
 void sh_reply_end(u32 state, selector_key *key) {
-  socks_session *session = get_session(key);
-
-  // Destroy handshake output buffer; we won't use it anymore
-  free(session->hs_out.data);
-  session->hs_out = (buffer){0};
+  // Nothing to cleanup
 }
 
 socks_state sh_reply_write(selector_key *key) {

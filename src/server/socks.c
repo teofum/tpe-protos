@@ -19,6 +19,8 @@
 
 #include "socks.h"
 
+#define HS_BUFFER_SIZE 512
+
 /* -- Types ----------------------------------------------------------------- */
 
 struct socks_server {
@@ -154,6 +156,10 @@ static const state_def session_states[N_SOCKS_STATES] = {
 static void session_destroy(socks_session *ses) {
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
+  free(ses->hs_out.data);
+  ses->hs_out = (buffer){0};
+  free(ses->hs_in.data);
+  ses->hs_in = (buffer){0};
   free(ses);
 }
 
@@ -176,6 +182,10 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
     },
   };
   stm_init(&session->stm);
+
+  // Initialize handshake buffers
+  buffer_inita(&session->hs_in, HS_BUFFER_SIZE);
+  buffer_inita(&session->hs_out, HS_BUFFER_SIZE);
 
   // Register session with the selector
   selector_status ss =
