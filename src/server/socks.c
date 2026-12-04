@@ -130,6 +130,7 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_arrival = sh_resolve_begin,
     .on_departure = sh_resolve_end,
     .on_write_ready = sh_resolve_write,
+    .on_block_ready = sh_resolve_block,
   },
   [ST_CONNECT] = {
     .state = ST_CONNECT,
