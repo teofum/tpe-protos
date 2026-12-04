@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -87,7 +88,7 @@ static socks_state _read(
 
   // Receive bytes
   isize recvd = bp_recv(buffer, from_fd);
-  if (recvd < 0) return ST_ERROR;
+  if (recvd < 0) return errno == EAGAIN ? ST_RELAY : ST_ERROR;
   if (recvd == 0) return _on_eof(from_fd, session, s);
 
   if (!buffer_can_write(buffer)) selector_clear_interest(s, from_fd, OP_READ);
@@ -121,7 +122,7 @@ static socks_state _write(
   assert(buffer_can_read(buffer));
 
   isize sent = bp_send(buffer, to_fd);
-  if (sent <= 0) return ST_ERROR;
+  if (sent <= 0) return (sent < 0 && errno == EAGAIN) ? ST_RELAY : ST_ERROR;
 
   if (!buffer_can_read(buffer)) {
     selector_clear_interest(s, to_fd, OP_WRITE);
