@@ -86,6 +86,7 @@ typedef struct sd_hello sd_hello;
 typedef struct sd_auth sd_auth;
 typedef struct sd_request sd_request;
 typedef struct sd_connect sd_connect;
+typedef struct sd_relay sd_relay;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
@@ -120,6 +121,7 @@ struct socks_session {
     sd_auth *auth;
     sd_request *request;
     sd_connect *connect;
+    sd_relay *relay;
   } state_data;
 };
 

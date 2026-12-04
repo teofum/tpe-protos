@@ -260,6 +260,10 @@ void sh_request_end(u32 state, selector_key *key) {
 
   _sd_destroy(sd);
   session->state_data.request = NULL;
+
+  // Destroy handshake input buffer; we won't use it anymore
+  free(session->hs_in.data);
+  session->hs_in = (buffer){0};
 }
 
 socks_state sh_request_read(selector_key *key) {
