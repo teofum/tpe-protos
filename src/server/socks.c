@@ -7,6 +7,7 @@
 #include <server/state_connect.h>
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
+#include <server/state_relay.h>
 #include <server/state_reply.h>
 #include <server/state_request.h>
 #include <shared/buffer.h>
@@ -132,6 +133,13 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_arrival = sh_reply_begin,
     .on_departure = sh_reply_end,
     .on_write_ready = sh_reply_write,
+  },
+  [ST_RELAY] = {
+    .state = ST_RELAY,
+    .on_arrival = sh_relay_begin,
+    .on_departure = sh_relay_end,
+    .on_read_ready = sh_relay_read,
+    .on_write_ready = sh_relay_write,
   },
 };
 // clang-format on
