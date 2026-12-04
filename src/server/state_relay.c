@@ -140,11 +140,11 @@ static socks_state _write(
 }
 
 static socks_state _write_to_client(socks_session *ses, fd_selector s) {
-  return _write(ses->client_fd, ses->remote_fd, &ses->c2r, ses, s);
+  return _write(ses->client_fd, ses->remote_fd, &ses->r2c, ses, s);
 }
 
 static socks_state _write_to_remote(socks_session *ses, fd_selector s) {
-  return _write(ses->remote_fd, ses->client_fd, &ses->r2c, ses, s);
+  return _write(ses->remote_fd, ses->client_fd, &ses->c2r, ses, s);
 }
 
 /* -- Handlers -------------------------------------------------------------- */
