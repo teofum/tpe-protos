@@ -10,6 +10,7 @@
 #include <server/state_relay.h>
 #include <server/state_reply.h>
 #include <server/state_request.h>
+#include <server/state_resolve.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
@@ -126,6 +127,10 @@ static const state_def session_states[N_SOCKS_STATES] = {
   },
   [ST_RESOLVE] = {
     .state = ST_RESOLVE,
+    .on_arrival = sh_resolve_begin,
+    .on_departure = sh_resolve_end,
+    .on_write_ready = sh_resolve_write,
+    .on_block_ready = sh_resolve_block,
   },
   [ST_CONNECT] = {
     .state = ST_CONNECT,
