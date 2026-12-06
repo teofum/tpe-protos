@@ -162,6 +162,8 @@ static void passive_accept(selector_key *key) {
       accept(key->fd, (struct sockaddr *)&client_addr, &client_addr_len);
   if (client_fd == -1)
     goto on_error;
+  if (selector_fd_set_nio(client_fd) == -1)
+    goto on_error;
 
   socks_session *session = session_new(client_fd, key->s);
   if (!session)
