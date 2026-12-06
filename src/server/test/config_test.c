@@ -80,6 +80,27 @@ START_TEST(test_startup_update) {
 }
 END_TEST
 
+START_TEST(test_reading_defaults_preserves_live_state_and_startup_lock) {
+  server_config original = config_get();
+  server_config changed = original;
+  changed.socks_port++;
+  changed.relay_timeout_seconds++;
+  ck_assert_int_eq(config_update(&changed), CONFIG_SUCCESS);
+  config_finish_startup();
+
+  server_config defaults = config_defaults();
+  assert_config_eq(&original, &defaults);
+  server_config actual = config_get();
+  assert_config_eq(&changed, &actual);
+  defaults.socks_address[0] = 'x';
+  defaults.log_path[0] = 'x';
+  server_config fresh = config_defaults();
+  assert_config_eq(&original, &fresh);
+  changed.socks_port++;
+  ck_assert_int_eq(config_update(&changed), CONFIG_STARTUP_ONLY);
+}
+END_TEST
+
 START_TEST(test_snapshots_are_owned) {
   server_config original = config_get();
   server_config candidate = config_get();
@@ -378,6 +399,10 @@ static Suite *config_suite(void) {
 
   tcase_add_test(tc, test_defaults);
   tcase_add_test(tc, test_startup_update);
+  tcase_add_test(
+    tc,
+    test_reading_defaults_preserves_live_state_and_startup_lock
+  );
   tcase_add_test(tc, test_snapshots_are_owned);
   tcase_add_test(tc, test_validation_does_not_change_store);
   tcase_add_test(tc, test_null_candidate);

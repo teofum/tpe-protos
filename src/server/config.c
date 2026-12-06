@@ -19,8 +19,12 @@ static const server_config defaults = {
 static server_config current;
 static bool startup_finished;
 
+server_config config_defaults(void) {
+  return defaults;
+}
+
 void config_init(void) {
-  current = defaults;
+  current = config_defaults();
   startup_finished = false;
 }
 
@@ -53,23 +57,31 @@ static bool valid_timeout(u32 seconds) {
 config_status config_validate(const server_config *candidate) {
   if (!candidate) return CONFIG_INVALID_ARGUMENT;
 
-  if (!valid_address(candidate->socks_address) ||
-      !valid_address(candidate->admin_address)) {
+  if (
+    !valid_address(candidate->socks_address) ||
+    !valid_address(candidate->admin_address)
+  ) {
     return CONFIG_INVALID_ADDRESS;
   }
-  if (candidate->socks_port < CONFIG_MIN_PORT ||
-      candidate->socks_port > CONFIG_MAX_PORT ||
-      candidate->admin_port < CONFIG_MIN_PORT ||
-      candidate->admin_port > CONFIG_MAX_PORT) {
+  if (
+    candidate->socks_port < CONFIG_MIN_PORT ||
+    candidate->socks_port > CONFIG_MAX_PORT ||
+    candidate->admin_port < CONFIG_MIN_PORT ||
+    candidate->admin_port > CONFIG_MAX_PORT
+  ) {
     return CONFIG_INVALID_PORT;
   }
-  if (!valid_buffer_size(candidate->handshake_buffer_size) ||
-      !valid_buffer_size(candidate->relay_buffer_size)) {
+  if (
+    !valid_buffer_size(candidate->handshake_buffer_size) ||
+    !valid_buffer_size(candidate->relay_buffer_size)
+  ) {
     return CONFIG_INVALID_BUFFER_SIZE;
   }
-  if (!valid_timeout(candidate->handshake_timeout_seconds) ||
-      !valid_timeout(candidate->connect_timeout_seconds) ||
-      !valid_timeout(candidate->relay_timeout_seconds)) {
+  if (
+    !valid_timeout(candidate->handshake_timeout_seconds) ||
+    !valid_timeout(candidate->connect_timeout_seconds) ||
+    !valid_timeout(candidate->relay_timeout_seconds)
+  ) {
     return CONFIG_INVALID_TIMEOUT;
   }
   if (!valid_string(candidate->log_path, CONFIG_LOG_PATH_CAPACITY)) {
@@ -83,11 +95,13 @@ config_status config_update(const server_config *candidate) {
   config_status status = config_validate(candidate);
   if (status != CONFIG_SUCCESS) return status;
 
-  if (startup_finished &&
-      (strcmp(candidate->socks_address, current.socks_address) != 0 ||
-       strcmp(candidate->admin_address, current.admin_address) != 0 ||
-       candidate->socks_port != current.socks_port ||
-       candidate->admin_port != current.admin_port)) {
+  if (
+    startup_finished &&
+    (strcmp(candidate->socks_address, current.socks_address) != 0 ||
+     strcmp(candidate->admin_address, current.admin_address) != 0 ||
+     candidate->socks_port != current.socks_port ||
+     candidate->admin_port != current.admin_port)
+  ) {
     return CONFIG_STARTUP_ONLY;
   }
 

@@ -62,6 +62,9 @@ typedef enum {
   CONFIG_STARTUP_ONLY,
 } config_status;
 
+/** Return owned defaults without initializing or changing the live store. */
+server_config config_defaults(void);
+
 /**
  * Initialize before using the store. Resets defaults and starts a new startup
  * phase; call only during server initialization, before accepting connections.
