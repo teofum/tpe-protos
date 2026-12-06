@@ -62,6 +62,7 @@ static void usage(const char *progname, i32 status) {
     "   -h               Imprime la ayuda y termina.\n"
     "   -l <SOCKS addr>  Dirección donde servirá el proxy SOCKS.\n"
     "   -L <conf  addr>  Dirección donde servirá el servicio de management.\n"
+    "   -N               Deshabilita los disectores de credenciales.\n"
     "   -p <SOCKS port>  Puerto entrante conexiones SOCKS.\n"
     "   -P <conf port>   Puerto entrante conexiones configuracion\n"
     "   -u <name>:<pass> Usuario y contraseña de usuario que puede usar el "
