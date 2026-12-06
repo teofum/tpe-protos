@@ -69,7 +69,14 @@ struct socks_session {
   } state_data;
 };
 
+/** Start the nonblocking SOCKS listener from the initialized config store.
+ * IPv4/IPv6 literals are supported. On failure no listener is retained and
+ * errno describes the error. The application owns config/auth initialization
+ * and endpoint locking after its listeners have started.
+ */
 socks_server *socks_init(fd_selector s);
+
+/** Unregister and close the listener. NULL is harmless. */
 void socks_shutdown(socks_server *srv);
 
 #endif

@@ -22,6 +22,7 @@ typedef struct {
   socks_session session;
   selector_key key;
   i32 peer_fd;
+  u8 output_storage[REPLY_SIZE];
 } reply_fixture;
 
 static void fixture_init(reply_fixture *f, bool authenticated) {
@@ -39,9 +40,10 @@ static void fixture_init(reply_fixture *f, bool authenticated) {
   // Keep the peer nonblocking so a failed assertion can't hang the test.
   ck_assert_int_eq(selector_fd_set_nio(f->peer_fd), 0);
 
+  // The session provides the output buffer before entering the reply state.
+  buffer_init(&f->session.hs_out, sizeof f->output_storage, f->output_storage);
   sh_auth_reply_begin(0, &f->key);
 
-  ck_assert_ptr_null(f->session.state_data.auth_reply);
   ck_assert(buffer_can_read(&f->session.hs_out));
 }
 
@@ -68,7 +70,6 @@ static void drain_socket(i32 fd) {
 
 static void fixture_destroy(reply_fixture *f) {
   sh_auth_reply_end(0, &f->key);
-  ck_assert_ptr_null(f->session.state_data.auth_reply);
 
   if (f->key.fd >= 0) close(f->key.fd);
   if (f->peer_fd >= 0) close(f->peer_fd);

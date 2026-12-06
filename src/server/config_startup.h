@@ -82,6 +82,22 @@ config_startup_status config_startup_build(
   config_startup_error *error
 );
 
+/**
+ * Build and validate all startup sources, then initialize the live settings and
+ * auth stores with owned copies. Returned errors preserve both existing stores.
+ * No test/default credentials are added. Allocation failures follow the
+ * project's fatal allocation policy.
+ *
+ * Call once at application startup, before config_init/auth_init and before
+ * creating listeners. On success, the application owns auth_shutdown cleanup.
+ * After all listeners are ready, call config_finish_startup to lock endpoints.
+ * This is initialization, not a runtime reload operation.
+ */
+config_startup_status config_startup_initialize(
+  const config_startup_options *options,
+  config_startup_error *error
+);
+
 /** Fixed descriptions without source values or credentials. */
 const char *config_startup_status_message(config_startup_status status);
 

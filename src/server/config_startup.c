@@ -184,6 +184,29 @@ config_startup_status config_startup_build(
   return CONFIG_STARTUP_SUCCESS;
 }
 
+config_startup_status config_startup_initialize(
+  const config_startup_options *options,
+  config_startup_error *error
+) {
+  config_file_data candidate = {0};
+  config_startup_status status =
+    config_startup_build(options, &candidate, error);
+  if (status != CONFIG_STARTUP_SUCCESS) return status;
+
+  config_init();
+  auth_init();
+  // The builder guarantees valid settings and unique, valid users. A failure
+  // here is an internal invariant violation, not an invalid input file.
+  if (config_update(&candidate.settings) != CONFIG_SUCCESS) abort();
+  for (usize i = 0; i < candidate.users.count; i++) {
+    const auth_user *user = &candidate.users.users[i];
+    if (config_add_user(user->username, user->password) != AUTH_SUCCESS)
+      abort();
+  }
+  config_file_free(&candidate);
+  return CONFIG_STARTUP_SUCCESS;
+}
+
 const char *config_startup_status_message(config_startup_status status) {
   switch (status) {
   case CONFIG_STARTUP_SUCCESS:

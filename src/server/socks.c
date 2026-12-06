@@ -1,14 +1,15 @@
-#include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 
+#include <server/config.h>
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
-#include <shared/netutils.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
 #include <shared/types.h>
@@ -148,11 +149,13 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
 /* -- Passive socket handlers ----------------------------------------------- */
 
 static void passive_accept(selector_key *key) {
-  struct sockaddr client_addr;
+  struct sockaddr_storage client_addr;
   socklen_t client_addr_len = sizeof(client_addr);
 
-  i32 client_fd = accept(key->fd, &client_addr, &client_addr_len);
+  i32 client_fd =
+    accept(key->fd, (struct sockaddr *) &client_addr, &client_addr_len);
   if (client_fd == -1) goto on_error;
+  if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
   socks_session *session = session_new(client_fd, key->s);
   if (!session) goto on_error;
@@ -171,24 +174,69 @@ static fd_handler passive_handler = {
 
 /* -- Server lifecycle ------------------------------------------------------ */
 
+static bool listener_address(
+  const server_config *settings,
+  struct sockaddr_storage *address,
+  socklen_t *length
+) {
+  memset(address, 0, sizeof(*address));
+  u16 port = htons((u16) settings->socks_port);
+  if (strchr(settings->socks_address, ':')) {
+    struct sockaddr_in6 *ipv6 = (struct sockaddr_in6 *) address;
+    ipv6->sin6_family = AF_INET6;
+    ipv6->sin6_port = port;
+    *length = sizeof(*ipv6);
+    return inet_pton(AF_INET6, settings->socks_address, &ipv6->sin6_addr) == 1;
+  }
+  struct sockaddr_in *ipv4 = (struct sockaddr_in *) address;
+  ipv4->sin_family = AF_INET;
+  ipv4->sin_port = port;
+  *length = sizeof(*ipv4);
+  return inet_pton(AF_INET, settings->socks_address, &ipv4->sin_addr) == 1;
+}
+
 socks_server *socks_init(fd_selector s) {
-  assert(s != NULL); // Obviously
+  server_config settings = config_get();
+  if (!s || config_validate(&settings) != CONFIG_SUCCESS) {
+    errno = EINVAL;
+    return NULL;
+  }
 
   // Initialize passive socket to accept connections
-  i32 passive = socket(AF_INET, SOCK_STREAM, 0);
+  i32 passive = -1;
+  struct sockaddr_storage address;
+  socklen_t address_length;
+  if (!listener_address(&settings, &address, &address_length)) {
+    errno = EINVAL;
+    goto on_error;
+  }
+  passive = socket(address.ss_family, SOCK_STREAM, 0);
   if (passive == -1) goto on_error;
-
-  struct sockaddr srv_addr;
-  if (!build_sockaddr("127.0.0.1", 1080, &srv_addr)) goto on_error;
-  if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0) goto on_error;
+  if (selector_fd_set_nio(passive) != 0) goto on_error;
+  if (bind(passive, (struct sockaddr *) &address, address_length) != 0)
+    goto on_error;
   if (listen(passive, 10) != 0) goto on_error;
-
-  selector_fd_set_nio(passive);
 
   // Register the passive socket with the selector
   selector_status ss =
     selector_register(s, passive, &passive_handler, OP_READ, NULL);
-  if (ss != SELECTOR_SUCCESS) goto on_error;
+  if (ss != SELECTOR_SUCCESS) {
+    switch (ss) {
+    case SELECTOR_ENOMEM:
+      errno = ENOMEM;
+      break;
+    case SELECTOR_MAXFD:
+      errno = EMFILE;
+      break;
+    case SELECTOR_FDINUSE:
+      errno = EBUSY;
+      break;
+    default:
+      errno = EINVAL;
+      break;
+    }
+    goto on_error;
+  }
 
   // Create the server
   socks_server *srv = new(socks_server);
@@ -200,13 +248,17 @@ socks_server *socks_init(fd_selector s) {
   return srv;
 
 on_error:
-  if (passive != -1) close(passive);
+  if (passive != -1) {
+    int number = errno;
+    close(passive);
+    errno = number;
+  }
   return NULL;
 }
 
 void socks_shutdown(socks_server *srv) {
-  close(srv->passive_fd);
+  if (!srv) return;
   selector_unregister_fd(srv->selector, srv->passive_fd);
-  // free(srv->sessions);
+  close(srv->passive_fd);
   free(srv);
 }

@@ -102,6 +102,10 @@ $(TEST_DIR)/config_startup_test: $(SRC_DIR)/server/test/config_startup_test.c $(
 # #included): hence the explicit inputs instead of $^.
 SERVER_TEST_DEPS = $(filter-out $(SRC_DIR)/server/main.c,$(SERVER_SOURCES))
 
+# Listener integration tests include socks.c to inspect the bound descriptor.
+$(TEST_DIR)/server_config_test: $(SRC_DIR)/server/test/server_config_test.c $(SERVER_TEST_DEPS) $(SERVER_HEADERS) $(SHARED_SOURCES) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(filter-out $(SRC_DIR)/server/socks.c,$(SERVER_TEST_DEPS)) $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
+
 $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) $(SERVER_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
