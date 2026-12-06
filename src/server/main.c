@@ -31,7 +31,18 @@ static void report_startup_error(
 i32 main(i32 argc, char *const *argv) {
   i32 ret = 0;
 
-  // The CLI adapter will populate these options before initialization.
+  // CLI handoff once args.c/args.h are integrated: call parse_args
+  // before initialization and adapt its result to options below. The parser
+  // needs a config-file option (options.file_path) and explicit flag presence.
+  // Map socks_addr/socks_port to overrides.values.socks_address/socks_port and
+  // mng_addr/mng_port to overrides.values.admin_address/admin_port. Copy
+  // strings within the config arrays' bounds; set the matching
+  // CONFIG_OVERRIDE_* bits only for supplied flags, leaving parser defaults
+  // unmarked. Copy args.users into auth_user storage and pass it via
+  // overrides.users/user_count; keep that storage alive until
+  // config_startup_initialize returns. This preserves defaults -> file ->
+  // explicit CLI precedence and merges users in startup; the adapter must not
+  // initialize auth or register CLI users separately.
   config_startup_options options = {0};
   config_startup_error error;
   config_startup_status status = config_startup_initialize(&options, &error);
