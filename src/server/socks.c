@@ -4,6 +4,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/session_buffers.h>
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
 #include <server/state_hello.h>
@@ -29,12 +30,10 @@ static void session_destroy(socks_session *ses);
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
-  if (session->client_fd != -1) {
-    selector_unregister_fd(key->s, session->client_fd);
-  }
-  if (session->remote_fd != -1) {
-    selector_unregister_fd(key->s, session->remote_fd);
-  }
+  // Unregistering the client invokes the close handler and frees the session.
+  i32 client_fd = session->client_fd, remote_fd = session->remote_fd;
+  if (client_fd != -1) { selector_unregister_fd(key->s, client_fd); }
+  if (remote_fd != -1) { selector_unregister_fd(key->s, remote_fd); }
 }
 
 static void session_read_handler(selector_key *key) {
@@ -56,7 +55,9 @@ static void session_block_handler(selector_key *key) {
 }
 
 static void session_close_handler(selector_key *key) {
-  session_destroy(get_session(key));
+  socks_session *session = get_session(key);
+  stm_handler_close(&session->stm, key);
+  session_destroy(session);
 }
 
 static fd_handler session_handler = {
@@ -118,6 +119,7 @@ static const state_def session_states[N_SOCKS_STATES] = {
 static void session_destroy(socks_session *ses) {
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
+  socks_session_free_buffers(ses);
   free(ses);
 }
 
@@ -133,6 +135,7 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
       .states = session_states,
     },
   };
+  socks_session_init_buffers(session);
   stm_init(&session->stm);
 
   // Register session with the selector
@@ -157,9 +160,8 @@ static void passive_accept(selector_key *key) {
   if (client_fd == -1) goto on_error;
   if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
-  socks_session *session = session_new(client_fd, key->s);
-  if (!session) goto on_error;
-
+  // session_new takes ownership of client_fd, including registration failure.
+  session_new(client_fd, key->s);
   return;
 
 on_error:

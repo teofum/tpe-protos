@@ -1,6 +1,7 @@
 #ifndef SOCKS_SERVER_HEADER
 #define SOCKS_SERVER_HEADER
 
+#include <server/config.h>
 #include <shared/buffer.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
@@ -49,8 +50,11 @@ typedef struct sd_auth sd_auth;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
-  buffer hs_in, hs_out;     // Handshake buffers
-  buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
+  // Capture once when accepted. Buffers and future timers use this snapshot;
+  // authentication and the future access logger still use their live stores.
+  server_config config;
+  buffer hs_in, hs_out; // Handshake buffers
+  buffer c2r, r2c;      // Relay buffers: larger size, lazily initialized
 
   socks_auth_method auth_method;
   bool authenticated;

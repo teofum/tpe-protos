@@ -19,12 +19,14 @@ static fd_selector test_selector;
 static socks_server *test_server;
 static int held_fd, client_fd;
 static bool auth_ready, selector_ready;
+static unsigned state_departures;
 
 static void fixture_init(void) {
   test_selector = NULL;
   test_server = NULL;
   held_fd = client_fd = -1;
   auth_ready = selector_ready = false;
+  state_departures = 0;
   const char *directory = getenv("TEMP");
   if (!directory) directory = "/tmp";
   int n = snprintf(
@@ -368,6 +370,66 @@ START_TEST(test_shutdown_unregisters_and_closes_listener) {
 }
 END_TEST
 
+static void check_hello_departure(u32 state, selector_key *key) {
+  socks_session *session = get_session(key);
+  // State cleanup must run while its session and buffers are still alive.
+  ck_assert_ptr_nonnull(session->state_data.hello);
+  ck_assert_ptr_nonnull(session->hs_in.data);
+  ck_assert_ptr_nonnull(session->hs_out.data);
+  ck_assert_ptr_nonnull(session->c2r.data);
+  ck_assert_ptr_nonnull(session->r2c.data);
+  ck_assert_uint_eq(buffer_read(&session->hs_in), 0x5a);
+  sh_hello_end(state, key);
+  ck_assert_ptr_null(session->state_data.hello);
+  state_departures++;
+}
+
+START_TEST(test_session_cleanup_finishes_state_before_releasing_buffers) {
+  config_startup_options options = {0};
+  ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  initialize_selector();
+  int pair[2];
+  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
+  client_fd = pair[1];
+  socks_session *session = new(socks_session);
+  *session = (socks_session){.client_fd = pair[0], .remote_fd = -1};
+  socks_session_init_buffers(session);
+  socks_session_init_relay_buffers(session);
+  static const state_def active_hello = {
+    .state = ST_HELLO,
+    .on_departure = check_hello_departure,
+  };
+  session->stm.current = &active_hello;
+  selector_key key = {.s = test_selector, .fd = pair[0], .data = session};
+  ck_assert_int_eq(
+    selector_register(
+      test_selector,
+      key.fd,
+      &session_handler,
+      OP_READ,
+      session
+    ),
+    SELECTOR_SUCCESS
+  );
+  sh_hello_begin(ST_HELLO, &key);
+  buffer_write(&session->hs_in, 0x5a);
+
+  // Exercise both normal termination and selector-driven shutdown. This tests
+  // close handling without entering the branch's unfinished request states.
+  if (_i == 0) {
+    session_finish(&key);
+  } else {
+    selector_destroy(test_selector);
+    test_selector = NULL;
+  }
+  ck_assert_uint_eq(state_departures, 1);
+  ck_assert_int_eq(fcntl(pair[0], F_GETFD), -1);
+  ck_assert_int_eq(errno, EBADF);
+  u8 byte;
+  ck_assert_int_eq(read(client_fd, &byte, 1), 0);
+}
+END_TEST
+
 static Suite *server_config_suite(void) {
   Suite *s = suite_create("server_config_integration");
   TCase *tc = tcase_create("configured_startup");
@@ -385,6 +447,12 @@ static Suite *server_config_suite(void) {
   tcase_add_test(tc, test_bind_failure_preserves_errno_and_closes_socket);
   tcase_add_test(tc, test_registration_failure_does_not_leave_a_listener);
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
+  tcase_add_loop_test(
+    tc,
+    test_session_cleanup_finishes_state_before_releasing_buffers,
+    0,
+    2
+  );
   suite_add_tcase(s, tc);
   return s;
 }

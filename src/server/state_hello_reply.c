@@ -25,9 +25,8 @@ static socks_state _next_state(socks_auth_method auth_method) {
 void sh_hello_reply_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
-  // Initialize handshake output buffer
-  // TODO free when leaving the last state that uses them
-  buffer_inita(&session->hs_out, 512);
+  // Reuse the output buffer allocated by the session.
+  buffer_reset(&session->hs_out);
 
   // Hello-Reply state doesn't need any internal state
 

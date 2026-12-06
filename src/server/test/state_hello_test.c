@@ -30,6 +30,7 @@ typedef struct {
   socks_session session;
   selector_key key;
   i32 peer_fd;
+  u8 input_storage[CONFIG_DEFAULT_HANDSHAKE_BUFFER_SIZE];
 } hello_fixture;
 
 static void fixture_init(hello_fixture *f) {
@@ -42,6 +43,7 @@ static void fixture_init(hello_fixture *f) {
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
+  buffer_init(&f->session.hs_in, sizeof f->input_storage, f->input_storage);
   sh_hello_begin(0, &f->key);
 }
 
