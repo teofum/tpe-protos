@@ -19,11 +19,16 @@
  * @param nport puerto en network byte order
  *
  */
-const char *sockaddr_to_human(
-  char *buff, const size_t buffsize, const struct sockaddr *addr
-);
+const char *sockaddr_to_human(char *buff, const size_t buffsize,
+                              const struct sockaddr *addr);
 
-bool build_sockaddr(const char *addr, u16 port, struct sockaddr *sa);
+/**
+ * Construye un sockaddr a partir de una dirección (IPv4 o IPv6) y un puerto.
+ * Escribe la dirección en ss y su tamaño real en len.
+ * Retorna false si addr no es una dirección válida.
+ */
+bool build_sockaddr(const char *addr, u16 port, struct sockaddr_storage *ss,
+                    socklen_t *len);
 
 /**
  * Escribe n bytes de buff en fd de forma bloqueante

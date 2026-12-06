@@ -6,7 +6,7 @@
 #include <shared/stm.h>
 #include <shared/types.h>
 
-#define get_session(key) ((socks_session *) key->data)
+#define get_session(key) ((socks_session *)key->data)
 
 #define SOCKS_VER 0x05 // SOCKS protocol version
 #define AUTH_VER 0x01  // Username/Password auth version
@@ -69,7 +69,12 @@ struct socks_session {
   } state_data;
 };
 
-socks_server *socks_init(fd_selector s);
+/**
+ * Starts listening for SOCKS clients on addr:port, being addr an IPv4 or IPv6
+ * literal. Returns NULL on error, with errno set appropriately.
+ */
+socks_server *socks_init(fd_selector s, const char *addr, u16 port);
+
 void socks_shutdown(socks_server *srv);
 
 #endif

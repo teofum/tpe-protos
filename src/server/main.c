@@ -1,4 +1,6 @@
+#include <errno.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/signal.h>
 
 #include <server/args.h>
@@ -27,8 +29,8 @@ i32 main(i32 argc, char **argv) {
 
   // Selector initialization
   struct selector_init init = {
-    .signal = SIGUSR1,
-    .select_timeout = {.tv_sec = 1, .tv_nsec = 0},
+      .signal = SIGUSR1,
+      .select_timeout = {.tv_sec = 1, .tv_nsec = 0},
   };
   selector_status ss = selector_init(&init);
   if (ss != SELECTOR_SUCCESS) {
@@ -44,8 +46,10 @@ i32 main(i32 argc, char **argv) {
   }
 
   // Socks5 server
-  socks_server *srv = socks_init(s);
+  socks_server *srv = socks_init(s, args.socks_addr, args.socks_port);
   if (!srv) {
+    fprintf(stderr, "cannot listen on %s:%d: %s\n", args.socks_addr,
+            args.socks_port, strerror(errno));
     auth_shutdown();
     selector_destroy(s);
     selector_close();
@@ -55,7 +59,8 @@ i32 main(i32 argc, char **argv) {
   // Run the server
   while (!exit) {
     ss = selector_select(s);
-    if (ss != SELECTOR_SUCCESS) break;
+    if (ss != SELECTOR_SUCCESS)
+      break;
   }
 
   // Shutdown
