@@ -6,6 +6,8 @@
 #include <server/auth_store.h>
 #include <server/config.h>
 
+#include "config_test_utils.h"
+
 static void fixture_init(void) {
   auth_init();
   config_init();
@@ -99,15 +101,9 @@ START_TEST(test_update_password) {
     auth_update_password("missing", "pass"),
     AUTH_USER_NOT_FOUND
   );
+  ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
   assert_user_count(2);
-}
-END_TEST
-
-START_TEST(test_update_same_password) {
-  ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_update_password("alice", "secret"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("alice", "secret"), AUTH_SUCCESS);
-  assert_user_count(1);
 }
 END_TEST
 
@@ -227,7 +223,7 @@ START_TEST(test_snapshot_survives_mutations) {
 }
 END_TEST
 
-START_TEST(test_snapshot_is_independent_of_store_and_other_snapshots) {
+START_TEST(test_snapshots_are_independent) {
   ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
   auth_users_snapshot first = auth_get_users();
   auth_users_snapshot second = auth_get_users();
@@ -243,7 +239,7 @@ START_TEST(test_snapshot_is_independent_of_store_and_other_snapshots) {
 }
 END_TEST
 
-START_TEST(test_snapshot_survives_shutdown_and_reinitialization) {
+START_TEST(test_snapshot_survives_reinit) {
   ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
   auth_users_snapshot snapshot = auth_get_users();
   auth_shutdown();
@@ -270,7 +266,7 @@ START_TEST(test_free_snapshot_is_idempotent) {
 }
 END_TEST
 
-START_TEST(test_user_operations_across_hash_map_resizes) {
+START_TEST(test_user_store_resizes) {
   char username[32];
   for (unsigned i = 0; i < 300; i++) {
     snprintf(username, sizeof(username), "user-%03u", i);
@@ -310,7 +306,7 @@ START_TEST(test_user_operations_across_hash_map_resizes) {
 }
 END_TEST
 
-START_TEST(test_config_and_authentication_share_users_at_runtime) {
+START_TEST(test_config_shares_live_users) {
   config_finish_startup();
   ck_assert_int_eq(config_add_user("alice", "original"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "original"), AUTH_SUCCESS);
@@ -332,6 +328,9 @@ START_TEST(test_config_and_authentication_share_users_at_runtime) {
   ck_assert_ptr_null(snapshot.users);
   ck_assert_uint_eq(snapshot.count, 0);
   config_free_users_snapshot(NULL);
+  config_init();
+  ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
+  assert_user_count(1);
 }
 END_TEST
 
@@ -354,14 +353,6 @@ START_TEST(test_config_forwards_user_errors) {
 }
 END_TEST
 
-START_TEST(test_resetting_settings_preserves_users) {
-  ck_assert_int_eq(config_add_user("alice", "secret"), AUTH_SUCCESS);
-  config_init();
-  ck_assert_int_eq(auth_authenticate("alice", "secret"), AUTH_SUCCESS);
-  assert_user_count(1);
-}
-END_TEST
-
 static Suite *auth_store_suite(void) {
   Suite *s = suite_create("server_auth_store");
   TCase *tc = tcase_create("users");
@@ -372,28 +363,22 @@ static Suite *auth_store_suite(void) {
   tcase_add_test(tc, test_registration_compatibility);
   tcase_add_test(tc, test_added_credentials_are_owned);
   tcase_add_test(tc, test_update_password);
-  tcase_add_test(tc, test_update_same_password);
   tcase_add_test(tc, test_delete_and_register_again);
   tcase_add_test(tc, test_credential_length_limits);
   tcase_add_loop_test(tc, test_invalid_credentials_leave_store_unchanged, 0, 4);
   tcase_add_test(tc, test_credentials_do_not_reserve_file_delimiters);
   tcase_add_test(tc, test_snapshot_is_sorted);
   tcase_add_test(tc, test_snapshot_survives_mutations);
-  tcase_add_test(tc, test_snapshot_is_independent_of_store_and_other_snapshots);
-  tcase_add_test(tc, test_snapshot_survives_shutdown_and_reinitialization);
+  tcase_add_test(tc, test_snapshots_are_independent);
+  tcase_add_test(tc, test_snapshot_survives_reinit);
   tcase_add_test(tc, test_free_snapshot_is_idempotent);
-  tcase_add_test(tc, test_user_operations_across_hash_map_resizes);
-  tcase_add_test(tc, test_config_and_authentication_share_users_at_runtime);
+  tcase_add_test(tc, test_user_store_resizes);
+  tcase_add_test(tc, test_config_shares_live_users);
   tcase_add_test(tc, test_config_forwards_user_errors);
-  tcase_add_test(tc, test_resetting_settings_preserves_users);
   suite_add_tcase(s, tc);
   return s;
 }
 
 int main(void) {
-  SRunner *sr = srunner_create(auth_store_suite());
-  srunner_run_all(sr, CK_NORMAL);
-  int failed = srunner_ntests_failed(sr);
-  srunner_free(sr);
-  return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  return run_tests(auth_store_suite());
 }

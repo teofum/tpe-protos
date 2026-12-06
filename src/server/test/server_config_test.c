@@ -10,6 +10,8 @@
 
 #include <server/config_startup.h>
 
+#include "config_test_utils.h"
+
 // Inspect the actual listener descriptor; other server/shared sources are
 // linked separately so state-handler internals remain in their own modules.
 #include "../socks.c"
@@ -27,19 +29,7 @@ static void fixture_init(void) {
   held_fd = client_fd = -1;
   auth_ready = selector_ready = false;
   state_departures = 0;
-  const char *directory = getenv("TEMP");
-  if (!directory) directory = "/tmp";
-  int n = snprintf(
-    test_path,
-    sizeof(test_path),
-    "%s/server-config-XXXXXX",
-    directory
-  );
-  ck_assert_int_gt(n, 0);
-  ck_assert_uint_lt((usize) n, sizeof(test_path));
-  int fd = mkstemp(test_path);
-  ck_assert_int_ge(fd, 0);
-  ck_assert_int_eq(close(fd), 0);
+  create_temp_file(test_path, sizeof(test_path), "server-config");
 }
 
 static void fixture_destroy(void) {
@@ -173,9 +163,7 @@ START_TEST(test_initialization_has_no_test_credentials) {
 }
 END_TEST
 
-START_TEST(
-  test_file_configuration_and_cli_users_are_published_before_listening
-) {
+START_TEST(test_publish_file_and_cli_before_listen) {
   u16 port = available_port(AF_INET, false);
   char file[1024];
   snprintf(
@@ -244,7 +232,7 @@ START_TEST(test_ipv4_wildcard_listener) {
 }
 END_TEST
 
-START_TEST(test_invalid_startup_preserves_services_and_endpoint_lock) {
+START_TEST(test_invalid_startup_preserves_services) {
   config_startup_options initial = {0};
   ck_assert_int_eq(initialize_services(&initial, NULL), CONFIG_STARTUP_SUCCESS);
   ck_assert_int_eq(config_add_user("live", "unchanged"), AUTH_SUCCESS);
@@ -272,7 +260,7 @@ START_TEST(test_invalid_startup_preserves_services_and_endpoint_lock) {
 }
 END_TEST
 
-START_TEST(test_missing_file_does_not_initialize_services) {
+START_TEST(test_missing_file_preserves_services) {
   ck_assert_int_eq(unlink(test_path), 0);
   config_startup_options options = {.file_path = test_path};
   config_startup_error error;
@@ -302,7 +290,7 @@ START_TEST(test_null_selector_does_not_open_a_listener) {
 }
 END_TEST
 
-START_TEST(test_bind_failure_preserves_errno_and_closes_socket) {
+START_TEST(test_bind_failure_cleanup) {
   u16 port = available_port(AF_INET, true);
   initialize_endpoint("127.0.0.1", port);
   int before = dup(STDERR_FILENO);
@@ -322,7 +310,7 @@ START_TEST(test_bind_failure_preserves_errno_and_closes_socket) {
 }
 END_TEST
 
-START_TEST(test_registration_failure_does_not_leave_a_listener) {
+START_TEST(test_registration_failure_cleanup) {
   u16 port = available_port(AF_INET, false);
   initialize_endpoint("127.0.0.1", port);
   static const fd_handler unused_handler = {0};
@@ -384,7 +372,7 @@ static void check_hello_departure(u32 state, selector_key *key) {
   state_departures++;
 }
 
-START_TEST(test_session_cleanup_finishes_state_before_releasing_buffers) {
+START_TEST(test_state_cleanup_before_buffers) {
   config_startup_options options = {0};
   ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
   initialize_selector();
@@ -435,32 +423,20 @@ static Suite *server_config_suite(void) {
   TCase *tc = tcase_create("configured_startup");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
   tcase_add_test(tc, test_initialization_has_no_test_credentials);
-  tcase_add_test(
-    tc,
-    test_file_configuration_and_cli_users_are_published_before_listening
-  );
+  tcase_add_test(tc, test_publish_file_and_cli_before_listen);
   tcase_add_test(tc, test_ipv6_configured_listener);
   tcase_add_test(tc, test_ipv4_wildcard_listener);
-  tcase_add_test(tc, test_invalid_startup_preserves_services_and_endpoint_lock);
-  tcase_add_test(tc, test_missing_file_does_not_initialize_services);
+  tcase_add_test(tc, test_invalid_startup_preserves_services);
+  tcase_add_test(tc, test_missing_file_preserves_services);
   tcase_add_test(tc, test_null_selector_does_not_open_a_listener);
-  tcase_add_test(tc, test_bind_failure_preserves_errno_and_closes_socket);
-  tcase_add_test(tc, test_registration_failure_does_not_leave_a_listener);
+  tcase_add_test(tc, test_bind_failure_cleanup);
+  tcase_add_test(tc, test_registration_failure_cleanup);
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
-  tcase_add_loop_test(
-    tc,
-    test_session_cleanup_finishes_state_before_releasing_buffers,
-    0,
-    2
-  );
+  tcase_add_loop_test(tc, test_state_cleanup_before_buffers, 0, 2);
   suite_add_tcase(s, tc);
   return s;
 }
 
 int main(void) {
-  SRunner *sr = srunner_create(server_config_suite());
-  srunner_run_all(sr, CK_NORMAL);
-  int failed = srunner_ntests_failed(sr);
-  srunner_free(sr);
-  return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  return run_tests(server_config_suite());
 }

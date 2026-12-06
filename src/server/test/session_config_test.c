@@ -10,6 +10,8 @@
 #include <server/state_hello.h>
 #include <server/state_hello_reply.h>
 
+#include "config_test_utils.h"
+
 static socks_session first, second;
 static int sockets[2];
 
@@ -116,7 +118,7 @@ START_TEST(test_valid_buffer_size_boundaries) {
 }
 END_TEST
 
-START_TEST(test_runtime_updates_only_change_new_session_settings) {
+START_TEST(test_new_sessions_use_updated_config) {
   server_config settings = config_get();
   settings.handshake_buffer_size = 1024;
   settings.relay_buffer_size = 4096;
@@ -157,7 +159,7 @@ START_TEST(test_runtime_updates_only_change_new_session_settings) {
 }
 END_TEST
 
-START_TEST(test_deferred_relay_uses_original_size_and_preserves_queued_data) {
+START_TEST(test_relay_uses_session_snapshot) {
   server_config settings = config_get();
   settings.relay_buffer_size = 1024;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
@@ -185,7 +187,7 @@ START_TEST(test_deferred_relay_uses_original_size_and_preserves_queued_data) {
 }
 END_TEST
 
-START_TEST(test_configured_buffers_are_reused_through_authentication) {
+START_TEST(test_handshake_reuses_session_buffers) {
   server_config settings = config_get();
   settings.handshake_buffer_size = 2048;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
@@ -226,7 +228,7 @@ START_TEST(test_configured_buffers_are_reused_through_authentication) {
 }
 END_TEST
 
-START_TEST(test_maximum_credentials_stream_through_minimum_buffer) {
+START_TEST(test_max_credentials_min_buffer) {
   server_config settings = config_get();
   settings.handshake_buffer_size = CONFIG_MIN_BUFFER_SIZE;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
@@ -254,7 +256,7 @@ START_TEST(test_maximum_credentials_stream_through_minimum_buffer) {
 }
 END_TEST
 
-START_TEST(test_cleanup_before_or_after_relay_is_repeatable) {
+START_TEST(test_buffer_cleanup_is_repeatable) {
   socks_session_init_buffers(&first);
   queue_bytes(&first.hs_in, "input");
   queue_bytes(&first.hs_out, "output");
@@ -278,23 +280,11 @@ int main(void) {
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
   tcase_add_test(tc, test_default_handshake_buffers_and_deferred_relay);
   tcase_add_loop_test(tc, test_valid_buffer_size_boundaries, 0, 2);
-  tcase_add_test(tc, test_runtime_updates_only_change_new_session_settings);
-  tcase_add_test(
-    tc,
-    test_deferred_relay_uses_original_size_and_preserves_queued_data
-  );
-  tcase_add_test(tc, test_configured_buffers_are_reused_through_authentication);
-  tcase_add_test(tc, test_maximum_credentials_stream_through_minimum_buffer);
-  tcase_add_loop_test(
-    tc,
-    test_cleanup_before_or_after_relay_is_repeatable,
-    0,
-    2
-  );
+  tcase_add_test(tc, test_new_sessions_use_updated_config);
+  tcase_add_test(tc, test_relay_uses_session_snapshot);
+  tcase_add_test(tc, test_handshake_reuses_session_buffers);
+  tcase_add_test(tc, test_max_credentials_min_buffer);
+  tcase_add_loop_test(tc, test_buffer_cleanup_is_repeatable, 0, 2);
   suite_add_tcase(suite, tc);
-  SRunner *runner = srunner_create(suite);
-  srunner_run_all(runner, CK_NORMAL);
-  int failed = srunner_ntests_failed(runner);
-  srunner_free(runner);
-  return failed ? EXIT_FAILURE : EXIT_SUCCESS;
+  return run_tests(suite);
 }

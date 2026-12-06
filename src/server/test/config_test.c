@@ -4,22 +4,10 @@
 
 #include <server/config.h>
 
+#include "config_test_utils.h"
+
 static void fixture_init(void) {
   config_init();
-}
-
-static void assert_config_eq(const server_config *a, const server_config *b) {
-  ck_assert_str_eq(a->socks_address, b->socks_address);
-  ck_assert_str_eq(a->admin_address, b->admin_address);
-  ck_assert_uint_eq(a->socks_port, b->socks_port);
-  ck_assert_uint_eq(a->admin_port, b->admin_port);
-  ck_assert_uint_eq(a->handshake_buffer_size, b->handshake_buffer_size);
-  ck_assert_uint_eq(a->relay_buffer_size, b->relay_buffer_size);
-  ck_assert_uint_eq(a->handshake_timeout_seconds, b->handshake_timeout_seconds);
-  ck_assert_uint_eq(a->connect_timeout_seconds, b->connect_timeout_seconds);
-  ck_assert_uint_eq(a->relay_timeout_seconds, b->relay_timeout_seconds);
-  ck_assert_int_eq(a->log_enabled, b->log_enabled);
-  ck_assert_str_eq(a->log_path, b->log_path);
 }
 
 static void assert_rejected(server_config candidate, config_status status) {
@@ -74,13 +62,17 @@ START_TEST(test_startup_update) {
   candidate.log_enabled = false;
   strcpy(candidate.log_path, "/no/such/directory/access.log");
 
+  server_config before = config_get();
+  ck_assert_int_eq(config_validate(&candidate), CONFIG_SUCCESS);
+  server_config unchanged = config_get();
+  assert_config_eq(&before, &unchanged);
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
   assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
-START_TEST(test_reading_defaults_preserves_live_state_and_startup_lock) {
+START_TEST(test_defaults_preserve_live_state) {
   server_config original = config_get();
   server_config changed = original;
   changed.socks_port++;
@@ -117,18 +109,6 @@ START_TEST(test_snapshots_are_owned) {
   candidate.relay_buffer_size *= 2;
   actual = config_get();
   assert_config_eq(&saved, &actual);
-}
-END_TEST
-
-START_TEST(test_validation_does_not_change_store) {
-  server_config before = config_get();
-  server_config candidate = before;
-  candidate.socks_port++;
-  candidate.relay_timeout_seconds++;
-
-  ck_assert_int_eq(config_validate(&candidate), CONFIG_SUCCESS);
-  server_config after = config_get();
-  assert_config_eq(&before, &after);
 }
 END_TEST
 
@@ -308,7 +288,9 @@ END_TEST
 
 START_TEST(test_runtime_update) {
   config_finish_startup();
+  config_finish_startup();
   server_config candidate = config_get();
+  ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   candidate.handshake_buffer_size *= 2;
   candidate.relay_buffer_size *= 2;
   candidate.handshake_timeout_seconds++;
@@ -323,6 +305,8 @@ START_TEST(test_runtime_update) {
 
   candidate.log_enabled = true;
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
+  candidate.socks_port++;
+  ck_assert_int_eq(config_update(&candidate), CONFIG_STARTUP_ONLY);
 }
 END_TEST
 
@@ -366,17 +350,6 @@ START_TEST(test_invalid_runtime_update_is_atomic) {
 }
 END_TEST
 
-START_TEST(test_finish_startup_is_idempotent) {
-  config_finish_startup();
-  config_finish_startup();
-  server_config candidate = config_get();
-  ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
-
-  candidate.socks_port++;
-  ck_assert_int_eq(config_update(&candidate), CONFIG_STARTUP_ONLY);
-}
-END_TEST
-
 START_TEST(test_init_resets_store_and_startup_phase) {
   server_config defaults = config_get();
   server_config candidate = defaults;
@@ -399,12 +372,8 @@ static Suite *config_suite(void) {
 
   tcase_add_test(tc, test_defaults);
   tcase_add_test(tc, test_startup_update);
-  tcase_add_test(
-    tc,
-    test_reading_defaults_preserves_live_state_and_startup_lock
-  );
+  tcase_add_test(tc, test_defaults_preserve_live_state);
   tcase_add_test(tc, test_snapshots_are_owned);
-  tcase_add_test(tc, test_validation_does_not_change_store);
   tcase_add_test(tc, test_null_candidate);
   tcase_add_loop_test(tc, test_numeric_addresses, 0, 6);
   tcase_add_loop_test(tc, test_invalid_addresses, 0, 6);
@@ -420,16 +389,11 @@ static Suite *config_suite(void) {
   tcase_add_test(tc, test_runtime_update);
   tcase_add_loop_test(tc, test_runtime_endpoint_changes_are_atomic, 0, 4);
   tcase_add_test(tc, test_invalid_runtime_update_is_atomic);
-  tcase_add_test(tc, test_finish_startup_is_idempotent);
   tcase_add_test(tc, test_init_resets_store_and_startup_phase);
   suite_add_tcase(s, tc);
   return s;
 }
 
 int main(void) {
-  SRunner *sr = srunner_create(config_suite());
-  srunner_run_all(sr, CK_NORMAL);
-  int failed = srunner_ntests_failed(sr);
-  srunner_free(sr);
-  return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+  return run_tests(config_suite());
 }
