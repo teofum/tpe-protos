@@ -25,7 +25,7 @@ typedef enum {
 } config_file_status;
 
 typedef struct {
-  // One-based file line; zero for argument, open, or close errors.
+  // One-based input line; zero for argument, open, close, and save errors.
   usize line;
   // Setting name only, never the setting value or a user's credentials.
   char key[CONFIG_FILE_KEY_CAPACITY];
@@ -55,6 +55,32 @@ config_file_status config_load_file(
   const char *path,
   const server_config *base,
   config_file_data *out,
+  config_file_error *error
+);
+
+/** Capture effective settings and owned users on the server thread. Requires
+ * config_init/auth_init; release with config_file_free. No file I/O is done.
+ * Subsequent runtime changes do not change this snapshot.
+ */
+config_file_data config_file_capture(void);
+
+/**
+ * Explicitly save exactly the provided snapshot, without changing it or either
+ * live store. All settings and users are validated before creating a file.
+ * Users are written in username order, and strings use the loader's escapes.
+ *
+ * A temporary file in the destination directory is created with mode 0600,
+ * written, flushed, synced, and closed before rename replaces the destination.
+ * Errors preserve the destination and remove the temporary file. Replacing a
+ * symlink replaces the link itself; its referent is not written.
+ *
+ * This performs blocking I/O. A worker may save an independently captured
+ * snapshot that remains alive and unchanged for the entire call. Later runtime
+ * updates require another explicit capture/save. error is optional.
+ */
+config_file_status config_save_file(
+  const char *path,
+  const config_file_data *data,
   config_file_error *error
 );
 

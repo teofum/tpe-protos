@@ -370,9 +370,9 @@ const char *config_file_status_message(config_file_status status) {
   case CONFIG_FILE_SUCCESS:
     return "success";
   case CONFIG_FILE_INVALID_ARGUMENT:
-    return "invalid loader argument or base configuration";
+    return "invalid configuration file argument";
   case CONFIG_FILE_IO_ERROR:
-    return "could not open, read, or close configuration file";
+    return "configuration file I/O failed";
   case CONFIG_FILE_LINE_TOO_LONG:
     return "configuration line exceeds the length limit";
   case CONFIG_FILE_SYNTAX_ERROR:

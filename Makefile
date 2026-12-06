@@ -86,7 +86,10 @@ CONFIG_TEST_DEPS = $(SRC_DIR)/server/config.c $(SRC_DIR)/server/config.h \
 $(TEST_DIR)/config_test $(TEST_DIR)/auth_store_test: $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(CONFIG_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/config_file_test: $(SRC_DIR)/server/test/config_file_test.c $(SRC_DIR)/server/config_file.c $(SRC_DIR)/server/config_file.h $(CONFIG_TEST_DEPS) | $(TEST_DIR)
+CONFIG_FILE_TEST_DEPS = $(CONFIG_TEST_DEPS) $(SRC_DIR)/server/config_file.c \
+	$(SRC_DIR)/server/config_file.h $(SRC_DIR)/server/config_save.c
+
+$(TEST_DIR)/config_file_test $(TEST_DIR)/config_save_test: $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(CONFIG_FILE_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
 # Server state tests include their implementation .c file (and possibly other
