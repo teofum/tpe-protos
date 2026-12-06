@@ -179,7 +179,9 @@ static size_t next_capacity(const size_t n) {
   return tmp + 1;
 }
 
-static inline void item_init(struct item *item) { item->fd = FD_UNUSED; }
+static inline void item_init(struct item *item) {
+  item->fd = FD_UNUSED;
+}
 
 /**
  * inicializa los nuevos items. `last' es el indice anterior.

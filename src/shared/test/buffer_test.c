@@ -21,10 +21,10 @@ START_TEST(test_buffer_misc) {
   ck_assert_uint_eq(6, wbytes);
   // escribo 4 bytes
   uint8_t first_write[] = {
-      'H',
-      'O',
-      'L',
-      'A',
+    'H',
+    'O',
+    'L',
+    'A',
   };
   memcpy(ptr, first_write, sizeof(first_write));
   buffer_write_adv(b, sizeof(first_write));
@@ -51,8 +51,8 @@ START_TEST(test_buffer_misc) {
   ck_assert_uint_eq(2, wbytes);
 
   uint8_t second_write[] = {
-      ' ',
-      'M',
+    ' ',
+    'M',
   };
   memcpy(ptr, second_write, sizeof(second_write));
   buffer_write_adv(b, sizeof(second_write));
@@ -73,9 +73,9 @@ START_TEST(test_buffer_misc) {
   ck_assert_uint_eq(3, wbytes);
 
   uint8_t third_write[] = {
-      'U',
-      'N',
-      'D',
+    'U',
+    'N',
+    'D',
   };
   memcpy(ptr, third_write, sizeof(third_write));
   buffer_write_adv(b, sizeof(third_write));

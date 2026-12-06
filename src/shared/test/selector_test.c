@@ -1,15 +1,18 @@
 #include <check.h>
 #include <stdlib.h>
 
-#define INITIAL_SIZE ((size_t)1024)
+#define INITIAL_SIZE ((size_t) 1024)
 
 // para poder testear las funciones estaticas
 #include "../selector.c"
 
 START_TEST(test_selector_error) {
   const selector_status data[] = {
-      SELECTOR_SUCCESS, SELECTOR_ENOMEM, SELECTOR_MAXFD,
-      SELECTOR_IARGS,   SELECTOR_IO,
+    SELECTOR_SUCCESS,
+    SELECTOR_ENOMEM,
+    SELECTOR_MAXFD,
+    SELECTOR_IARGS,
+    SELECTOR_IO,
   };
   // verifica que `selector_error' tiene mensajes especificos
   for (unsigned i = 0; i < N(data); i++) {
@@ -20,30 +23,30 @@ END_TEST
 
 START_TEST(test_next_capacity) {
   const size_t data[] = {
-      0,
-      1,
-      1,
-      2,
-      2,
-      4,
-      3,
-      4,
-      4,
-      8,
-      7,
-      8,
-      8,
-      16,
-      15,
-      16,
-      31,
-      32,
-      16,
-      32,
-      ITEMS_MAX_SIZE,
-      ITEMS_MAX_SIZE,
-      ITEMS_MAX_SIZE + 1,
-      ITEMS_MAX_SIZE,
+    0,
+    1,
+    1,
+    2,
+    2,
+    4,
+    3,
+    4,
+    4,
+    8,
+    7,
+    8,
+    8,
+    16,
+    15,
+    16,
+    31,
+    32,
+    16,
+    32,
+    ITEMS_MAX_SIZE,
+    ITEMS_MAX_SIZE,
+    ITEMS_MAX_SIZE + 1,
+    ITEMS_MAX_SIZE,
   };
   for (unsigned i = 0; i < N(data) / 2; i++) {
     ck_assert_uint_eq(data[i * 2 + 1] + 1, next_capacity(data[i * 2]));
@@ -81,7 +84,7 @@ START_TEST(test_ensure_capacity) {
 END_TEST
 
 // callbacks de prueba
-static void *data_mark = (void *)0x0FF1CE;
+static void *data_mark = (void *) 0x0FF1CE;
 static unsigned destroy_count = 0;
 static void destroy_callback(struct selector_key *key) {
   ck_assert_ptr_nonnull(key->s);
@@ -100,13 +103,15 @@ START_TEST(test_selector_register_fd) {
   ck_assert_uint_eq(SELECTOR_IARGS, selector_register(0, -1, 0, 0, data_mark));
 
   const struct fd_handler h = {
-      .handle_read = NULL,
-      .handle_write = NULL,
-      .handle_close = destroy_callback,
+    .handle_read = NULL,
+    .handle_write = NULL,
+    .handle_close = destroy_callback,
   };
   int fd = ITEMS_MAX_SIZE - 1;
-  ck_assert_uint_eq(SELECTOR_SUCCESS,
-                    selector_register(s, fd, &h, 0, data_mark));
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_register(s, fd, &h, 0, data_mark)
+  );
   const struct item *item = s->fds + fd;
   ck_assert_int_eq(fd, s->max_fd);
   ck_assert_int_eq(fd, item->fd);
@@ -126,13 +131,15 @@ START_TEST(test_selector_register_unregister_register) {
   ck_assert_ptr_nonnull(s);
 
   const struct fd_handler h = {
-      .handle_read = NULL,
-      .handle_write = NULL,
-      .handle_close = destroy_callback,
+    .handle_read = NULL,
+    .handle_write = NULL,
+    .handle_close = destroy_callback,
   };
   int fd = ITEMS_MAX_SIZE - 1;
-  ck_assert_uint_eq(SELECTOR_SUCCESS,
-                    selector_register(s, fd, &h, 0, data_mark));
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_register(s, fd, &h, 0, data_mark)
+  );
   ck_assert_uint_eq(SELECTOR_SUCCESS, selector_unregister_fd(s, fd));
 
   const struct item *item = s->fds + fd;
@@ -142,8 +149,10 @@ START_TEST(test_selector_register_unregister_register) {
   ck_assert_uint_eq(0, item->interest);
   ck_assert_ptr_eq(0x00, item->data);
 
-  ck_assert_uint_eq(SELECTOR_SUCCESS,
-                    selector_register(s, fd, &h, 0, data_mark));
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_register(s, fd, &h, 0, data_mark)
+  );
   item = s->fds + fd;
   ck_assert_int_eq(fd, s->max_fd);
   ck_assert_int_eq(fd, item->fd);

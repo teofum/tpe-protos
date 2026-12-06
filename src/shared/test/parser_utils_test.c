@@ -4,8 +4,8 @@
 
 #include <shared/parser_utils.h>
 
-static void assert_eq(const unsigned type, const int c,
-                      const struct parser_event *e) {
+static void
+assert_eq(const unsigned type, const int c, const struct parser_event *e) {
   ck_assert_ptr_eq(0, e->next);
   ck_assert_uint_eq(1, e->n);
   ck_assert_uint_eq(type, e->type);

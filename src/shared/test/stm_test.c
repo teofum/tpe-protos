@@ -17,17 +17,17 @@ struct data {
 };
 
 static void on_arrival(const unsigned state, struct selector_key *key) {
-  struct data *d = (struct data *)key->data;
+  struct data *d = (struct data *) key->data;
   d->arrived[state] = true;
 }
 
 static void on_departure(const unsigned state, struct selector_key *key) {
-  struct data *d = (struct data *)key->data;
+  struct data *d = (struct data *) key->data;
   d->departed[state] = true;
 }
 
 static unsigned on_read_ready(struct selector_key *key) {
-  struct data *d = (struct data *)key->data;
+  struct data *d = (struct data *) key->data;
   unsigned ret;
 
   if (d->i < C) {
@@ -42,41 +42,43 @@ static unsigned on_write_ready(struct selector_key *key) {
   return on_read_ready(key);
 }
 
-static const struct state_def statbl[] = {{
-                                              .state = A,
-                                              .on_arrival = on_arrival,
-                                              .on_departure = on_departure,
-                                              .on_read_ready = on_read_ready,
-                                              .on_write_ready = on_write_ready,
-                                          },
-                                          {
-                                              .state = B,
-                                              .on_arrival = on_arrival,
-                                              .on_departure = on_departure,
-                                              .on_read_ready = on_read_ready,
-                                              .on_write_ready = on_write_ready,
-                                          },
-                                          {
-                                              .state = C,
-                                              .on_arrival = on_arrival,
-                                              .on_departure = on_departure,
-                                              .on_read_ready = on_read_ready,
-                                              .on_write_ready = on_write_ready,
-                                          }};
+static const struct state_def statbl[] = {
+  {
+    .state = A,
+    .on_arrival = on_arrival,
+    .on_departure = on_departure,
+    .on_read_ready = on_read_ready,
+    .on_write_ready = on_write_ready,
+  },
+  {
+    .state = B,
+    .on_arrival = on_arrival,
+    .on_departure = on_departure,
+    .on_read_ready = on_read_ready,
+    .on_write_ready = on_write_ready,
+  },
+  {
+    .state = C,
+    .on_arrival = on_arrival,
+    .on_departure = on_departure,
+    .on_read_ready = on_read_ready,
+    .on_write_ready = on_write_ready,
+  }
+};
 
 // static bool init = false;
 
 START_TEST(test_buffer_misc) {
   struct state_machine stm = {
-      .initial = A,
-      .max_state = C,
-      .states = statbl,
+    .initial = A,
+    .max_state = C,
+    .states = statbl,
   };
   struct data data = {
-      .i = 0,
+    .i = 0,
   };
   struct selector_key key = {
-      .data = &data,
+    .data = &data,
   };
   stm_init(&stm);
   ck_assert_uint_eq(A, stm_state(&stm));

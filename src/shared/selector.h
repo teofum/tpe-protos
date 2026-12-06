@@ -144,8 +144,11 @@ typedef struct fd_handler {
  * @return 0 si fue exitoso el registro.
  */
 selector_status selector_register(
-  fd_selector s, const int fd, const fd_handler *handler,
-  const fd_interest interest, void *data
+  fd_selector s,
+  const int fd,
+  const fd_handler *handler,
+  const fd_interest interest,
+  void *data
 );
 
 /**
