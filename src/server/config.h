@@ -4,6 +4,7 @@
 #include <arpa/inet.h>
 #include <stdbool.h>
 
+#include <server/auth_store.h>
 #include <shared/types.h>
 
 #define CONFIG_DEFAULT_SOCKS_ADDRESS "127.0.0.1"
@@ -90,5 +91,17 @@ config_status config_update(const server_config *candidate);
  * their own modules; updating the store does not apply side effects itself.
  */
 void config_finish_startup(void);
+
+/** User configuration delegates to the auth store used by SOCKS authentication.
+ * Call auth_init/auth_shutdown separately; config_init only resets settings.
+ * These operations remain available after config_finish_startup and use the
+ * auth store's validation/results. No operation automatically saves to disk.
+ */
+auth_result config_add_user(const char *username, const char *password);
+auth_result
+config_update_user_password(const char *username, const char *password);
+auth_result config_delete_user(const char *username);
+auth_users_snapshot config_get_users(void);
+void config_free_users_snapshot(auth_users_snapshot *snapshot);
 
 #endif

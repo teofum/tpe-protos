@@ -78,7 +78,12 @@ $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
 $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/config_test: $(SRC_DIR)/server/test/config_test.c $(SRC_DIR)/server/config.c $(SRC_DIR)/server/config.h | $(TEST_DIR)
+CONFIG_TEST_DEPS = $(SRC_DIR)/server/config.c $(SRC_DIR)/server/config.h \
+	$(SRC_DIR)/server/auth_store.c $(SRC_DIR)/server/auth_store.h \
+	$(SRC_DIR)/shared/hash_map.c $(SRC_DIR)/shared/hash_map.h \
+	$(SRC_DIR)/shared/mem.c $(SRC_DIR)/shared/mem.h
+
+$(TEST_DIR)/config_test $(TEST_DIR)/auth_store_test: $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(CONFIG_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
 # Server state tests include their implementation .c file (and possibly other

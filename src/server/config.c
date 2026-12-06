@@ -98,3 +98,24 @@ config_status config_update(const server_config *candidate) {
 void config_finish_startup(void) {
   startup_finished = true;
 }
+
+auth_result config_add_user(const char *username, const char *password) {
+  return auth_add_user(username, password);
+}
+
+auth_result
+config_update_user_password(const char *username, const char *password) {
+  return auth_update_password(username, password);
+}
+
+auth_result config_delete_user(const char *username) {
+  return auth_delete_user(username);
+}
+
+auth_users_snapshot config_get_users(void) {
+  return auth_get_users();
+}
+
+void config_free_users_snapshot(auth_users_snapshot *snapshot) {
+  auth_free_users_snapshot(snapshot);
+}
