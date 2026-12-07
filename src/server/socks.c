@@ -156,10 +156,17 @@ static const state_def session_states[N_SOCKS_STATES] = {
 static void session_destroy(socks_session *ses) {
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
+
+  if (ses->addr_count > 0)
+    free(ses->addrs);
+  else if (ses->fqdn)
+    free(ses->fqdn);
+
   free(ses->hs_out.data);
   ses->hs_out = (buffer){0};
   free(ses->hs_in.data);
   ses->hs_in = (buffer){0};
+
   free(ses);
 }
 
