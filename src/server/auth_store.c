@@ -12,16 +12,9 @@ static bool valid_credential(const char *value) {
   return length > 0 && length <= AUTH_MAX_CREDENTIAL_LENGTH;
 }
 
-static char *copy_credential(const char *value) {
-  usize size = strlen(value) + 1;
-  char *copy = new_array(char, size);
-  memcpy(copy, value, size);
-  return copy;
-}
-
 void auth_init(void) {
   map_init(&_store, hash_cstring, compare_cstring);
-  map_manage_keys(&_store, copy_credential, (void (*)(char *)) free);
+  map_manage_keys(&_store, safe_strdup, (void (*)(char *)) free);
   map_manage_values(&_store, (void (*)(char *)) free);
 }
 
@@ -52,7 +45,7 @@ auth_result auth_add_user(const char *username, const char *password) {
   const char *existing = map_get(&_store, username);
   if (existing) return AUTH_USER_ALREADY_EXISTS;
 
-  char *copy = copy_credential(password);
+  char *copy = safe_strdup(password);
   if (!map_insert(&_store, username, copy)) {
     free(copy);
     return AUTH_USER_ALREADY_EXISTS;
@@ -67,7 +60,7 @@ auth_result auth_update_password(const char *username, const char *password) {
   }
   if (!map_get(&_store, username)) return AUTH_USER_NOT_FOUND;
 
-  free(map_upsert(&_store, username, copy_credential(password)));
+  free(map_upsert(&_store, username, safe_strdup(password)));
   return AUTH_SUCCESS;
 }
 

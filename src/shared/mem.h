@@ -18,5 +18,6 @@ typedef void (*free_t)(void *);
 #define new_array(T, n) ((T *) safe_calloc(n, sizeof(T)))
 
 void *safe_calloc(usize n, usize size);
+char *safe_strdup(const char *value);
 
 #endif
