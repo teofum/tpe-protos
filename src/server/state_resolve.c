@@ -61,9 +61,7 @@ static void _resolve(selector_key *key) {
     } else {
       session->request_status = S5R_SERVFAIL;
     }
-    selector_notify_block(key->s, key->fd);
-    free(key);
-    return;
+    goto end;
   }
 
   for (struct addrinfo *ai = out; ai; ai = ai->ai_next) {
@@ -73,9 +71,7 @@ static void _resolve(selector_key *key) {
   }
   if (session->addr_count == 0) {
     session->request_status = S5R_SERVFAIL;
-    selector_notify_block(key->s, key->fd);
-    free(key);
-    return;
+    goto end;
   }
   session->addrs = new_array(socks_address, session->addr_count);
 
@@ -94,7 +90,8 @@ static void _resolve(selector_key *key) {
     }
   }
 
-  freeaddrinfo(out);
+end:
+  if (out) freeaddrinfo(out);
   selector_notify_block(key->s, key->fd);
   free(key);
 }
