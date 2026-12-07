@@ -4,6 +4,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <server/config.h>
+
 // Include the implementation to access its private parser and state data.
 #include "../state_hello.c"
 

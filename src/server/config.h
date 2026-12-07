@@ -37,7 +37,7 @@ typedef struct {
   // u16.
   u32 socks_port, admin_port;
 
-  // Bytes per buffer. Changes apply to sessions accepted after the update.
+  // Bytes per buffer. Changes apply to buffers allocated after the update.
   usize handshake_buffer_size, relay_buffer_size;
 
   // Seconds per greeting/auth/request phase and per outbound connect attempt.

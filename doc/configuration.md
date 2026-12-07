@@ -1,7 +1,7 @@
 # Server configuration
 
 The configuration module provides validated server settings, file loading and
-saving, and a configuration snapshot for each accepted session. The auth store
+saving, and live settings used for session buffer allocation. The auth store
 manages users and credentials.
 [server.conf.example](../server.conf.example) lists every default setting. It
 does not enable any users; its example user records are comments.
@@ -199,9 +199,9 @@ live settings unchanged.
 | Setting | Runtime behavior |
 | --- | --- |
 | Listening addresses and ports | After `config_finish_startup()`, changing either endpoint returns `CONFIG_STARTUP_ONLY`. Restart with the desired startup settings. |
-| Handshake and relay buffer sizes | Updated sizes apply only to new sessions. Existing sessions keep their buffers and queued data, and use their original relay size even if they allocate relay buffers after the update. |
-| Timeout settings | Stored and copied into each new session snapshot. Connecting the timeout service to those fields remains pending. |
-| Log settings | Stored immediately. The future logger should read current settings for subsequent entries, rather than using a session's older copy. |
+| Handshake and relay buffer sizes | Allocations use the current global settings. Existing buffers keep their size and queued data. Relay buffers allocated after an update use the new size, including for sessions accepted earlier. |
+| Timeout settings | Stored in the global configuration. Connecting the timeout service remains pending. |
+| Log settings | Stored immediately. The future logger should read current settings for subsequent entries. |
 | Users/passwords | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
 
 Manage users directly through [auth_store.h](../src/server/auth_store.h):
@@ -277,6 +277,6 @@ network command implemented by this module yet.
    configured endpoint before locking endpoints, keep live store access on the
    server thread, and report save completion after the worker finishes.
 3. **Consumer integration.** Connect timeout and logging settings to their
-   services. Use each session's captured timeout values and current log settings
-   for subsequent entries. Call `socks_session_init_relay_buffers()` before using
-   either relay direction when the relay state is integrated.
+   services. Read current settings when arming timers and writing log entries.
+   Call `socks_session_init_relay_buffers()` before using either relay direction
+   when the relay state is integrated.

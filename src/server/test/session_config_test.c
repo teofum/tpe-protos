@@ -87,10 +87,9 @@ START_TEST(test_default_handshake_buffers_and_deferred_relay) {
   ck_assert(!buffer_can_read(&first.hs_out));
   _check_cleared(&first.c2r);
   _check_cleared(&first.r2c);
-  ck_assert_uint_eq(
-    first.config.relay_buffer_size,
-    CONFIG_DEFAULT_RELAY_BUFFER_SIZE
-  );
+  socks_session_init_relay_buffers(&first);
+  _check_capacity(&first.c2r, CONFIG_DEFAULT_RELAY_BUFFER_SIZE);
+  _check_capacity(&first.r2c, CONFIG_DEFAULT_RELAY_BUFFER_SIZE);
 }
 END_TEST
 
@@ -119,13 +118,9 @@ START_TEST(test_valid_buffer_size_boundaries) {
 }
 END_TEST
 
-START_TEST(test_new_sessions_use_updated_config) {
+START_TEST(test_handshake_allocations_use_current_config) {
   server_config settings = config_get();
   settings.handshake_buffer_size = 1024;
-  settings.relay_buffer_size = 4096;
-  settings.handshake_timeout_seconds = 10;
-  settings.connect_timeout_seconds = 20;
-  settings.relay_timeout_seconds = 40;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   config_finish_startup();
   socks_session_init_buffers(&first);
@@ -134,10 +129,6 @@ START_TEST(test_new_sessions_use_updated_config) {
   _queue_bytes(&first.hs_out, "pending output");
 
   settings.handshake_buffer_size = 2048;
-  settings.relay_buffer_size = 16384;
-  settings.handshake_timeout_seconds = 15;
-  settings.connect_timeout_seconds = 25;
-  settings.relay_timeout_seconds = 45;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   socks_session_init_buffers(&second);
 
@@ -147,20 +138,12 @@ START_TEST(test_new_sessions_use_updated_config) {
   _check_capacity(&first.hs_out, 1024);
   _check_queued(&first.hs_in, "pending input");
   _check_queued(&first.hs_out, "pending output");
-  ck_assert_uint_eq(first.config.relay_buffer_size, 4096);
-  ck_assert_uint_eq(first.config.handshake_timeout_seconds, 10);
-  ck_assert_uint_eq(first.config.connect_timeout_seconds, 20);
-  ck_assert_uint_eq(first.config.relay_timeout_seconds, 40);
   _check_capacity(&second.hs_in, 2048);
   _check_capacity(&second.hs_out, 2048);
-  ck_assert_uint_eq(second.config.relay_buffer_size, 16384);
-  ck_assert_uint_eq(second.config.handshake_timeout_seconds, 15);
-  ck_assert_uint_eq(second.config.connect_timeout_seconds, 25);
-  ck_assert_uint_eq(second.config.relay_timeout_seconds, 45);
 }
 END_TEST
 
-START_TEST(test_relay_uses_session_snapshot) {
+START_TEST(test_relay_allocations_use_current_config) {
   server_config settings = config_get();
   settings.relay_buffer_size = 1024;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
@@ -170,19 +153,23 @@ START_TEST(test_relay_uses_session_snapshot) {
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   socks_session_init_buffers(&second);
   socks_session_init_relay_buffers(&first);
-  socks_session_init_relay_buffers(&second);
-  _check_capacity(&first.c2r, 1024);
-  _check_capacity(&first.r2c, 1024);
-  _check_capacity(&second.c2r, 32768);
-  _check_capacity(&second.r2c, 32768);
+  _check_capacity(&first.c2r, 32768);
+  _check_capacity(&first.r2c, 32768);
 
   _queue_bytes(&first.c2r, "abc");
   _queue_bytes(&first.r2c, "reply");
   buffer_read_adv(&first.c2r, 1);
   u8 *client = first.c2r.data, *remote = first.r2c.data;
+  settings.relay_buffer_size = 2048;
+  ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   socks_session_init_relay_buffers(&first);
+  socks_session_init_relay_buffers(&second);
   ck_assert_ptr_eq(first.c2r.data, client);
   ck_assert_ptr_eq(first.r2c.data, remote);
+  _check_capacity(&first.c2r, 32768);
+  _check_capacity(&first.r2c, 32768);
+  _check_capacity(&second.c2r, 2048);
+  _check_capacity(&second.r2c, 2048);
   _check_queued(&first.c2r, "bc");
   _check_queued(&first.r2c, "reply");
 }
@@ -281,8 +268,8 @@ int main() {
   tcase_add_checked_fixture(tc, _fixture_init, _fixture_destroy);
   tcase_add_test(tc, test_default_handshake_buffers_and_deferred_relay);
   tcase_add_loop_test(tc, test_valid_buffer_size_boundaries, 0, 2);
-  tcase_add_test(tc, test_new_sessions_use_updated_config);
-  tcase_add_test(tc, test_relay_uses_session_snapshot);
+  tcase_add_test(tc, test_handshake_allocations_use_current_config);
+  tcase_add_test(tc, test_relay_allocations_use_current_config);
   tcase_add_test(tc, test_handshake_reuses_session_buffers);
   tcase_add_test(tc, test_max_credentials_min_buffer);
   tcase_add_loop_test(tc, test_buffer_cleanup_is_repeatable, 0, 2);
