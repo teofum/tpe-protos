@@ -65,6 +65,8 @@ auth_result auth_update_password(const char *username, const char *password) {
 }
 
 auth_result auth_delete_user(const char *username) {
+  // TODO: Consider asserts for NULL or usernames longer than 255 bytes;
+  // these indicate bugs in the caller.
   if (!username) return AUTH_INVALID_ARGUMENT;
   if (!valid_credential(username)) return AUTH_INVALID_CREDENTIAL;
 
