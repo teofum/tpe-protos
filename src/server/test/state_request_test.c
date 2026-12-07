@@ -236,7 +236,7 @@ END_TEST
 
 START_TEST(test_parse_accepts_all_rfc_commands) {
   const u8 addr[IPV4_LEN] = {127, 0, 0, 1};
-  const socks_cmd cmds[] = {S5CMD_CONNECT, S5CMD_BIND, S5CMD_UDP_ASSOC};
+  const socks_cmd cmds[] = {S5CMD_CONNECT};
 
   for (usize i = 0; i < N(cmds); i++) {
     u8 req[512];

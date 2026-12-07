@@ -95,7 +95,12 @@ static socks_state _connect(socks_session *session, selector_key *key) {
   }
 
   // On error, jump to error response
-  if (session->request_status != S5R_SUCCESS) return ST_SOCKS_REPLY;
+  if (session->request_status != S5R_SUCCESS) {
+    free(session->addrs);
+    session->addr_count = 0;
+    session->addrs = NULL;
+    return ST_SOCKS_REPLY;
+  }
 
   // Otherwise wait for remote writable, except for rare immediate-success case
   return immediate_success ? ST_SOCKS_REPLY : ST_CONNECT;
@@ -107,8 +112,26 @@ static socks_state _confirm(socks_session *session, selector_key *key) {
   i32 res = getsockopt(session->remote_fd, SOL_SOCKET, SO_ERROR, &err, &len);
   if (res != 0) err = errno;
 
+  socks_address bnd_addr = {0};
+  if (!err) {
+    len = sizeof(struct sockaddr_in6);
+    res =
+      getsockname(session->remote_fd, (struct sockaddr *) &bnd_addr.sa, &len);
+    if (res != 0) err = errno;
+  }
+
   // Successful connection: jump to reply state
-  if (!err) return ST_SOCKS_REPLY;
+  if (!err) {
+    bnd_addr.type =
+      bnd_addr.sa.sa_family == AF_INET6 ? S5ADDR_IPV6 : S5ADDR_IPV4;
+
+    free(session->addrs);
+    session->addr_count = 1;
+    session->addrs = new_array(socks_address, 1);
+    session->addrs[0] = bnd_addr;
+
+    return ST_SOCKS_REPLY;
+  }
 
   // Error: clean up
   selector_unregister_fd(key->s, session->remote_fd);
@@ -137,6 +160,10 @@ static socks_state _confirm(socks_session *session, selector_key *key) {
     session->request_status = S5R_SERVFAIL;
     break;
   }
+
+  free(session->addrs);
+  session->addr_count = 0;
+  session->addrs = NULL;
   return ST_SOCKS_REPLY;
 }
 
@@ -162,24 +189,7 @@ void sh_connect_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
   sd_connect *sd = session->state_data.connect;
 
-  // Clean up addresses, leaving only connected one if successful
-  free(session->addrs);
-  if (session->request_status == S5R_SUCCESS) {
-    assert(session->remote_fd != -1);
-
-    socks_address bnd_addr = {0};
-    socklen_t len = sizeof(struct sockaddr_in6);
-    getsockname(session->remote_fd, (struct sockaddr *) &bnd_addr.sa, &len);
-    bnd_addr.type =
-      bnd_addr.sa.sa_family == AF_INET6 ? S5ADDR_IPV6 : S5ADDR_IPV4;
-
-    session->addr_count = 1;
-    session->addrs = new_array(socks_address, 1);
-    session->addrs[0] = bnd_addr;
-  } else {
-    session->addr_count = 0;
-    session->addrs = NULL;
-  }
+  assert(session->request_status != S5R_SUCCESS || session->remote_fd != -1);
 
   _sd_destroy(sd);
   session->state_data.connect = NULL;
