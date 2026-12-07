@@ -49,6 +49,9 @@ auth_result auth_add_user(const char *username, const char *password);
 auth_result auth_update_password(const char *username, const char *password);
 auth_result auth_delete_user(const char *username);
 
+/** Compare two auth_user records by username, for use with qsort. */
+int auth_compare_users(const void *a, const void *b);
+
 /** Return owned users/credentials sorted by username. Empty stores return
  * {0, NULL}. Release with auth_free_users_snapshot; do not free shallow copies.
  * Allocation failures follow the project's safe_calloc policy.

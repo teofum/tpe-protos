@@ -73,7 +73,7 @@ auth_result auth_delete_user(const char *username) {
   return map_delete(&_store, username) ? AUTH_SUCCESS : AUTH_USER_NOT_FOUND;
 }
 
-static int compare_users(const void *a, const void *b) {
+int auth_compare_users(const void *a, const void *b) {
   const auth_user *first = a;
   const auth_user *second = b;
   return strcmp(first->username, second->username);
@@ -92,7 +92,12 @@ auth_users_snapshot auth_get_users() {
     strcpy(snapshot.users[i].password, password);
     i++;
   }
-  qsort(snapshot.users, snapshot.count, sizeof(*snapshot.users), compare_users);
+  qsort(
+    snapshot.users,
+    snapshot.count,
+    sizeof(*snapshot.users),
+    auth_compare_users
+  );
   return snapshot;
 }
 

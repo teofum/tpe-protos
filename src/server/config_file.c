@@ -280,13 +280,6 @@ _read_record(char *line, config_reader *reader, const char **key) {
   return CONFIG_FILE_SUCCESS;
 }
 
-static int _compare_users(const void *a, const void *b) {
-  return strcmp(
-    ((const auth_user *) a)->username,
-    ((const auth_user *) b)->username
-  );
-}
-
 static auth_users_snapshot _copy_users(config_reader *reader) {
   auth_users_snapshot snapshot = {.count = map_size(&reader->users)};
   if (snapshot.count == 0) return snapshot;
@@ -295,7 +288,12 @@ static auth_users_snapshot _copy_users(config_reader *reader) {
   const char *username;
   auth_user *user;
   map_foreach(username, user, &reader->users) snapshot.users[i++] = *user;
-  qsort(snapshot.users, snapshot.count, sizeof(*snapshot.users), _compare_users);
+  qsort(
+    snapshot.users,
+    snapshot.count,
+    sizeof(*snapshot.users),
+    auth_compare_users
+  );
   return snapshot;
 }
 
