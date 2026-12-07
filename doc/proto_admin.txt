@@ -1,0 +1,99 @@
+- Protocolo binario
+- Handshake inicial/autenticación
+- Modelo request/response
+
+|= AUTH REQUEST ===============================================================|
+
+El handshake y request de autenticación van juntos y son similares al método
+definido por RFC 1929.
+
++---------------------+------+--------+------+--------+
+|        MAGIC        | ULEN | UNAME  | PLEN | PASSWD |
++---------------------+------+--------+------+--------+
+| 0x41 0x42 0x46 0x52 | 1    | [ULEN] | 1    | [PLEN] |
++---------------------+------+--------+------+--------+
+
+- MAGIC: un header arbitrario que valida el protocolo; ASCII para 'ABFR',
+  iniciales de los integrantes del grupo.
+- ULEN: largo del nombre de usuario, 1-255.
+- UNAME: nombre de usuario, sin null terminator.
+- PLEN: largo de la contraseña, 1-255.
+- PASSWD: contraseña, sin null terminator.
+
+|= AUTH RESPONSE ==============================================================|
+
++---------------------+--------+------+
+|        MAGIC        | STATUS | ROLE |
++---------------------+--------+------+
+| 0x41 0x42 0x46 0x52 | 1      | 1    |
++---------------------+--------+------+
+
+- MAGIC: mismo que el request, permite al cliente validar la respuesta.
+- STATUS: resultado de autenticación:
+  - 0x00  SUCCESS         Autenticación exitosa
+  - 0x01  SERVFAIL        Falla interna del servidor
+  - 0x02  INVALID_LOGIN   Usuario o contraseña inválido
+  - 0x03  UNAUTHORIZED    El usuario no tiene permisos suficientes
+- ROLE: permisos del usuario autenticado.
+  - // TODO valores a definir
+
+En caso de error el campo ROLE DEBERÍA ser 0x00, pero el cliente PUEDE
+ignorarlo. El servidor DEBE cerrar la conexión después de responder con error.
+
+Si la autenticación es exitosa la conexión queda abierta para request/response.
+
+|= REQUEST ====================================================================|
+
+Los requests siguen un modelo genérico:
+
++--------+------+--------+
+| METHOD | DLEN | DATA   |
++--------+------+--------+
+| 1      | 4    | [DLEN] |
++--------+------+--------+
+
+- METHOD: número entre 0-255 que identifica el tipo de request. Los métodos
+  disponibles se detallan en una sección posterior.
+- DLEN: largo del resto del request en bytes. Puede ser 0 si el request no lleva
+  datos. Va en orden de red.
+- DATA: cuerpo del request. El formato y tamaño depende del método utilizado.
+
+|= RESPONSE ===================================================================|
+
++--------+--------+------+--------+
+| METHOD | STATUS | DLEN | DATA   |
++--------+--------+------+--------+
+| 1      | 1      | 4    | [DLEN] |
++--------+--------+------+--------+
+
+- METHOD: echo del método del request. El cliente PUEDE utilizarlo para validar
+  la respuesta.
+- STATUS: código de estado de respuesta:
+  - 0x00  SUCCESS         Request exitoso
+  - 0x01  SERVFAIL        Falla interna del servidor
+  - 0x03  UNAUTHORIZED    El usuario no tiene permisos suficientes
+  - 0x04  UNAVAILABLE     El método dado no existe
+  - 0x05  BAD_REQUEST     El request está mal formado o tiene valores inválidos
+- DLEN: largo del resto de la respuesta en bytes. Puede ser 0 si la respuesta no
+  lleva datos. Va en orden de red.
+- DATA: cuerpo de la respuesta. El formato y tamaño depende del método y del
+  resultado; para respuestas de error generalmente está vacío.
+
+|= REQUEST METHODS ============================================================|
+
+// TODO a definir
+Algunas ideas:
+
+METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
+--------------------------------------------------------------------------------
+0x00    STATS         MONITOR       Trae las métricas del servidor
+0x01    LOGS          MONITOR       Trae logs del servidor (accesos, sesiones)
+0x03    GET CONFIG    ADMIN         Trae la configuración del servidor
+0x04    SET CONFIG    ADMIN         Modifica la configuración del servidor
+0x10    LIST USERS    MONITOR       Trae la lista de usuarios
+0x11    CREATE USER   ADMIN         Registra un nuevo usuario
+0x12    PASSWD USER   ADMIN         Cambia la contraseña de un usuario
+0x13    GRANT USER    ADMIN         Cambia los permisos de un usuario
+0x14    SUSPEND USER  ADMIN         Deshabilita (o rehabilita) un usuario
+0x20    LIST SESSION  MONITOR       Trae la lista de sesiones activas
+0x21    KILL SESSION  ADMIN         Termina una sesión activa
