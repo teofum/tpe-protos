@@ -68,9 +68,10 @@ typedef union {
  * A requested invalid file is an error even if an override could fix its
  * values.
  *
- * Merge distinct CLI users with file users; CLI passwords win for matching
- * names. Repeated names within the CLI input are errors. Output users are owned
- * copies sorted by username. An empty CLI user list preserves the file's users.
+ * Merge distinct CLI users with file users. Repeated names within the CLI input
+ * or between the file and CLI are errors, even if the passwords match. Output
+ * users are owned copies sorted by username. An empty CLI user list preserves
+ * the file's users.
  *
  * Initialize out to {0} before first use. Success frees/replaces its old
  * content; any failure preserves it. Free the resulting candidate with

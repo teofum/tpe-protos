@@ -120,11 +120,20 @@ static config_startup_status _merge_users(
         file_users->users[file_index].username,
         cli[cli_index].user->username
       );
+      if (order == 0) {
+        if (error) {
+          *error = (config_startup_error){
+            .user_index = cli[cli_index].index + 1
+          };
+        }
+        free(merged);
+        free(cli);
+        return CONFIG_STARTUP_DUPLICATE_USER;
+      }
       if (order < 0) {
         merged[merged_count++] = file_users->users[file_index++];
       } else {
         merged[merged_count++] = *cli[cli_index++].user;
-        if (order == 0) file_index++;
       }
     }
   }

@@ -306,7 +306,6 @@ START_TEST(test_merge_file_and_cli_users) {
   _write_text("user=alice:file-pass\nuser=charlie:file-c\n");
   auth_user cli[] = {
     {.username = "delta", .password = "cli-d"},
-    {.username = "alice", .password = "cli-a"},
     {.username = "bob", .password = "cli-b"},
   };
   config_startup_options options = {
@@ -317,7 +316,7 @@ START_TEST(test_merge_file_and_cli_users) {
   _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 4);
   ck_assert_str_eq(out.users.users[0].username, "alice");
-  ck_assert_str_eq(out.users.users[0].password, "cli-a");
+  ck_assert_str_eq(out.users.users[0].password, "file-pass");
   ck_assert_str_eq(out.users.users[1].username, "bob");
   ck_assert_str_eq(out.users.users[1].password, "cli-b");
   ck_assert_str_eq(out.users.users[2].username, "charlie");
@@ -325,6 +324,43 @@ START_TEST(test_merge_file_and_cli_users) {
   ck_assert_str_eq(out.users.users[3].username, "delta");
   ck_assert_str_eq(out.users.users[3].password, "cli-d");
   ck_assert_str_eq(cli[0].username, "delta");
+  config_file_free(&out);
+}
+END_TEST
+
+START_TEST(test_cli_user_matching_file_is_atomic) {
+  _write_text(
+    "socks_port=1085\nuser=aaron:file-a\n"
+    "user=alice:file-pass\nuser=charlie:file-c\n"
+  );
+  ck_assert_int_eq(auth_add_user("alice", "live-pass"), AUTH_SUCCESS);
+  config_file_data before = config_file_capture();
+  auth_user cli[] = {
+    {.username = "delta", .password = "cli-d"},
+    {.username = "alice", .password = "cli-a"},
+    {.username = "bob", .password = "cli-b"},
+  };
+  if (_i == 0) strcpy(cli[1].password, "file-pass");
+  config_startup_options options = {
+    .file_path = test_path,
+    .overrides = {.users = cli, .user_count = N(cli)},
+  };
+  config_file_data out = _existing_output();
+  auth_user *users = out.users.users;
+  config_startup_error error;
+  config_startup_status status = config_startup_build(&options, &out, &error);
+  ck_assert_int_eq(status, CONFIG_STARTUP_DUPLICATE_USER);
+  ck_assert_uint_eq(error.user_index, 2);
+  _assert_existing_output(&out, users);
+
+  status = config_startup_initialize(&options, &error);
+  ck_assert_int_eq(status, CONFIG_STARTUP_DUPLICATE_USER);
+  ck_assert_uint_eq(error.user_index, 2);
+  config_file_data after = config_file_capture();
+  _assert_data_eq(&before, &after);
+  ck_assert_int_eq(auth_authenticate("alice", "live-pass"), AUTH_SUCCESS);
+  config_file_free(&after);
+  config_file_free(&before);
   config_file_free(&out);
 }
 END_TEST
@@ -560,7 +596,7 @@ START_TEST(test_large_user_merge) {
   auth_user *cli = calloc(200, sizeof(*cli));
   ck_assert_ptr_nonnull(cli);
   for (unsigned i = 0; i < 200; i++) {
-    snprintf(cli[i].username, sizeof(cli[i].username), "user-%03u", 299 - i);
+    snprintf(cli[i].username, sizeof(cli[i].username), "user-%03u", 399 - i);
     strcpy(cli[i].password, "cli-pass");
   }
   config_startup_options options = {
@@ -569,14 +605,14 @@ START_TEST(test_large_user_merge) {
   };
   config_file_data out = {0};
   _assert_build_ok(&options, &out, NULL);
-  ck_assert_uint_eq(out.users.count, 300);
-  for (unsigned i = 0; i < 300; i++) {
+  ck_assert_uint_eq(out.users.count, 400);
+  for (unsigned i = 0; i < 400; i++) {
     char expected[32];
     snprintf(expected, sizeof(expected), "user-%03u", i);
     ck_assert_str_eq(out.users.users[i].username, expected);
     ck_assert_str_eq(
       out.users.users[i].password,
-      i < 100 ? "file-pass" : "cli-pass"
+      i < 200 ? "file-pass" : "cli-pass"
     );
   }
   free(cli);
@@ -587,7 +623,6 @@ END_TEST
 START_TEST(test_save_startup_result) {
   _write_text("relay_buffer_size=16384\nuser=alice:file-pass\n");
   auth_user cli[] = {
-    {.username = "alice", .password = "cli-pass"},
     {.username = "bob", .password = "cli-b"},
   };
   config_startup_options options = {
@@ -630,6 +665,7 @@ static Suite *_config_startup_suite() {
   tcase_add_test(tc, test_invalid_file_precedes_override);
   tcase_add_test(tc, test_requested_file_errors);
   tcase_add_test(tc, test_merge_file_and_cli_users);
+  tcase_add_loop_test(tc, test_cli_user_matching_file_is_atomic, 0, 2);
   tcase_add_test(tc, test_empty_cli_preserves_file_users);
   tcase_add_test(tc, test_first_duplicate_user_index);
   tcase_add_test(tc, test_duplicate_cli_matching_file);

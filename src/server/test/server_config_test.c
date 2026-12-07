@@ -177,7 +177,7 @@ START_TEST(test_publish_file_and_cli_before_listen) {
     (unsigned) port
   );
   _write_file(file);
-  auth_user cli = {.username = "alice", .password = "cli-pass"};
+  auth_user cli = {.username = "charlie", .password = "cli-pass"};
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {
@@ -188,12 +188,9 @@ START_TEST(test_publish_file_and_cli_before_listen) {
     },
   };
   ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("alice", "cli-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(
-    auth_authenticate("alice", "file-pass"),
-    AUTH_PASSWD_INCORRECT
-  );
+  ck_assert_int_eq(auth_authenticate("alice", "file-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("bob", "file-b"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("charlie", "cli-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(
     auth_authenticate("username", "password"),
     AUTH_USER_NOT_FOUND
@@ -203,7 +200,7 @@ START_TEST(test_publish_file_and_cli_before_listen) {
   ck_assert_uint_eq(settings.admin_port, 8089);
   ck_assert_uint_eq(settings.relay_buffer_size, 16384);
   strcpy(cli.password, "changed");
-  ck_assert_int_eq(auth_authenticate("alice", "cli-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("charlie", "cli-pass"), AUTH_SUCCESS);
 
   _initialize_selector();
   test_server = socks_init(test_selector);

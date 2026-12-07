@@ -133,9 +133,10 @@ module. Conversely, an explicit flag equal to a built-in default still needs
 its bit set: if a file says port `2080` and an explicit override says `1080`,
 the result must be `1080`.
 
-Users are merged by username. Distinct file/CLI usernames are retained, and an
-explicit CLI password replaces the file password for the same username.
-Duplicate usernames within the file or within the CLI list are errors. An
+Users are merged by username. Distinct file/CLI usernames are retained.
+Duplicate usernames within the file, within the CLI list, or between the file
+and CLI are errors, even if the passwords match. Duplicates involving the CLI
+return `CONFIG_STARTUP_DUPLICATE_USER` with the one-based CLI user index. An
 empty CLI user list preserves the file's users.
 
 For example, inside the startup function after including
