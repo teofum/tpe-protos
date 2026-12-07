@@ -62,7 +62,7 @@ config_file_status config_load_file(
  * config_init/auth_init; release with config_file_free. No file I/O is done.
  * Subsequent runtime changes do not change this snapshot.
  */
-config_file_data config_file_capture(void);
+config_file_data config_file_capture();
 
 /**
  * Explicitly save exactly the provided snapshot, without changing it or either

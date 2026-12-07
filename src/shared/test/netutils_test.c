@@ -68,7 +68,7 @@ START_TEST(test_sockaddr_to_human_ipv6) {
 }
 END_TEST
 
-Suite *hello_suite(void) {
+Suite *hello_suite() {
   Suite *s;
   TCase *tc;
 
@@ -84,7 +84,7 @@ Suite *hello_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   int number_failed;
   Suite *s;
   SRunner *sr;

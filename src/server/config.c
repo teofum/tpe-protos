@@ -19,16 +19,16 @@ static const server_config defaults = {
 static server_config current;
 static bool startup_finished;
 
-server_config config_defaults(void) {
+server_config config_defaults() {
   return defaults;
 }
 
-void config_init(void) {
+void config_init() {
   current = config_defaults();
   startup_finished = false;
 }
 
-server_config config_get(void) {
+server_config config_get() {
   return current;
 }
 
@@ -109,7 +109,7 @@ config_status config_update(const server_config *candidate) {
   return CONFIG_SUCCESS;
 }
 
-void config_finish_startup(void) {
+void config_finish_startup() {
   startup_finished = true;
 }
 
@@ -126,7 +126,7 @@ auth_result config_delete_user(const char *username) {
   return auth_delete_user(username);
 }
 
-auth_users_snapshot config_get_users(void) {
+auth_users_snapshot config_get_users() {
   return auth_get_users();
 }
 

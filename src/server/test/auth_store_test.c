@@ -8,12 +8,12 @@
 
 #include "config_test_utils.h"
 
-static void fixture_init(void) {
+static void fixture_init() {
   auth_init();
   config_init();
 }
 
-static void fixture_destroy(void) {
+static void fixture_destroy() {
   auth_shutdown();
 }
 
@@ -353,7 +353,7 @@ START_TEST(test_config_forwards_user_errors) {
 }
 END_TEST
 
-static Suite *auth_store_suite(void) {
+static Suite *auth_store_suite() {
   Suite *s = suite_create("server_auth_store");
   TCase *tc = tcase_create("users");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
@@ -379,6 +379,6 @@ static Suite *auth_store_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   return run_tests(auth_store_suite());
 }

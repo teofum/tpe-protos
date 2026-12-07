@@ -77,7 +77,7 @@ struct selector_init {
 selector_status selector_init(const struct selector_init *c);
 
 /** deshace la incialización de la librería */
-selector_status selector_close(void);
+selector_status selector_close();
 
 /* instancia un nuevo selector. returna NULL si no puede instanciar  */
 fd_selector selector_new(const size_t initial_elements);

@@ -15,14 +15,14 @@
 static socks_session first, second;
 static int sockets[2];
 
-static void fixture_init(void) {
+static void fixture_init() {
   first = second = (socks_session){.client_fd = -1, .remote_fd = -1};
   sockets[0] = sockets[1] = -1;
   config_init();
   auth_init();
 }
 
-static void fixture_destroy(void) {
+static void fixture_destroy() {
   socks_session_free_buffers(&first);
   socks_session_free_buffers(&second);
   if (sockets[0] >= 0) close(sockets[0]);
@@ -58,7 +58,7 @@ static void queue_bytes(buffer *b, const char *text) {
   buffer_write_adv(b, length);
 }
 
-static selector_key session_key(void) {
+static selector_key session_key() {
   ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0);
   ck_assert_int_eq(selector_fd_set_nio(sockets[0]), 0);
   ck_assert_int_eq(selector_fd_set_nio(sockets[1]), 0);
@@ -274,7 +274,7 @@ START_TEST(test_buffer_cleanup_is_repeatable) {
 }
 END_TEST
 
-int main(void) {
+int main() {
   Suite *suite = suite_create("server_session_config");
   TCase *tc = tcase_create("session_buffers");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);

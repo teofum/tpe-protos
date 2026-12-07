@@ -118,7 +118,7 @@ START_TEST(test_buffer_misc) {
 }
 END_TEST
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("nio_stm");
   TCase *tc = tcase_create("nio_stm");
 
@@ -128,7 +128,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 

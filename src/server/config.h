@@ -63,17 +63,17 @@ typedef enum {
 } config_status;
 
 /** Return owned defaults without initializing or changing the live store. */
-server_config config_defaults(void);
+server_config config_defaults();
 
 /**
  * Initialize before using the store. Resets defaults and starts a new startup
  * phase; call only during server initialization, before accepting connections.
  * Store access belongs to the server thread. Workers may use owned snapshots.
  */
-void config_init(void);
+void config_init();
 
 /** Return an independent snapshot; editing it does not change the store. */
-server_config config_get(void);
+server_config config_get();
 
 /** Validate values without changing the store or checking the startup phase.
  * Strings must fit their arrays including the terminating NUL. Log paths must
@@ -93,7 +93,7 @@ config_status config_update(const server_config *candidate);
  * Timeout enforcement, logging and session allocation consume these values in
  * their own modules; updating the store does not apply side effects itself.
  */
-void config_finish_startup(void);
+void config_finish_startup();
 
 /** User configuration delegates to the auth store used by SOCKS authentication.
  * Call auth_init/auth_shutdown separately; config_init only resets settings.
@@ -104,7 +104,7 @@ auth_result config_add_user(const char *username, const char *password);
 auth_result
 config_update_user_password(const char *username, const char *password);
 auth_result config_delete_user(const char *username);
-auth_users_snapshot config_get_users(void);
+auth_users_snapshot config_get_users();
 void config_free_users_snapshot(auth_users_snapshot *snapshot);
 
 #endif

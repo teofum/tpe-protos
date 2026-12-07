@@ -30,8 +30,8 @@ typedef struct {
 /** Initialize/shut down on the server thread, as with all store access.
  * Owned snapshots may be passed to workers and outlive the store.
  */
-void auth_init(void);
-void auth_shutdown(void);
+void auth_init();
+void auth_shutdown();
 
 /** Credentials are NUL-terminated strings of 1..255 bytes. No delimiters or
  * whitespace are reserved here; file/protocol parsers handle their encoding.
@@ -56,7 +56,7 @@ bool auth_register_user(const char *username, const char *password);
  * {0, NULL}. Release with auth_free_users_snapshot; do not free shallow copies.
  * Allocation failures follow the project's safe_calloc policy.
  */
-auth_users_snapshot auth_get_users(void);
+auth_users_snapshot auth_get_users();
 
 /** Free and reset the snapshot. NULL/already-cleared snapshots are harmless. */
 void auth_free_users_snapshot(auth_users_snapshot *snapshot);

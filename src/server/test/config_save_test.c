@@ -18,7 +18,7 @@ static char directory[4096];
 static char destination[4096];
 static char original_directory[4096];
 
-static void fixture_init(void) {
+static void fixture_init() {
   auth_init();
   config_init();
   ck_assert_ptr_nonnull(getcwd(original_directory, sizeof(original_directory)));
@@ -58,13 +58,13 @@ static void remove_directory(const char *path) {
   rmdir(path);
 }
 
-static void fixture_destroy(void) {
+static void fixture_destroy() {
   chdir(original_directory);
   remove_directory(directory);
   auth_shutdown();
 }
 
-static usize entry_count(void) {
+static usize entry_count() {
   DIR *dir = opendir(directory);
   ck_assert_ptr_nonnull(dir);
   usize count = 0;
@@ -77,14 +77,14 @@ static usize entry_count(void) {
   return count;
 }
 
-static void write_original(void) {
+static void write_original() {
   FILE *file = fopen(destination, "wb");
   ck_assert_ptr_nonnull(file);
   ck_assert_int_ge(fputs("original contents\n", file), 0);
   ck_assert_int_eq(fclose(file), 0);
 }
 
-static void assert_original(void) {
+static void assert_original() {
   FILE *file = fopen(destination, "rb");
   ck_assert_ptr_nonnull(file);
   char contents[128] = {0};
@@ -518,7 +518,7 @@ START_TEST(test_maximum_destination_basename) {
 }
 END_TEST
 
-static Suite *config_save_suite(void) {
+static Suite *config_save_suite() {
   Suite *s = suite_create("server_config_save");
   TCase *tc = tcase_create("explicit_save");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
@@ -544,6 +544,6 @@ static Suite *config_save_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   return run_tests(config_save_suite());
 }

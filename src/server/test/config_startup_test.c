@@ -39,13 +39,13 @@ static const u32 override_fields[] = {
   CONFIG_OVERRIDE_LOG_PATH,
 };
 
-static void fixture_init(void) {
+static void fixture_init() {
   auth_init();
   config_init();
   create_temp_file(test_path, sizeof(test_path), "config-startup");
 }
 
-static void fixture_destroy(void) {
+static void fixture_destroy() {
   unlink(test_path);
   auth_shutdown();
 }
@@ -57,7 +57,7 @@ static void write_text(const char *text) {
   ck_assert_int_eq(fclose(file), 0);
 }
 
-static server_config expected_file_settings(void) {
+static server_config expected_file_settings() {
   server_config settings = config_defaults();
   strcpy(settings.socks_address, "::1");
   strcpy(settings.admin_address, "192.0.2.10");
@@ -73,7 +73,7 @@ static server_config expected_file_settings(void) {
   return settings;
 }
 
-static config_file_data existing_output(void) {
+static config_file_data existing_output() {
   auth_user user = {.username = "saved", .password = "original"};
   config_startup_options options = {
     .overrides = {
@@ -618,7 +618,7 @@ START_TEST(test_save_startup_result) {
 }
 END_TEST
 
-static Suite *config_startup_suite(void) {
+static Suite *config_startup_suite() {
   Suite *s = suite_create("server_config_startup");
   TCase *tc = tcase_create("startup_sources");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
@@ -652,6 +652,6 @@ static Suite *config_startup_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   return run_tests(config_startup_suite());
 }

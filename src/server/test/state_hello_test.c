@@ -302,7 +302,7 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("server_state_hello");
   TCase *tc = tcase_create("state_hello");
 
@@ -323,7 +323,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 

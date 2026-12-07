@@ -27,7 +27,7 @@ START_TEST(test_eq) {
 }
 END_TEST
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s;
   TCase *tc;
 
@@ -42,7 +42,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   int number_failed;
   Suite *s;
   SRunner *sr;

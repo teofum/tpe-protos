@@ -10,7 +10,7 @@
 
 #include "config_file.h"
 
-config_file_data config_file_capture(void) {
+config_file_data config_file_capture() {
   return (config_file_data){
     .settings = config_get(),
     .users = config_get_users(),

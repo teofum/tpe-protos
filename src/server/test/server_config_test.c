@@ -23,7 +23,7 @@ static int held_fd, client_fd;
 static bool auth_ready, selector_ready;
 static unsigned state_departures;
 
-static void fixture_init(void) {
+static void fixture_init() {
   test_selector = NULL;
   test_server = NULL;
   held_fd = client_fd = -1;
@@ -32,7 +32,7 @@ static void fixture_init(void) {
   create_temp_file(test_path, sizeof(test_path), "server-config");
 }
 
-static void fixture_destroy(void) {
+static void fixture_destroy() {
   if (client_fd >= 0) close(client_fd);
   if (test_server) socks_shutdown(test_server);
   if (test_selector) selector_destroy(test_selector);
@@ -51,7 +51,7 @@ static config_startup_status initialize_services(
   return status;
 }
 
-static void initialize_selector(void) {
+static void initialize_selector() {
   struct selector_init init = {
     .signal = SIGUSR1,
     .select_timeout = {.tv_sec = 0, .tv_nsec = 1000000},
@@ -418,7 +418,7 @@ START_TEST(test_state_cleanup_before_buffers) {
 }
 END_TEST
 
-static Suite *server_config_suite(void) {
+static Suite *server_config_suite() {
   Suite *s = suite_create("server_config_integration");
   TCase *tc = tcase_create("configured_startup");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
@@ -437,6 +437,6 @@ static Suite *server_config_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   return run_tests(server_config_suite());
 }

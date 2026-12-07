@@ -13,13 +13,13 @@
 
 static char test_path[4096];
 
-static void fixture_init(void) {
+static void fixture_init() {
   auth_init();
   config_init();
   create_temp_file(test_path, sizeof(test_path), "config-file");
 }
 
-static void fixture_destroy(void) {
+static void fixture_destroy() {
   unlink(test_path);
   auth_shutdown();
 }
@@ -499,7 +499,7 @@ START_TEST(test_load_preserves_live_state) {
 }
 END_TEST
 
-static Suite *config_file_suite(void) {
+static Suite *config_file_suite() {
   Suite *s = suite_create("server_config_file");
   TCase *tc = tcase_create("file_loading");
   tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
@@ -526,6 +526,6 @@ static Suite *config_file_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   return run_tests(config_file_suite());
 }

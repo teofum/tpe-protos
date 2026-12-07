@@ -97,7 +97,7 @@ START_TEST(test_buffer_misc) {
 }
 END_TEST
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("buffer");
   TCase *tc = tcase_create("buffer");
 
@@ -107,7 +107,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 

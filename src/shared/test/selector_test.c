@@ -165,7 +165,7 @@ START_TEST(test_selector_register_unregister_register) {
 }
 END_TEST
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("nio");
   TCase *tc = tcase_create("nio");
 
@@ -179,7 +179,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   int number_failed;
   SRunner *sr = srunner_create(suite());
 

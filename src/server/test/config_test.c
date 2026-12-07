@@ -6,7 +6,7 @@
 
 #include "config_test_utils.h"
 
-static void fixture_init(void) {
+static void fixture_init() {
   config_init();
 }
 
@@ -365,7 +365,7 @@ START_TEST(test_init_resets_store_and_startup_phase) {
 }
 END_TEST
 
-static Suite *config_suite(void) {
+static Suite *config_suite() {
   Suite *s = suite_create("server_config");
   TCase *tc = tcase_create("config");
   tcase_add_checked_fixture(tc, fixture_init, NULL);
@@ -394,6 +394,6 @@ static Suite *config_suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   return run_tests(config_suite());
 }

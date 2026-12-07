@@ -12,13 +12,13 @@ static bool valid_credential(const char *value) {
   return length > 0 && length <= AUTH_MAX_CREDENTIAL_LENGTH;
 }
 
-void auth_init(void) {
+void auth_init() {
   map_init(&_store, hash_cstring, compare_cstring);
   map_manage_keys(&_store, safe_strdup, (void (*)(char *)) free);
   map_manage_values(&_store, (void (*)(char *)) free);
 }
 
-void auth_shutdown(void) {
+void auth_shutdown() {
   map_free(&_store);
 }
 
@@ -81,7 +81,7 @@ static int compare_users(const void *a, const void *b) {
   return strcmp(first->username, second->username);
 }
 
-auth_users_snapshot auth_get_users(void) {
+auth_users_snapshot auth_get_users() {
   auth_users_snapshot snapshot = {.count = map_size(&_store)};
   if (snapshot.count == 0) return snapshot;
 
