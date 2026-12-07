@@ -115,7 +115,6 @@ static socks_auth_method _get_auth_method(const sd_hello *sd) {
 void sh_hello_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
-  // The session owns the configured handshake buffers.
   buffer_reset(&session->hs_in);
 
   // State data MUST be null on handoff

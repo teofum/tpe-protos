@@ -17,6 +17,7 @@ void socks_session_init_relay_buffers(socks_session *session) {
 }
 
 static void _free_buffer(buffer *b) {
+  if (!b->data) return;
   free(b->data);
   *b = (buffer){0};
 }

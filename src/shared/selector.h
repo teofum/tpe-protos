@@ -158,6 +158,8 @@ selector_status selector_unregister_fd(fd_selector s, const int fd);
 
 /** permite cambiar los intereses para un file descriptor */
 selector_status selector_set_interest(fd_selector s, int fd, fd_interest i);
+selector_status selector_append_interest(fd_selector s, int fd, fd_interest i);
+selector_status selector_clear_interest(fd_selector s, int fd, fd_interest i);
 
 /** permite cambiar los intereses para un file descriptor */
 selector_status

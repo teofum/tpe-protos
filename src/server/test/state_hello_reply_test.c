@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <check.h>
 #include <errno.h>
 #include <signal.h>
@@ -25,7 +26,7 @@ typedef struct {
 
 static void fixture_init(reply_fixture *f, socks_auth_method method) {
   i32 sv[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
@@ -35,7 +36,7 @@ static void fixture_init(reply_fixture *f, socks_auth_method method) {
   f->peer_fd = sv[1];
 
   // Keep the peer nonblocking so a failed assertion can't hang the test.
-  ck_assert_int_eq(selector_fd_set_nio(f->peer_fd), 0);
+  assert(selector_fd_set_nio(f->peer_fd) == 0);
 
   buffer_init(&f->session.hs_out, sizeof f->output_storage, f->output_storage);
   sh_hello_reply_begin(0, &f->key);
@@ -53,7 +54,7 @@ static void fill_send_buffer(i32 fd) {
   static const u8 junk[4096];
 
   while (send(fd, junk, N(junk), 0) > 0) {}
-  ck_assert_int_eq(errno, EAGAIN);
+  assert(errno == EAGAIN);
 }
 
 /** Drains every byte available on a nonblocking socket. */
@@ -61,7 +62,7 @@ static void drain_socket(i32 fd) {
   u8 buff[4096];
 
   while (recv(fd, buff, N(buff), 0) > 0) {}
-  ck_assert_int_eq(errno, EAGAIN);
+  assert(errno == EAGAIN);
 }
 
 static void fixture_destroy(reply_fixture *f) {
@@ -111,7 +112,7 @@ START_TEST(test_write_eagain_then_retry) {
   fixture_init(&f, S5A_USER_PASS);
 
   // Fill the send buffer so the handler can't write anything yet.
-  ck_assert_int_eq(selector_fd_set_nio(f.key.fd), 0);
+  assert(selector_fd_set_nio(f.key.fd) == 0);
   fill_send_buffer(f.key.fd);
 
   // Not writable: stay in the same state and keep the reply queued.
@@ -137,7 +138,7 @@ START_TEST(test_write_peer_closed) {
   fixture_init(&f, S5A_USER_PASS);
 
   // Sending to a closed socket raises SIGPIPE unless it's ignored.
-  ck_assert(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
+  assert(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
   close(f.peer_fd);
   f.peer_fd = -1;
 

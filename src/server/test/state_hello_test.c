@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +17,7 @@
 static void buf_put(buffer *b, const u8 *bytes, usize n) {
   usize avail;
   u8 *write_ptr = buffer_write_ptr(b, &avail);
-  ck_assert(avail >= n);
+  assert(avail >= n);
 
   memcpy(write_ptr, bytes, n);
   buffer_write_adv(b, n);
@@ -37,7 +38,7 @@ typedef struct {
 
 static void fixture_init(hello_fixture *f) {
   i32 sv[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
@@ -51,7 +52,7 @@ static void fixture_init(hello_fixture *f) {
 
 static void fixture_send(hello_fixture *f, const u8 *bytes, usize n) {
   isize written = write(f->peer_fd, bytes, n);
-  ck_assert(written == (isize) n);
+  assert(written == (isize) n);
 }
 
 static void fixture_destroy(hello_fixture *f) {
@@ -295,7 +296,7 @@ START_TEST(test_read_eof) {
   hello_fixture f;
   fixture_init(&f);
 
-  ck_assert_int_eq(shutdown(f.peer_fd, SHUT_WR), 0);
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
   ck_assert_int_eq(sh_hello_read(&f.key), ST_ERROR);
 
   fixture_destroy(&f);

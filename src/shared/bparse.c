@@ -1,3 +1,6 @@
+#include <arpa/inet.h>
+#include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 
@@ -15,6 +18,17 @@ bp_result bp_read_u8(buffer *buf, u8 *out) {
 
   *out = read[0];
   buffer_read_adv(buf, 1);
+  return BP_OK;
+}
+
+bp_result bp_read_u16(buffer *buf, u16 *out) {
+  usize avail;
+  u8 *read = buffer_read_ptr(buf, &avail);
+  if (avail < 2) return BP_NEED_MORE;
+
+  memcpy(out, read, 2);
+  *out = ntohs(*out);
+  buffer_read_adv(buf, 2);
   return BP_OK;
 }
 
@@ -37,13 +51,36 @@ bp_result bp_read_u8_array(buffer *buf, usize n, usize *out_n, u8 *out_data) {
 }
 
 isize bp_recv(buffer *buf, i32 fd) {
+  assert(fd != -1);
   buffer_autocompact(buf); // Ensure there is space for writing
 
   usize avail;
   u8 *write_head = buffer_write_ptr(buf, &avail);
-  isize recvd = recv(fd, write_head, avail, 0);
+
+  isize recvd;
+  do {
+    recvd = recv(fd, write_head, avail, 0);
+  } while (recvd == -1 && errno == EINTR);
 
   if (recvd > 0) buffer_write_adv(buf, recvd);
 
   return recvd;
+}
+
+isize bp_send(buffer *buf, i32 fd) {
+  assert(fd != -1);
+
+  usize avail;
+  u8 *read_head = buffer_read_ptr(buf, &avail);
+
+  isize sent;
+  do {
+    sent = send(fd, read_head, avail, MSG_NOSIGNAL);
+  } while (sent == -1 && errno == EINTR);
+
+  if (sent == -1) return -1;
+
+  buffer_read_adv(buf, sent);
+  buffer_autocompact(buf); // Ensure there is space for writing
+  return sent;
 }

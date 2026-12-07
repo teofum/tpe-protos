@@ -15,7 +15,9 @@
 
 #include "config_test_utils.h"
 
-static char directory[4096];
+// Make this a bit smaller than PATH_MAX so we don't get potential OOB write
+// errors using it as argument to snprintf
+static char directory[3840];
 static char destination[4096];
 static char original_directory[4096];
 
