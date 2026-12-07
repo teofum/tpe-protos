@@ -75,7 +75,7 @@ static void _sockaddr_v6(const u8 *addr, u16 port, struct sockaddr_in6 *sa) {
 }
 
 static bool _is_valid_cmd(socks_cmd cmd) {
-  return cmd == S5CMD_CONNECT || cmd == S5CMD_BIND || cmd == S5CMD_UDP_ASSOC;
+  return cmd == S5CMD_CONNECT;
 }
 
 static request_state _cmd_next_state(sd_request *sd) {
