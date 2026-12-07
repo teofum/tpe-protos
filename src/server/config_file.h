@@ -8,6 +8,7 @@
 #define CONFIG_FILE_KEY_CAPACITY 64u
 
 /** A validated candidate, independent of the live configuration/auth stores. */
+// TODO: Consider separating user persistence from server configuration.
 typedef struct {
   server_config settings;
   auth_users_snapshot users;
