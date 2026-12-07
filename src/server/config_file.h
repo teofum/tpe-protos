@@ -68,8 +68,10 @@ config_file_data config_file_capture();
 
 /**
  * Explicitly save exactly the provided snapshot, without changing it or either
- * live store. All settings and users are validated before creating a file.
- * Users are written in username order, and strings use the loader's escapes.
+ * live store. Settings are validated before creating a file. The caller must
+ * provide valid, unique users sorted by username, as returned by
+ * config_file_capture or config_load_file. The saver relies on these guarantees
+ * and writes users directly in snapshot order using the loader's escapes.
  *
  * A temporary file in the destination directory is created with mode 0600,
  * written, flushed, synced, and closed before rename replaces the destination.

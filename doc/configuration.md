@@ -237,15 +237,19 @@ alive and unchanged until completion. Return the completion/error to the admin
 client. A later live update is not part of an earlier captured snapshot.
 
 Saving writes the captured settings and users, including any CLI overrides or
-runtime changes present at capture time. It writes all scalar keys, sorts users
-by username, and escapes values for the loader. Original comments and layout
-are not preserved. Passwords are stored as plaintext; escaping is reversible.
+runtime changes present at capture time. It writes all scalar keys and the
+existing user array directly, escaping values for the loader. Users must already
+be valid, unique, and sorted by username, as they are in captured and loaded
+snapshots. The saver relies on those guarantees and leaves the snapshot
+unchanged. Original comments and layout are not preserved. Passwords are stored
+as plaintext; escaping is reversible.
 
-The saver validates the snapshot before creating a temporary file in the target
-directory. It writes the file with owner read/write permissions (`0600`), flushes
-and syncs it, closes it, then atomically renames it over the destination. A
-returned failure leaves the destination unchanged; the saver attempts to remove
-any temporary file it created. The parent directory must already exist.
+The saver checks arguments and server settings before creating a temporary file
+in the target directory. It writes the file with owner read/write permissions
+(`0600`), flushes and syncs it, closes it, then atomically renames it over the
+destination. A returned failure leaves the destination unchanged; the saver
+attempts to remove any temporary file it created. The parent directory must
+already exist.
 Replacing a symlink replaces the link itself, not its target.
 
 SAVE is an integration contract for the future admin protocol; it is not a

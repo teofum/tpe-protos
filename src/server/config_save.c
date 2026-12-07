@@ -18,27 +18,12 @@ config_file_data config_file_capture() {
   };
 }
 
-static void _save_error(config_file_error *error, const char *key, int number) {
+static void _save_error(config_file_error *error, int number) {
   if (!error) return;
   *error = (config_file_error){.system_errno = number};
-  if (key) snprintf(error->key, sizeof(error->key), "%s", key);
 }
 
-static bool _valid_credential(const char *value, usize capacity) {
-  return value[0] != '\0' && memchr(value, '\0', capacity) != NULL;
-}
-
-static int _compare_user_pointers(const void *a, const void *b) {
-  const auth_user *const *first = a;
-  const auth_user *const *second = b;
-  return strcmp((*first)->username, (*second)->username);
-}
-
-static config_file_status _validate_snapshot(
-  const config_file_data *data,
-  const auth_user ***ordered,
-  config_file_error *error
-) {
+static config_file_status _validate_snapshot(const config_file_data *data) {
   if (
     !data || (data->users.count > 0 && !data->users.users) ||
     data->users.count > SIZE_MAX / sizeof(auth_user)
@@ -48,30 +33,6 @@ static config_file_status _validate_snapshot(
   if (config_validate(&data->settings) != CONFIG_SUCCESS) {
     return CONFIG_FILE_INVALID_VALUE;
   }
-  if (data->users.count == 0) return CONFIG_FILE_SUCCESS;
-
-  const auth_user **users = new_array(const auth_user *, data->users.count);
-  for (usize i = 0; i < data->users.count; i++) {
-    const auth_user *user = &data->users.users[i];
-    if (
-      !_valid_credential(user->username, sizeof(user->username)) ||
-      !_valid_credential(user->password, sizeof(user->password))
-    ) {
-      _save_error(error, "user", 0);
-      free(users);
-      return CONFIG_FILE_INVALID_VALUE;
-    }
-    users[i] = user;
-  }
-  qsort(users, data->users.count, sizeof(*users), _compare_user_pointers);
-  for (usize i = 1; i < data->users.count; i++) {
-    if (strcmp(users[i - 1]->username, users[i]->username) == 0) {
-      _save_error(error, "user", 0);
-      free(users);
-      return CONFIG_FILE_DUPLICATE_USER;
-    }
-  }
-  *ordered = users;
   return CONFIG_FILE_SUCCESS;
 }
 
@@ -114,11 +75,7 @@ static bool _write_string(FILE *file, const char *key, const char *value) {
          fputc('\n', file) != EOF;
 }
 
-static bool _write_snapshot(
-  FILE *file,
-  const config_file_data *data,
-  const auth_user *const *users
-) {
+static bool _write_snapshot(FILE *file, const config_file_data *data) {
   const server_config *settings = &data->settings;
   if (
     !_write_string(file, "socks_address", settings->socks_address) ||
@@ -147,11 +104,12 @@ static bool _write_snapshot(
     return false;
 
   for (usize i = 0; i < data->users.count; i++) {
+    const auth_user *user = &data->users.users[i];
     if (
       fputs("user=", file) == EOF ||
-      !_write_escaped(file, users[i]->username, true) ||
+      !_write_escaped(file, user->username, true) ||
       fputc(':', file) == EOF ||
-      !_write_escaped(file, users[i]->password, false) ||
+      !_write_escaped(file, user->password, false) ||
       fputc('\n', file) == EOF
     )
       return false;
@@ -160,11 +118,7 @@ static bool _write_snapshot(
 }
 
 // Always closes fd, transferring ownership to the stream if fdopen succeeds.
-static int _write_temporary(
-  int fd,
-  const config_file_data *data,
-  const auth_user *const *users
-) {
+static int _write_temporary(int fd, const config_file_data *data) {
   if (fchmod(fd, S_IRUSR | S_IWUSR) != 0) {
     int number = errno;
     close(fd);
@@ -179,7 +133,7 @@ static int _write_temporary(
 
   int number = 0;
   errno = 0;
-  if (!_write_snapshot(file, data, users)) number = errno ? errno : EIO;
+  if (!_write_snapshot(file, data)) number = errno ? errno : EIO;
   if (!number && fflush(file) != 0) number = errno ? errno : EIO;
   if (!number && fsync(fileno(file)) != 0) number = errno ? errno : EIO;
   if (fclose(file) != 0 && !number) number = errno ? errno : EIO;
@@ -191,10 +145,9 @@ config_file_status config_save_file(
   const config_file_data *data,
   config_file_error *error
 ) {
-  _save_error(error, NULL, 0);
+  _save_error(error, 0);
   if (!path || *path == '\0') return CONFIG_FILE_INVALID_ARGUMENT;
-  const auth_user **users = NULL;
-  config_file_status status = _validate_snapshot(data, &users, error);
+  config_file_status status = _validate_snapshot(data);
   if (status != CONFIG_FILE_SUCCESS) return status;
 
   const char *slash = strrchr(path, '/');
@@ -202,7 +155,6 @@ config_file_status config_save_file(
   // Use a fixed basename so a valid destination at NAME_MAX still works.
   static const char pattern[] = ".socks-config-XXXXXX";
   if (directory_size > SIZE_MAX - sizeof(pattern)) {
-    free(users);
     return CONFIG_FILE_INVALID_ARGUMENT;
   }
   char *temporary = new_array(char, directory_size + sizeof(pattern));
@@ -218,14 +170,13 @@ config_file_status config_save_file(
   if (fd < 0) {
     number = errno ? errno : EIO;
   } else {
-    number = _write_temporary(fd, data, users);
+    number = _write_temporary(fd, data);
     if (!number && rename(temporary, path) != 0) number = errno ? errno : EIO;
     if (number) unlink(temporary);
   }
   free(temporary);
-  free(users);
   if (number) {
-    _save_error(error, NULL, number);
+    _save_error(error, number);
     return CONFIG_FILE_IO_ERROR;
   }
   return CONFIG_FILE_SUCCESS;

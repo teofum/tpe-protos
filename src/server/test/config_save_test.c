@@ -269,18 +269,16 @@ START_TEST(test_all_credential_bytes_roundtrip) {
 }
 END_TEST
 
-START_TEST(test_save_sorts_without_mutating_input) {
+START_TEST(test_save_preserves_snapshot_order) {
+  ck_assert_int_eq(auth_add_user("charlie", "c-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_add_user("alice", "a-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_add_user("bob", "b-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_add_user("charlie", "c-pass"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
-  auth_user first = captured.users.users[0];
-  captured.users.users[0] = captured.users.users[2];
-  captured.users.users[2] = first;
 
   _assert_save_ok(destination, &captured, NULL);
-  ck_assert_str_eq(captured.users.users[0].username, "charlie");
-  ck_assert_str_eq(captured.users.users[2].username, "alice");
+  ck_assert_str_eq(captured.users.users[0].username, "alice");
+  ck_assert_str_eq(captured.users.users[1].username, "bob");
+  ck_assert_str_eq(captured.users.users[2].username, "charlie");
   FILE *file = fopen(destination, "rb");
   ck_assert_ptr_nonnull(file);
   char text[4096] = {0};
@@ -297,46 +295,20 @@ START_TEST(test_save_sorts_without_mutating_input) {
 }
 END_TEST
 
-START_TEST(test_invalid_snapshot_preserves_destination) {
+START_TEST(test_invalid_settings_preserve_destination) {
   _write_original();
   ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_add_user("bob", "other"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
-  config_file_status expected = CONFIG_FILE_INVALID_VALUE;
-  switch (_i) {
-  case 0:
-    captured.settings.socks_port = 0;
-    break;
-  case 1:
-    captured.users.users[0].username[0] = '\0';
-    break;
-  case 2:
-    captured.users.users[0].password[0] = '\0';
-    break;
-  case 3:
-    memset(
-      captured.users.users[0].username,
-      'a',
-      sizeof(captured.users.users[0].username)
-    );
-    break;
-  case 4:
-    memset(
-      captured.users.users[0].password,
-      'a',
-      sizeof(captured.users.users[0].password)
-    );
-    break;
-  case 5:
-    strcpy(captured.users.users[1].username, captured.users.users[0].username);
-    expected = CONFIG_FILE_DUPLICATE_USER;
-    break;
-  }
+  captured.settings.socks_port = 0;
   config_file_error error;
-  ck_assert_int_eq(config_save_file(destination, &captured, &error), expected);
+  ck_assert_int_eq(
+    config_save_file(destination, &captured, &error),
+    CONFIG_FILE_INVALID_VALUE
+  );
   ck_assert_uint_eq(error.line, 0);
   ck_assert_int_eq(error.system_errno, 0);
-  if (_i > 0) ck_assert_str_eq(error.key, "user");
+  ck_assert_str_eq(error.key, "");
   _assert_original();
   config_file_free(&captured);
 }
@@ -524,8 +496,8 @@ static Suite *_config_save_suite() {
   tcase_add_test(tc, test_atomic_file_replacement);
   tcase_add_test(tc, test_owner_only_permissions_ignore_umask);
   tcase_add_test(tc, test_all_credential_bytes_roundtrip);
-  tcase_add_test(tc, test_save_sorts_without_mutating_input);
-  tcase_add_loop_test(tc, test_invalid_snapshot_preserves_destination, 0, 6);
+  tcase_add_test(tc, test_save_preserves_snapshot_order);
+  tcase_add_test(tc, test_invalid_settings_preserve_destination);
   tcase_add_test(tc, test_invalid_arguments_preserve_destination);
   tcase_add_test(tc, test_missing_parent_directory);
   tcase_add_test(tc, test_rename_failure_cleans_temporary_file);
