@@ -45,7 +45,7 @@ typedef struct {
   map(char, auth_user) users;
 } config_reader;
 
-static void set_error(
+static void _set_error(
   config_file_error *error,
   usize line,
   const char *key,
@@ -56,7 +56,7 @@ static void set_error(
   if (key) snprintf(error->key, sizeof(error->key), "%s", key);
 }
 
-static config_file_status read_line(FILE *file, char *line, bool *present) {
+static config_file_status _read_line(FILE *file, char *line, bool *present) {
   usize n = 0;
   int c;
   *present = false;
@@ -76,7 +76,7 @@ static config_file_status read_line(FILE *file, char *line, bool *present) {
   return CONFIG_FILE_SUCCESS;
 }
 
-static char *trim(char *text) {
+static char *_trim(char *text) {
   while (*text == ' ' || *text == '\t') text++;
   usize n = strlen(text);
   while (n > 0 && (text[n - 1] == ' ' || text[n - 1] == '\t')) n--;
@@ -84,14 +84,14 @@ static char *trim(char *text) {
   return text;
 }
 
-static int hex_digit(unsigned char c) {
+static int _hex_digit(unsigned char c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'a' && c <= 'f') return c - 'a' + 10;
   if (c >= 'A' && c <= 'F') return c - 'A' + 10;
   return -1;
 }
 
-static bool decode(const char *text, char *out, usize capacity) {
+static bool _decode(const char *text, char *out, usize capacity) {
   usize n = 0;
   const unsigned char *p = (const unsigned char *) text;
   while (*p) {
@@ -114,10 +114,10 @@ static bool decode(const char *text, char *out, usize capacity) {
         c = '\t';
         break;
       case 'x': {
-        int high = hex_digit(*p);
+        int high = _hex_digit(*p);
         if (high < 0) return false;
         p++;
-        int low = hex_digit(*p);
+        int low = _hex_digit(*p);
         if (low < 0) return false;
         p++;
         c = (unsigned char) ((high << 4) | low);
@@ -135,7 +135,7 @@ static bool decode(const char *text, char *out, usize capacity) {
 }
 
 static bool
-parse_unsigned(const char *text, uintmax_t maximum, uintmax_t *out) {
+_parse_unsigned(const char *text, uintmax_t maximum, uintmax_t *out) {
   if (*text == '\0') return false;
   uintmax_t value = 0;
   for (; *text; text++) {
@@ -149,7 +149,7 @@ parse_unsigned(const char *text, uintmax_t maximum, uintmax_t *out) {
   return true;
 }
 
-static bool copy_value(char *out, usize capacity, const char *value) {
+static bool _copy_value(char *out, usize capacity, const char *value) {
   usize n = strlen(value);
   if (n >= capacity) return false;
   memcpy(out, value, n + 1);
@@ -157,19 +157,19 @@ static bool copy_value(char *out, usize capacity, const char *value) {
 }
 
 static bool
-set_value(config_key key, const char *text, server_config *settings) {
+_set_value(config_key key, const char *text, server_config *settings) {
   char value[CONFIG_FILE_MAX_LINE_LENGTH + 1];
-  if (!decode(text, value, sizeof(value))) return false;
+  if (!_decode(text, value, sizeof(value))) return false;
   uintmax_t number;
   switch (key) {
   case KEY_SOCKS_ADDRESS:
-    return copy_value(
+    return _copy_value(
       settings->socks_address,
       sizeof(settings->socks_address),
       value
     );
   case KEY_ADMIN_ADDRESS:
-    return copy_value(
+    return _copy_value(
       settings->admin_address,
       sizeof(settings->admin_address),
       value
@@ -179,7 +179,7 @@ set_value(config_key key, const char *text, server_config *settings) {
   case KEY_HANDSHAKE_TIMEOUT_SECONDS:
   case KEY_CONNECT_TIMEOUT_SECONDS:
   case KEY_RELAY_TIMEOUT_SECONDS:
-    if (!parse_unsigned(value, UINT32_MAX, &number)) return false;
+    if (!_parse_unsigned(value, UINT32_MAX, &number)) return false;
     switch (key) {
     case KEY_SOCKS_PORT:
       settings->socks_port = (u32) number;
@@ -202,7 +202,7 @@ set_value(config_key key, const char *text, server_config *settings) {
     return true;
   case KEY_HANDSHAKE_BUFFER_SIZE:
   case KEY_RELAY_BUFFER_SIZE:
-    if (!parse_unsigned(value, SIZE_MAX, &number)) return false;
+    if (!_parse_unsigned(value, SIZE_MAX, &number)) return false;
     if (key == KEY_HANDSHAKE_BUFFER_SIZE)
       settings->handshake_buffer_size = (usize) number;
     else
@@ -217,13 +217,13 @@ set_value(config_key key, const char *text, server_config *settings) {
       return false;
     return true;
   case KEY_LOG_PATH:
-    return copy_value(settings->log_path, sizeof(settings->log_path), value);
+    return _copy_value(settings->log_path, sizeof(settings->log_path), value);
   default:
     return false;
   }
 }
 
-static config_file_status read_user(char *text, config_reader *reader) {
+static config_file_status _read_user(char *text, config_reader *reader) {
   char *separator = NULL;
   for (char *p = text; *p; p++) {
     if (*p == '\\' && p[1] != '\0')
@@ -237,8 +237,8 @@ static config_file_status read_user(char *text, config_reader *reader) {
   *separator = '\0';
   auth_user user = {0};
   if (
-    !decode(trim(text), user.username, sizeof(user.username)) ||
-    !decode(trim(separator + 1), user.password, sizeof(user.password)) ||
+    !_decode(_trim(text), user.username, sizeof(user.username)) ||
+    !_decode(_trim(separator + 1), user.password, sizeof(user.password)) ||
     user.username[0] == '\0' || user.password[0] == '\0'
   ) {
     return CONFIG_FILE_INVALID_VALUE;
@@ -254,25 +254,25 @@ static config_file_status read_user(char *text, config_reader *reader) {
 }
 
 static config_file_status
-read_record(char *line, config_reader *reader, const char **key) {
-  char *text = trim(line);
+_read_record(char *line, config_reader *reader, const char **key) {
+  char *text = _trim(line);
   *key = NULL;
   if (*text == '\0' || *text == '#') return CONFIG_FILE_SUCCESS;
   char *separator = strchr(text, '=');
   if (!separator) return CONFIG_FILE_SYNTAX_ERROR;
   *separator = '\0';
-  *key = trim(text);
+  *key = _trim(text);
   if (**key == '\0') return CONFIG_FILE_SYNTAX_ERROR;
   config_key setting;
   for (setting = 0; setting < KEY_COUNT; setting++) {
     if (strcmp(*key, key_names[setting]) == 0) break;
   }
   if (setting == KEY_COUNT) return CONFIG_FILE_UNKNOWN_KEY;
-  char *value = trim(separator + 1);
-  if (setting == KEY_USER) return read_user(value, reader);
+  char *value = _trim(separator + 1);
+  if (setting == KEY_USER) return _read_user(value, reader);
   if (reader->seen[setting]) return CONFIG_FILE_DUPLICATE_KEY;
   if (
-    !set_value(setting, value, &reader->settings) ||
+    !_set_value(setting, value, &reader->settings) ||
     config_validate(&reader->settings) != CONFIG_SUCCESS
   )
     return CONFIG_FILE_INVALID_VALUE;
@@ -280,14 +280,14 @@ read_record(char *line, config_reader *reader, const char **key) {
   return CONFIG_FILE_SUCCESS;
 }
 
-static int compare_users(const void *a, const void *b) {
+static int _compare_users(const void *a, const void *b) {
   return strcmp(
     ((const auth_user *) a)->username,
     ((const auth_user *) b)->username
   );
 }
 
-static auth_users_snapshot copy_users(config_reader *reader) {
+static auth_users_snapshot _copy_users(config_reader *reader) {
   auth_users_snapshot snapshot = {.count = map_size(&reader->users)};
   if (snapshot.count == 0) return snapshot;
   snapshot.users = new_array(auth_user, snapshot.count);
@@ -295,7 +295,7 @@ static auth_users_snapshot copy_users(config_reader *reader) {
   const char *username;
   auth_user *user;
   map_foreach(username, user, &reader->users) snapshot.users[i++] = *user;
-  qsort(snapshot.users, snapshot.count, sizeof(*snapshot.users), compare_users);
+  qsort(snapshot.users, snapshot.count, sizeof(*snapshot.users), _compare_users);
   return snapshot;
 }
 
@@ -305,7 +305,7 @@ config_file_status config_load_file(
   config_file_data *out,
   config_file_error *error
 ) {
-  set_error(error, 0, NULL, 0);
+  _set_error(error, 0, NULL, 0);
   if (
     !path || *path == '\0' || !out || config_validate(base) != CONFIG_SUCCESS
   ) {
@@ -313,7 +313,7 @@ config_file_status config_load_file(
   }
   FILE *file = fopen(path, "rb");
   if (!file) {
-    set_error(error, 0, NULL, errno);
+    _set_error(error, 0, NULL, errno);
     return CONFIG_FILE_IO_ERROR;
   }
   config_reader reader = {.settings = *base};
@@ -324,11 +324,11 @@ config_file_status config_load_file(
   char line[CONFIG_FILE_MAX_LINE_LENGTH + 2];
   while (true) {
     bool present;
-    status = read_line(file, line, &present);
+    status = _read_line(file, line, &present);
     if (status == CONFIG_FILE_SUCCESS && !present) break;
     line_number++;
     if (status != CONFIG_FILE_SUCCESS) {
-      set_error(
+      _set_error(
         error,
         line_number,
         NULL,
@@ -337,20 +337,20 @@ config_file_status config_load_file(
       break;
     }
     const char *key;
-    status = read_record(line, &reader, &key);
+    status = _read_record(line, &reader, &key);
     if (status != CONFIG_FILE_SUCCESS) {
-      set_error(error, line_number, key, 0);
+      _set_error(error, line_number, key, 0);
       break;
     }
   }
   if (fclose(file) != 0 && status == CONFIG_FILE_SUCCESS) {
     status = CONFIG_FILE_IO_ERROR;
-    set_error(error, 0, NULL, errno ? errno : EIO);
+    _set_error(error, 0, NULL, errno ? errno : EIO);
   }
   if (status == CONFIG_FILE_SUCCESS) {
     config_file_data candidate = {
       .settings = reader.settings,
-      .users = copy_users(&reader)
+      .users = _copy_users(&reader)
     };
     config_file_free(out);
     *out = candidate;
