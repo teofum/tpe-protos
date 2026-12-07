@@ -46,13 +46,18 @@ typedef enum {
   CONFIG_STARTUP_DUPLICATE_USER,
 } config_startup_status;
 
-typedef struct {
+/** Read only the member selected by the returned config_startup_status.
+ * SUCCESS and INVALID_ARGUMENT have no error payload.
+ */
+typedef union {
   // Meaningful for CONFIG_STARTUP_FILE_ERROR.
-  config_file_status file_status;
-  config_file_error file_error;
+  struct {
+    config_file_status status;
+    config_file_error details;
+  } file;
   // Meaningful for CONFIG_STARTUP_INVALID_OVERRIDE.
   config_status override_status;
-  // One-based CLI user index for invalid/duplicate users; zero otherwise.
+  // One-based CLI user index for INVALID_USER or DUPLICATE_USER.
   usize user_index;
 } config_startup_error;
 
@@ -69,9 +74,9 @@ typedef struct {
  *
  * Initialize out to {0} before first use. Success frees/replaces its old
  * content; any failure preserves it. Free the resulting candidate with
- * config_file_free. error is optional and cleared on success. Startup must
- * finish this operation successfully before publishing the candidate or
- * creating listeners.
+ * config_file_free. error is optional; its meaningful member is selected by
+ * the returned startup status. Startup must finish this operation successfully
+ * before publishing the candidate or creating listeners.
  *
  * This is the configuration side of the CLI handoff: the parser owns argument
  * syntax, flag names, and presence tracking. File I/O is blocking, so run this

@@ -103,22 +103,16 @@ START_TEST(test_build_without_auth_store) {
   config_startup_options options = {0};
   config_file_data out = {0};
   config_startup_error error = {
-    .file_status = CONFIG_FILE_IO_ERROR,
-    .file_error = {.line = 99, .key = "stale", .system_errno = EIO},
-    .override_status = CONFIG_INVALID_PORT,
-    .user_index = 10,
+    .file = {
+      .status = CONFIG_FILE_IO_ERROR,
+      .details = {.line = 99, .key = "stale", .system_errno = EIO},
+    },
   };
   _assert_build_ok(&options, &out, &error);
   server_config defaults = config_defaults();
   _assert_config_eq(&defaults, &out.settings);
   ck_assert_uint_eq(out.users.count, 0);
   ck_assert_ptr_null(out.users.users);
-  ck_assert_int_eq(error.file_status, CONFIG_FILE_SUCCESS);
-  ck_assert_uint_eq(error.file_error.line, 0);
-  ck_assert_str_eq(error.file_error.key, "");
-  ck_assert_int_eq(error.file_error.system_errno, 0);
-  ck_assert_int_eq(error.override_status, CONFIG_SUCCESS);
-  ck_assert_uint_eq(error.user_index, 0);
   config_file_free(&out);
   auth_init();
 }
@@ -259,7 +253,6 @@ START_TEST(test_invalid_override_is_atomic) {
     config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_OVERRIDE);
   ck_assert_int_eq(error.override_status, expected);
-  ck_assert_uint_eq(error.user_index, 0);
   _assert_existing_output(&out, users);
   config_file_free(&out);
 }
@@ -278,9 +271,9 @@ START_TEST(test_invalid_file_precedes_override) {
   config_startup_status actual_status =
     config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_FILE_ERROR);
-  ck_assert_int_eq(error.file_status, CONFIG_FILE_INVALID_VALUE);
-  ck_assert_uint_eq(error.file_error.line, 3);
-  ck_assert_str_eq(error.file_error.key, "socks_port");
+  ck_assert_int_eq(error.file.status, CONFIG_FILE_INVALID_VALUE);
+  ck_assert_uint_eq(error.file.details.line, 3);
+  ck_assert_str_eq(error.file.details.key, "socks_port");
   _assert_existing_output(&out, users);
   ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
   config_file_free(&out);
@@ -296,14 +289,14 @@ START_TEST(test_requested_file_errors) {
   config_startup_status actual_status =
     config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_FILE_ERROR);
-  ck_assert_int_eq(error.file_status, CONFIG_FILE_IO_ERROR);
-  ck_assert_int_eq(error.file_error.system_errno, ENOENT);
-  ck_assert_uint_eq(error.file_error.line, 0);
+  ck_assert_int_eq(error.file.status, CONFIG_FILE_IO_ERROR);
+  ck_assert_int_eq(error.file.details.system_errno, ENOENT);
+  ck_assert_uint_eq(error.file.details.line, 0);
   _assert_existing_output(&out, users);
   options.file_path = "";
   actual_status = config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_FILE_ERROR);
-  ck_assert_int_eq(error.file_status, CONFIG_FILE_INVALID_ARGUMENT);
+  ck_assert_int_eq(error.file.status, CONFIG_FILE_INVALID_ARGUMENT);
   _assert_existing_output(&out, users);
   config_file_free(&out);
 }
@@ -520,7 +513,6 @@ START_TEST(test_invalid_arguments_preserve_output) {
   config_startup_status actual_status =
     config_startup_build(NULL, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_ARGUMENT);
-  ck_assert_uint_eq(error.user_index, 0);
   actual_status = config_startup_build(&options, NULL, NULL);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_ARGUMENT);
   options.overrides.fields = UINT32_MAX;

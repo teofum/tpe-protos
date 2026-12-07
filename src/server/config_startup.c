@@ -87,7 +87,7 @@ static config_startup_status _merge_users(
       !_valid_credential(user->username, sizeof(user->username)) ||
       !_valid_credential(user->password, sizeof(user->password))
     ) {
-      if (error) error->user_index = i + 1;
+      if (error) *error = (config_startup_error){.user_index = i + 1};
       free(cli);
       return CONFIG_STARTUP_INVALID_USER;
     }
@@ -103,7 +103,7 @@ static config_startup_status _merge_users(
     }
   }
   if (duplicate_index) {
-    if (error) error->user_index = duplicate_index;
+    if (error) *error = (config_startup_error){.user_index = duplicate_index};
     free(cli);
     return CONFIG_STARTUP_DUPLICATE_USER;
   }
@@ -159,8 +159,9 @@ config_startup_status config_startup_build(
     );
     if (file_status != CONFIG_FILE_SUCCESS) {
       if (error) {
-        error->file_status = file_status;
-        error->file_error = file_error;
+        *error = (config_startup_error){
+          .file = {.status = file_status, .details = file_error}
+        };
       }
       config_file_free(&candidate);
       return CONFIG_STARTUP_FILE_ERROR;
@@ -170,7 +171,7 @@ config_startup_status config_startup_build(
   _apply_overrides(&candidate.settings, &options->overrides);
   config_status validation = config_validate(&candidate.settings);
   if (validation != CONFIG_SUCCESS) {
-    if (error) error->override_status = validation;
+    if (error) *error = (config_startup_error){.override_status = validation};
     config_file_free(&candidate);
     return CONFIG_STARTUP_INVALID_OVERRIDE;
   }

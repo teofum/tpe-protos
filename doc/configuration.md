@@ -176,8 +176,12 @@ file and a valid base settings snapshot; its output follows the same ownership
 rules.
 
 File I/O is blocking. Startup loading belongs before the selector loop; it
-should not block a running selector. Error structures identify statuses and,
-for file errors, the line/key and system error where available.
+should not block a running selector. `config_startup_error` is a union selected
+by the returned startup status: file errors use `error.file.status` and
+`error.file.details`, invalid overrides use `error.override_status`, and invalid
+or duplicate CLI users use `error.user_index`. File details include the line/key
+and system error where available. Success and invalid arguments have no error
+payload.
 
 ## Runtime changes
 

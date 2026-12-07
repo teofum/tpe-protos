@@ -15,15 +15,18 @@ static void report_startup_error(
 ) {
   fprintf(stderr, "configuration: %s\n", config_startup_status_message(status));
   if (status == CONFIG_STARTUP_FILE_ERROR) {
-    fprintf(stderr, "  %s", config_file_status_message(error->file_status));
-    if (error->file_error.line)
-      fprintf(stderr, " at line %zu", error->file_error.line);
-    if (error->file_error.key[0])
-      fprintf(stderr, " (%s)", error->file_error.key);
-    if (error->file_error.system_errno)
-      fprintf(stderr, ": %s", strerror(error->file_error.system_errno));
+    fprintf(stderr, "  %s", config_file_status_message(error->file.status));
+    if (error->file.details.line)
+      fprintf(stderr, " at line %zu", error->file.details.line);
+    if (error->file.details.key[0])
+      fprintf(stderr, " (%s)", error->file.details.key);
+    if (error->file.details.system_errno)
+      fprintf(stderr, ": %s", strerror(error->file.details.system_errno));
     fputc('\n', stderr);
-  } else if (error->user_index) {
+  } else if (
+    status == CONFIG_STARTUP_INVALID_USER ||
+    status == CONFIG_STARTUP_DUPLICATE_USER
+  ) {
     fprintf(stderr, "  command-line user %zu\n", error->user_index);
   }
 }

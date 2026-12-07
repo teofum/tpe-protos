@@ -248,8 +248,8 @@ START_TEST(test_invalid_startup_preserves_services) {
     _initialize_services(&options, &error),
     CONFIG_STARTUP_FILE_ERROR
   );
-  ck_assert_int_eq(error.file_status, CONFIG_FILE_INVALID_VALUE);
-  ck_assert_uint_eq(error.file_error.line, 2);
+  ck_assert_int_eq(error.file.status, CONFIG_FILE_INVALID_VALUE);
+  ck_assert_uint_eq(error.file.details.line, 2);
   ck_assert_int_eq(auth_authenticate("live", "unchanged"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
   server_config after = config_get();
@@ -269,7 +269,7 @@ START_TEST(test_missing_file_preserves_services) {
     _initialize_services(&options, &error),
     CONFIG_STARTUP_FILE_ERROR
   );
-  ck_assert_int_eq(error.file_error.system_errno, ENOENT);
+  ck_assert_int_eq(error.file.details.system_errno, ENOENT);
   ck_assert(!auth_ready);
   ck_assert_ptr_null(test_selector);
   ck_assert_ptr_null(test_server);
