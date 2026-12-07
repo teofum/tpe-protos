@@ -222,13 +222,6 @@ static void fixture_destroy(resolve_fixture *f) {
   close(f->client_fd);
   close(f->peer_fd);
 
-  // The zero-usable-addresses path doesn't free its addrinfo list; make sure
-  // the test process does not leak it either.
-  if (mock.pending != NULL) {
-    mock_free_chain(mock.pending);
-    mock.pending = NULL;
-  }
-
   current_fixture = NULL;
 }
 
