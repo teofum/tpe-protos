@@ -24,18 +24,18 @@ typedef enum {
 } config_key;
 
 static const char *const key_names[KEY_COUNT] = {
-  "socks_address",
-  "admin_address",
-  "socks_port",
-  "admin_port",
-  "handshake_buffer_size",
-  "relay_buffer_size",
-  "handshake_timeout_seconds",
-  "connect_timeout_seconds",
-  "relay_timeout_seconds",
-  "log_enabled",
-  "log_path",
-  "user",
+  [KEY_SOCKS_ADDRESS] = "socks_address",
+  [KEY_ADMIN_ADDRESS] = "admin_address",
+  [KEY_SOCKS_PORT] = "socks_port",
+  [KEY_ADMIN_PORT] = "admin_port",
+  [KEY_HANDSHAKE_BUFFER_SIZE] = "handshake_buffer_size",
+  [KEY_RELAY_BUFFER_SIZE] = "relay_buffer_size",
+  [KEY_HANDSHAKE_TIMEOUT_SECONDS] = "handshake_timeout_seconds",
+  [KEY_CONNECT_TIMEOUT_SECONDS] = "connect_timeout_seconds",
+  [KEY_RELAY_TIMEOUT_SECONDS] = "relay_timeout_seconds",
+  [KEY_LOG_ENABLED] = "log_enabled",
+  [KEY_LOG_PATH] = "log_path",
+  [KEY_USER] = "user",
 };
 
 typedef struct {
