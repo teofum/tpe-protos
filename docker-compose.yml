@@ -16,4 +16,4 @@ services:
     working_dir: "/home/ubuntu/tpe-protos"
     ports:
       - "1080:1080"
-      - "8080:8080"
+      - "1081:1081"

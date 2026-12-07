@@ -7,7 +7,7 @@
 socks_address=127.0.0.1
 socks_port=1080
 admin_address=127.0.0.1
-admin_port=8080
+admin_port=1081
 
 # Bytes per buffer. Updated sizes apply when buffers are allocated.
 handshake_buffer_size=512

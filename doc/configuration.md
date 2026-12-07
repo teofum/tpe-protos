@@ -59,7 +59,7 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 | `socks_address` | `127.0.0.1` | Numeric IPv4 or IPv6 listening address. |
 | `socks_port` | `1080` | Listening port, 1–65535. |
 | `admin_address` | `127.0.0.1` | Numeric IPv4 or IPv6 address for the future admin listener. |
-| `admin_port` | `8080` | Admin listening port, 1–65535. |
+| `admin_port` | `1081` | Admin listening port, 1–65535. |
 | `handshake_buffer_size` | `512` | Bytes per handshake input/output buffer, 512–65536. |
 | `relay_buffer_size` | `8192` | Bytes per relay direction, 512–65536; allocated on demand by the relay helper. |
 | `handshake_timeout_seconds` | `30` | Seconds per greeting/authentication/request phase, 1–3600. Enforcement pending. |
