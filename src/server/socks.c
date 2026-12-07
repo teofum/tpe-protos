@@ -146,10 +146,7 @@ static void session_destroy(socks_session *ses) {
 
 static socks_session *session_new(i32 client_fd, fd_selector s) {
   // Set the client socket to nonblocking
-  if (selector_fd_set_nio(client_fd) == -1) {
-    close(client_fd);
-    return NULL;
-  }
+  if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
   // Create session
   socks_session *session = new(socks_session);
