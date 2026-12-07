@@ -12,6 +12,15 @@ static bool valid_credential(const char *value) {
   return length > 0 && length <= AUTH_MAX_CREDENTIAL_LENGTH;
 }
 
+// TODO: Consider migrating to asserts once all callers validate credentials.
+#define VALIDATE_CREDENTIALS(username, password)                               \
+  do {                                                                        \
+    if (!(username) || !(password)) return AUTH_INVALID_ARGUMENT;              \
+    if (!valid_credential(username) || !valid_credential(password)) {           \
+      return AUTH_INVALID_CREDENTIAL;                                         \
+    }                                                                         \
+  } while (0)
+
 void auth_init() {
   map_init(&_store, hash_cstring, compare_cstring);
   map_manage_keys(&_store, safe_strdup, (void (*)(char *)) free);
@@ -23,10 +32,7 @@ void auth_shutdown() {
 }
 
 auth_result auth_authenticate(const char *username, const char *password) {
-  if (!username || !password) return AUTH_INVALID_ARGUMENT;
-  if (!valid_credential(username) || !valid_credential(password)) {
-    return AUTH_INVALID_CREDENTIAL;
-  }
+  VALIDATE_CREDENTIALS(username, password);
 
   const char *stored_passwd = map_get(&_store, username);
   if (!stored_passwd) return AUTH_USER_NOT_FOUND;
@@ -37,10 +43,7 @@ auth_result auth_authenticate(const char *username, const char *password) {
 }
 
 auth_result auth_add_user(const char *username, const char *password) {
-  if (!username || !password) return AUTH_INVALID_ARGUMENT;
-  if (!valid_credential(username) || !valid_credential(password)) {
-    return AUTH_INVALID_CREDENTIAL;
-  }
+  VALIDATE_CREDENTIALS(username, password);
 
   const char *existing = map_get(&_store, username);
   if (existing) return AUTH_USER_ALREADY_EXISTS;
@@ -54,10 +57,7 @@ auth_result auth_add_user(const char *username, const char *password) {
 }
 
 auth_result auth_update_password(const char *username, const char *password) {
-  if (!username || !password) return AUTH_INVALID_ARGUMENT;
-  if (!valid_credential(username) || !valid_credential(password)) {
-    return AUTH_INVALID_CREDENTIAL;
-  }
+  VALIDATE_CREDENTIALS(username, password);
   if (!map_get(&_store, username)) return AUTH_USER_NOT_FOUND;
 
   free(map_upsert(&_store, username, safe_strdup(password)));
