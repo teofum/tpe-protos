@@ -10,7 +10,7 @@
 #include <server/config_startup.h>
 
 static inline void
-assert_config_eq(const server_config *a, const server_config *b) {
+_assert_config_eq(const server_config *a, const server_config *b) {
   ck_assert_str_eq(a->socks_address, b->socks_address);
   ck_assert_str_eq(a->admin_address, b->admin_address);
   ck_assert_uint_eq(a->socks_port, b->socks_port);
@@ -25,8 +25,8 @@ assert_config_eq(const server_config *a, const server_config *b) {
 }
 
 static inline void
-assert_data_eq(const config_file_data *a, const config_file_data *b) {
-  assert_config_eq(&a->settings, &b->settings);
+_assert_data_eq(const config_file_data *a, const config_file_data *b) {
+  _assert_config_eq(&a->settings, &b->settings);
   ck_assert_uint_eq(a->users.count, b->users.count);
   for (usize i = 0; i < a->users.count; i++) {
     ck_assert_str_eq(a->users.users[i].username, b->users.users[i].username);
@@ -35,7 +35,7 @@ assert_data_eq(const config_file_data *a, const config_file_data *b) {
 }
 
 static inline void
-create_temp_file(char *path, usize capacity, const char *name) {
+_create_temp_file(char *path, usize capacity, const char *name) {
   const char *directory = getenv("TEMP");
   if (!directory) directory = "/tmp";
   int n = snprintf(path, capacity, "%s/%s-XXXXXX", directory, name);
@@ -46,7 +46,7 @@ create_temp_file(char *path, usize capacity, const char *name) {
   ck_assert_int_eq(close(fd), 0);
 }
 
-static inline void assert_build_ok(
+static inline void _assert_build_ok(
   const config_startup_options *options,
   config_file_data *out,
   config_startup_error *error
@@ -57,7 +57,7 @@ static inline void assert_build_ok(
   );
 }
 
-static inline void assert_save_ok(
+static inline void _assert_save_ok(
   const char *path,
   const config_file_data *data,
   config_file_error *error
@@ -65,7 +65,7 @@ static inline void assert_save_ok(
   ck_assert_int_eq(config_save_file(path, data, error), CONFIG_FILE_SUCCESS);
 }
 
-static inline void assert_load_ok(
+static inline void _assert_load_ok(
   const char *path,
   const server_config *base,
   config_file_data *out,
@@ -77,7 +77,7 @@ static inline void assert_load_ok(
   );
 }
 
-static inline int run_tests(Suite *suite) {
+static inline int _run_tests(Suite *suite) {
   SRunner *runner = srunner_create(suite);
   srunner_run_all(runner, CK_NORMAL);
   int failed = srunner_ntests_failed(runner);

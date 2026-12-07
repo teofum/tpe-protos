@@ -32,12 +32,12 @@ server_config config_get() {
   return current;
 }
 
-static bool valid_string(const char *value, usize capacity) {
+static bool _valid_string(const char *value, usize capacity) {
   return memchr(value, '\0', capacity) != NULL && value[0] != '\0';
 }
 
-static bool valid_address(const char *value) {
-  if (!valid_string(value, CONFIG_ADDRESS_CAPACITY)) return false;
+static bool _valid_address(const char *value) {
+  if (!_valid_string(value, CONFIG_ADDRESS_CAPACITY)) return false;
 
   struct in_addr ipv4;
   struct in6_addr ipv6;
@@ -45,11 +45,11 @@ static bool valid_address(const char *value) {
          inet_pton(AF_INET6, value, &ipv6) == 1;
 }
 
-static bool valid_buffer_size(usize size) {
+static bool _valid_buffer_size(usize size) {
   return size >= CONFIG_MIN_BUFFER_SIZE && size <= CONFIG_MAX_BUFFER_SIZE;
 }
 
-static bool valid_timeout(u32 seconds) {
+static bool _valid_timeout(u32 seconds) {
   return seconds >= CONFIG_MIN_TIMEOUT_SECONDS &&
          seconds <= CONFIG_MAX_TIMEOUT_SECONDS;
 }
@@ -58,8 +58,8 @@ config_status config_validate(const server_config *candidate) {
   if (!candidate) return CONFIG_INVALID_ARGUMENT;
 
   if (
-    !valid_address(candidate->socks_address) ||
-    !valid_address(candidate->admin_address)
+    !_valid_address(candidate->socks_address) ||
+    !_valid_address(candidate->admin_address)
   ) {
     return CONFIG_INVALID_ADDRESS;
   }
@@ -72,19 +72,19 @@ config_status config_validate(const server_config *candidate) {
     return CONFIG_INVALID_PORT;
   }
   if (
-    !valid_buffer_size(candidate->handshake_buffer_size) ||
-    !valid_buffer_size(candidate->relay_buffer_size)
+    !_valid_buffer_size(candidate->handshake_buffer_size) ||
+    !_valid_buffer_size(candidate->relay_buffer_size)
   ) {
     return CONFIG_INVALID_BUFFER_SIZE;
   }
   if (
-    !valid_timeout(candidate->handshake_timeout_seconds) ||
-    !valid_timeout(candidate->connect_timeout_seconds) ||
-    !valid_timeout(candidate->relay_timeout_seconds)
+    !_valid_timeout(candidate->handshake_timeout_seconds) ||
+    !_valid_timeout(candidate->connect_timeout_seconds) ||
+    !_valid_timeout(candidate->relay_timeout_seconds)
   ) {
     return CONFIG_INVALID_TIMEOUT;
   }
-  if (!valid_string(candidate->log_path, CONFIG_LOG_PATH_CAPACITY)) {
+  if (!_valid_string(candidate->log_path, CONFIG_LOG_PATH_CAPACITY)) {
     return CONFIG_INVALID_LOG_PATH;
   }
 

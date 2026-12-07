@@ -40,25 +40,25 @@ static const u32 override_fields[] = {
   CONFIG_OVERRIDE_LOG_PATH,
 };
 
-static void fixture_init() {
+static void _fixture_init() {
   auth_init();
   config_init();
-  create_temp_file(test_path, sizeof(test_path), "config-startup");
+  _create_temp_file(test_path, sizeof(test_path), "config-startup");
 }
 
-static void fixture_destroy() {
+static void _fixture_destroy() {
   unlink(test_path);
   auth_shutdown();
 }
 
-static void write_text(const char *text) {
+static void _write_text(const char *text) {
   FILE *file = fopen(test_path, "wb");
   ck_assert_ptr_nonnull(file);
   ck_assert_uint_eq(fwrite(text, 1, strlen(text), file), strlen(text));
   ck_assert_int_eq(fclose(file), 0);
 }
 
-static server_config expected_file_settings() {
+static server_config _expected_file_settings() {
   server_config settings = config_defaults();
   strcpy(settings.socks_address, "::1");
   strcpy(settings.admin_address, "192.0.2.10");
@@ -74,7 +74,7 @@ static server_config expected_file_settings() {
   return settings;
 }
 
-static config_file_data existing_output() {
+static config_file_data _existing_output() {
   auth_user user = {.username = "saved", .password = "original"};
   config_startup_options options = {
     .overrides = {
@@ -85,12 +85,12 @@ static config_file_data existing_output() {
     },
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   return out;
 }
 
 static void
-assert_existing_output(const config_file_data *out, const auth_user *users) {
+_assert_existing_output(const config_file_data *out, const auth_user *users) {
   ck_assert_uint_eq(out->settings.socks_port, 1090);
   ck_assert_ptr_eq(out->users.users, users);
   ck_assert_uint_eq(out->users.count, 1);
@@ -108,9 +108,9 @@ START_TEST(test_build_without_auth_store) {
     .override_status = CONFIG_INVALID_PORT,
     .user_index = 10,
   };
-  assert_build_ok(&options, &out, &error);
+  _assert_build_ok(&options, &out, &error);
   server_config defaults = config_defaults();
-  assert_config_eq(&defaults, &out.settings);
+  _assert_config_eq(&defaults, &out.settings);
   ck_assert_uint_eq(out.users.count, 0);
   ck_assert_ptr_null(out.users.users);
   ck_assert_int_eq(error.file_status, CONFIG_FILE_SUCCESS);
@@ -125,23 +125,23 @@ START_TEST(test_build_without_auth_store) {
 END_TEST
 
 START_TEST(test_file_and_ignored_parser_defaults) {
-  write_text(file_settings);
+  _write_text(file_settings);
   config_startup_options options = {.file_path = test_path};
   options.overrides.values = config_defaults();
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
-  server_config expected = expected_file_settings();
-  assert_config_eq(&expected, &out.settings);
+  _assert_build_ok(&options, &out, NULL);
+  server_config expected = _expected_file_settings();
+  _assert_config_eq(&expected, &out.settings);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_explicit_field_overrides_file) {
-  write_text(file_settings);
+  _write_text(file_settings);
   config_startup_options options = {.file_path = test_path};
   options.overrides.fields = override_fields[_i];
   options.overrides.values = config_defaults();
-  server_config expected = expected_file_settings();
+  server_config expected = _expected_file_settings();
   server_config defaults = config_defaults();
   switch (_i) {
   case 0:
@@ -179,14 +179,14 @@ START_TEST(test_explicit_field_overrides_file) {
     break;
   }
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
-  assert_config_eq(&expected, &out.settings);
+  _assert_build_ok(&options, &out, NULL);
+  _assert_config_eq(&expected, &out.settings);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_explicit_false_and_unmarked_values) {
-  write_text("log_enabled=true\nsocks_port=1085\n");
+  _write_text("log_enabled=true\nsocks_port=1085\n");
   config_startup_options options = {.file_path = test_path};
   options.overrides.fields = _i == 0 ? 0 : CONFIG_OVERRIDE_LOG_ENABLED;
   options.overrides.values.log_enabled = false;
@@ -197,7 +197,7 @@ START_TEST(test_explicit_false_and_unmarked_values) {
     sizeof(options.overrides.values.socks_address)
   );
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_int_eq(out.settings.log_enabled, _i == 0);
   ck_assert_uint_eq(out.settings.socks_port, 1085);
   config_file_free(&out);
@@ -205,20 +205,20 @@ START_TEST(test_explicit_false_and_unmarked_values) {
 END_TEST
 
 START_TEST(test_all_fields_override_file) {
-  write_text(file_settings);
+  _write_text(file_settings);
   config_startup_options options = {.file_path = test_path};
   options.overrides.fields = CONFIG_OVERRIDE_ALL;
   options.overrides.values = config_defaults();
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   server_config expected = config_defaults();
-  assert_config_eq(&expected, &out.settings);
+  _assert_config_eq(&expected, &out.settings);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_partial_file_retains_defaults) {
-  write_text("socks_port=1085\n");
+  _write_text("socks_port=1085\n");
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {
@@ -227,11 +227,11 @@ START_TEST(test_partial_file_retains_defaults) {
     },
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   server_config expected = config_defaults();
   expected.socks_port = 1085;
   expected.relay_buffer_size = 16384;
-  assert_config_eq(&expected, &out.settings);
+  _assert_config_eq(&expected, &out.settings);
   config_file_free(&out);
 }
 END_TEST
@@ -252,7 +252,7 @@ START_TEST(test_invalid_override_is_atomic) {
     options.overrides.fields = CONFIG_OVERRIDE_SOCKS_PORT;
     options.overrides.values.socks_port = 0;
   }
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   auth_user *users = out.users.users;
   config_startup_error error;
   config_startup_status actual_status =
@@ -260,19 +260,19 @@ START_TEST(test_invalid_override_is_atomic) {
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_OVERRIDE);
   ck_assert_int_eq(error.override_status, expected);
   ck_assert_uint_eq(error.user_index, 0);
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_invalid_file_precedes_override) {
-  write_text("# heading\nuser=pending:secret\nsocks_port=0\n");
+  _write_text("# heading\nuser=pending:secret\nsocks_port=0\n");
   config_startup_options options = {
     .file_path = test_path,
     .overrides =
       {.fields = CONFIG_OVERRIDE_SOCKS_PORT, .values.socks_port = 1080},
   };
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   auth_user *users = out.users.users;
   config_startup_error error;
   config_startup_status actual_status =
@@ -281,7 +281,7 @@ START_TEST(test_invalid_file_precedes_override) {
   ck_assert_int_eq(error.file_status, CONFIG_FILE_INVALID_VALUE);
   ck_assert_uint_eq(error.file_error.line, 3);
   ck_assert_str_eq(error.file_error.key, "socks_port");
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
   config_file_free(&out);
 }
@@ -290,7 +290,7 @@ END_TEST
 START_TEST(test_requested_file_errors) {
   ck_assert_int_eq(unlink(test_path), 0);
   config_startup_options options = {.file_path = test_path};
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   auth_user *users = out.users.users;
   config_startup_error error;
   config_startup_status actual_status =
@@ -299,18 +299,18 @@ START_TEST(test_requested_file_errors) {
   ck_assert_int_eq(error.file_status, CONFIG_FILE_IO_ERROR);
   ck_assert_int_eq(error.file_error.system_errno, ENOENT);
   ck_assert_uint_eq(error.file_error.line, 0);
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   options.file_path = "";
   actual_status = config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_FILE_ERROR);
   ck_assert_int_eq(error.file_status, CONFIG_FILE_INVALID_ARGUMENT);
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_merge_file_and_cli_users) {
-  write_text("user=alice:file-pass\nuser=charlie:file-c\n");
+  _write_text("user=alice:file-pass\nuser=charlie:file-c\n");
   auth_user cli[] = {
     {.username = "delta", .password = "cli-d"},
     {.username = "alice", .password = "cli-a"},
@@ -321,7 +321,7 @@ START_TEST(test_merge_file_and_cli_users) {
     .overrides = {.users = cli, .user_count = N(cli)},
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 4);
   ck_assert_str_eq(out.users.users[0].username, "alice");
   ck_assert_str_eq(out.users.users[0].password, "cli-a");
@@ -337,10 +337,10 @@ START_TEST(test_merge_file_and_cli_users) {
 END_TEST
 
 START_TEST(test_empty_cli_preserves_file_users) {
-  write_text("user=alice:file-pass\n");
+  _write_text("user=alice:file-pass\n");
   config_startup_options options = {.file_path = test_path};
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_str_eq(out.users.users[0].password, "file-pass");
   config_file_free(&out);
@@ -358,20 +358,20 @@ START_TEST(test_first_duplicate_user_index) {
   config_startup_options options = {
     .overrides = {.users = cli, .user_count = N(cli)}
   };
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   auth_user *users = out.users.users;
   config_startup_error error;
   config_startup_status actual_status =
     config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_DUPLICATE_USER);
   ck_assert_uint_eq(error.user_index, 4);
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_duplicate_cli_matching_file) {
-  write_text("user=alice:file-pass\n");
+  _write_text("user=alice:file-pass\n");
   auth_user cli[] = {
     {.username = "alice", .password = "same"},
     {.username = "alice", .password = "same"},
@@ -412,14 +412,14 @@ START_TEST(test_invalid_cli_users_are_atomic) {
   config_startup_options options = {
     .overrides = {.users = cli, .user_count = N(cli)}
   };
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   auth_user *users = out.users.users;
   config_startup_error error;
   config_startup_status actual_status =
     config_startup_build(&options, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_USER);
   ck_assert_uint_eq(error.user_index, 2);
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   config_file_free(&out);
 }
 END_TEST
@@ -435,7 +435,7 @@ START_TEST(test_build_owns_override_values) {
     },
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   strcpy(options.overrides.values.socks_address, "bad");
   strcpy(options.overrides.values.log_path, "changed");
   strcpy(user.username, "changed");
@@ -456,7 +456,7 @@ START_TEST(test_cli_credential_length_limits) {
     .overrides = {.users = cli, .user_count = N(cli)}
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 2);
   ck_assert_str_eq(out.users.users[0].username, "a");
   ck_assert_uint_eq(
@@ -479,21 +479,21 @@ START_TEST(test_build_preserves_live_state) {
   ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   config_finish_startup();
   config_file_data before = config_file_capture();
-  write_text("socks_port=1085\nuser=alice:file\n");
+  _write_text("socks_port=1085\nuser=alice:file\n");
   auth_user user = {.username = "bob", .password = "cli"};
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {.users = &user, .user_count = 1},
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(
     out.settings.relay_timeout_seconds,
     CONFIG_DEFAULT_RELAY_TIMEOUT_SECONDS
   );
   ck_assert_uint_eq(out.users.count, 2);
   config_file_data after = config_file_capture();
-  assert_data_eq(&before, &after);
+  _assert_data_eq(&before, &after);
   ck_assert_int_eq(auth_authenticate("alice", "file"), AUTH_USER_NOT_FOUND);
   ck_assert_int_eq(auth_authenticate("bob", "cli"), AUTH_USER_NOT_FOUND);
   settings.socks_port++;
@@ -505,7 +505,7 @@ START_TEST(test_build_preserves_live_state) {
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_USER);
   config_file_free(&after);
   after = config_file_capture();
-  assert_data_eq(&before, &after);
+  _assert_data_eq(&before, &after);
   config_file_free(&after);
   config_file_free(&before);
   config_file_free(&out);
@@ -514,7 +514,7 @@ END_TEST
 
 START_TEST(test_invalid_arguments_preserve_output) {
   config_startup_options options = {0};
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   auth_user *users = out.users.users;
   config_startup_error error = {.user_index = 99};
   config_startup_status actual_status =
@@ -534,24 +534,24 @@ START_TEST(test_invalid_arguments_preserve_output) {
   options.overrides.user_count = SIZE_MAX;
   actual_status = config_startup_build(&options, &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_ARGUMENT);
-  assert_existing_output(&out, users);
+  _assert_existing_output(&out, users);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_rebuild_replaces_output) {
-  config_file_data out = existing_output();
+  config_file_data out = _existing_output();
   config_startup_options options = {
     .overrides = {.users = out.users.users, .user_count = out.users.count}
   };
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_str_eq(out.users.users[0].username, "saved");
   ck_assert_uint_eq(out.settings.socks_port, CONFIG_DEFAULT_SOCKS_PORT);
   options.overrides = (config_startup_overrides){0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   server_config defaults = config_defaults();
-  assert_config_eq(&defaults, &out.settings);
+  _assert_config_eq(&defaults, &out.settings);
   ck_assert_uint_eq(out.users.count, 0);
   ck_assert_ptr_null(out.users.users);
   config_file_free(&out);
@@ -576,7 +576,7 @@ START_TEST(test_large_user_merge) {
     .overrides = {.users = cli, .user_count = 200},
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 300);
   for (unsigned i = 0; i < 300; i++) {
     char expected[32];
@@ -593,7 +593,7 @@ START_TEST(test_large_user_merge) {
 END_TEST
 
 START_TEST(test_save_startup_result) {
-  write_text("relay_buffer_size=16384\nuser=alice:file-pass\n");
+  _write_text("relay_buffer_size=16384\nuser=alice:file-pass\n");
   auth_user cli[] = {
     {.username = "alice", .password = "cli-pass"},
     {.username = "bob", .password = "cli-b"},
@@ -608,21 +608,21 @@ START_TEST(test_save_startup_result) {
     },
   };
   config_file_data out = {0};
-  assert_build_ok(&options, &out, NULL);
-  assert_save_ok(test_path, &out, NULL);
+  _assert_build_ok(&options, &out, NULL);
+  _assert_save_ok(test_path, &out, NULL);
   server_config defaults = config_defaults();
   config_file_data loaded = {0};
-  assert_load_ok(test_path, &defaults, &loaded, NULL);
-  assert_data_eq(&out, &loaded);
+  _assert_load_ok(test_path, &defaults, &loaded, NULL);
+  _assert_data_eq(&out, &loaded);
   config_file_free(&loaded);
   config_file_free(&out);
 }
 END_TEST
 
-static Suite *config_startup_suite() {
+static Suite *_config_startup_suite() {
   Suite *s = suite_create("server_config_startup");
   TCase *tc = tcase_create("startup_sources");
-  tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
+  tcase_add_checked_fixture(tc, _fixture_init, _fixture_destroy);
   tcase_add_test(tc, test_build_without_auth_store);
   tcase_add_test(tc, test_file_and_ignored_parser_defaults);
   tcase_add_loop_test(
@@ -654,5 +654,5 @@ static Suite *config_startup_suite() {
 }
 
 int main() {
-  return run_tests(config_startup_suite());
+  return _run_tests(_config_startup_suite());
 }

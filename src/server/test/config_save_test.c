@@ -19,7 +19,7 @@ static char directory[4096];
 static char destination[4096];
 static char original_directory[4096];
 
-static void fixture_init() {
+static void _fixture_init() {
   auth_init();
   config_init();
   ck_assert_ptr_nonnull(getcwd(original_directory, sizeof(original_directory)));
@@ -39,7 +39,7 @@ static void fixture_init() {
   ck_assert_uint_lt((usize) n, sizeof(destination));
 }
 
-static void remove_directory(const char *path) {
+static void _remove_directory(const char *path) {
   chmod(path, 0700);
   DIR *dir = opendir(path);
   if (!dir) return;
@@ -51,7 +51,7 @@ static void remove_directory(const char *path) {
     snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
     struct stat info;
     if (lstat(child, &info) == 0 && S_ISDIR(info.st_mode))
-      remove_directory(child);
+      _remove_directory(child);
     else
       unlink(child);
   }
@@ -59,13 +59,13 @@ static void remove_directory(const char *path) {
   rmdir(path);
 }
 
-static void fixture_destroy() {
+static void _fixture_destroy() {
   chdir(original_directory);
-  remove_directory(directory);
+  _remove_directory(directory);
   auth_shutdown();
 }
 
-static usize entry_count() {
+static usize _entry_count() {
   DIR *dir = opendir(directory);
   ck_assert_ptr_nonnull(dir);
   usize count = 0;
@@ -78,14 +78,14 @@ static usize entry_count() {
   return count;
 }
 
-static void write_original() {
+static void _write_original() {
   FILE *file = fopen(destination, "wb");
   ck_assert_ptr_nonnull(file);
   ck_assert_int_ge(fputs("original contents\n", file), 0);
   ck_assert_int_eq(fclose(file), 0);
 }
 
-static void assert_original() {
+static void _assert_original() {
   FILE *file = fopen(destination, "rb");
   ck_assert_ptr_nonnull(file);
   char contents[128] = {0};
@@ -93,14 +93,14 @@ static void assert_original() {
   ck_assert_uint_eq(n, strlen("original contents\n"));
   ck_assert_str_eq(contents, "original contents\n");
   ck_assert_int_eq(fclose(file), 0);
-  ck_assert_uint_eq(entry_count(), 1);
+  ck_assert_uint_eq(_entry_count(), 1);
 }
 
-static config_file_data load_saved(const char *path) {
+static config_file_data _load_saved(const char *path) {
   server_config base = config_get();
   config_file_data loaded = {0};
   config_file_error error;
-  assert_load_ok(path, &base, &loaded, &error);
+  _assert_load_ok(path, &base, &loaded, &error);
   return loaded;
 }
 
@@ -126,13 +126,13 @@ START_TEST(test_capture_and_round_trip_all_settings) {
   config_file_data captured = config_file_capture();
   config_file_error error = {.line = 10, .key = "stale", .system_errno = EIO};
 
-  assert_save_ok(destination, &captured, &error);
+  _assert_save_ok(destination, &captured, &error);
   ck_assert_uint_eq(error.line, 0);
   ck_assert_str_eq(error.key, "");
   ck_assert_int_eq(error.system_errno, 0);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
-  ck_assert_uint_eq(entry_count(), 1);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
+  ck_assert_uint_eq(_entry_count(), 1);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -142,9 +142,9 @@ START_TEST(test_empty_user_store_round_trip) {
   config_file_data captured = config_file_capture();
   ck_assert_uint_eq(captured.users.count, 0);
   ck_assert_ptr_null(captured.users.users);
-  assert_save_ok(destination, &captured, NULL);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
+  _assert_save_ok(destination, &captured, NULL);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -161,9 +161,9 @@ START_TEST(test_capture_owns_settings_and_users) {
   auth_shutdown();
   auth_init();
 
-  assert_save_ok(destination, &captured, NULL);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
+  _assert_save_ok(destination, &captured, NULL);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
   ck_assert_str_eq(loaded.users.users[0].password, "original");
   ck_assert_uint_eq(loaded.users.count, 1);
   ck_assert_uint_eq(
@@ -178,7 +178,7 @@ END_TEST
 START_TEST(test_runtime_updates_require_explicit_save) {
   ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
   config_file_data first = config_file_capture();
-  assert_save_ok(destination, &first, NULL);
+  _assert_save_ok(destination, &first, NULL);
   config_finish_startup();
   server_config settings = config_get();
   settings.relay_buffer_size *= 2;
@@ -186,13 +186,13 @@ START_TEST(test_runtime_updates_require_explicit_save) {
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
 
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&first, &loaded);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&first, &loaded);
   config_file_free(&loaded);
   config_file_data second = config_file_capture();
-  assert_save_ok(destination, &second, NULL);
-  loaded = load_saved(destination);
-  assert_data_eq(&second, &loaded);
+  _assert_save_ok(destination, &second, NULL);
+  loaded = _load_saved(destination);
+  _assert_data_eq(&second, &loaded);
   ck_assert_uint_eq(
     loaded.settings.relay_buffer_size,
     settings.relay_buffer_size
@@ -204,11 +204,11 @@ START_TEST(test_runtime_updates_require_explicit_save) {
 END_TEST
 
 START_TEST(test_atomic_file_replacement) {
-  write_original();
+  _write_original();
   FILE *old = fopen(destination, "rb");
   ck_assert_ptr_nonnull(old);
   config_file_data captured = config_file_capture();
-  assert_save_ok(destination, &captured, NULL);
+  _assert_save_ok(destination, &captured, NULL);
   char text[128] = {0};
   ck_assert_uint_eq(
     fread(text, 1, sizeof(text) - 1, old),
@@ -220,16 +220,16 @@ START_TEST(test_atomic_file_replacement) {
   ck_assert_int_eq(stat(destination, &new_info), 0);
   ck_assert(old_info.st_ino != new_info.st_ino);
   ck_assert_int_eq(fclose(old), 0);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
-  ck_assert_uint_eq(entry_count(), 1);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
+  ck_assert_uint_eq(_entry_count(), 1);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
 END_TEST
 
 START_TEST(test_owner_only_permissions_ignore_umask) {
-  write_original();
+  _write_original();
   ck_assert_int_eq(chmod(destination, 0644), 0);
   config_file_data captured = config_file_capture();
   mode_t old_mask = umask(0777);
@@ -239,8 +239,8 @@ START_TEST(test_owner_only_permissions_ignore_umask) {
   struct stat info;
   ck_assert_int_eq(stat(destination, &info), 0);
   ck_assert_uint_eq(info.st_mode & 0777, 0600);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -261,9 +261,9 @@ START_TEST(test_all_credential_bytes_roundtrip) {
   settings.log_path[sizeof(settings.log_path) - 1] = '\0';
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   config_file_data captured = config_file_capture();
-  assert_save_ok(destination, &captured, NULL);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
+  _assert_save_ok(destination, &captured, NULL);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -278,7 +278,7 @@ START_TEST(test_save_sorts_without_mutating_input) {
   captured.users.users[0] = captured.users.users[2];
   captured.users.users[2] = first;
 
-  assert_save_ok(destination, &captured, NULL);
+  _assert_save_ok(destination, &captured, NULL);
   ck_assert_str_eq(captured.users.users[0].username, "charlie");
   ck_assert_str_eq(captured.users.users[2].username, "alice");
   FILE *file = fopen(destination, "rb");
@@ -298,7 +298,7 @@ START_TEST(test_save_sorts_without_mutating_input) {
 END_TEST
 
 START_TEST(test_invalid_snapshot_preserves_destination) {
-  write_original();
+  _write_original();
   ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_add_user("bob", "other"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
@@ -337,13 +337,13 @@ START_TEST(test_invalid_snapshot_preserves_destination) {
   ck_assert_uint_eq(error.line, 0);
   ck_assert_int_eq(error.system_errno, 0);
   if (_i > 0) ck_assert_str_eq(error.key, "user");
-  assert_original();
+  _assert_original();
   config_file_free(&captured);
 }
 END_TEST
 
 START_TEST(test_invalid_arguments_preserve_destination) {
-  write_original();
+  _write_original();
   config_file_data captured = config_file_capture();
   config_file_error error = {.line = 1, .key = "stale", .system_errno = EIO};
   config_file_status actual_status = config_save_file(NULL, &captured, &error);
@@ -362,7 +362,7 @@ START_TEST(test_invalid_arguments_preserve_destination) {
   actual_status = config_save_file(destination, &captured, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_INVALID_ARGUMENT);
   captured.users.count = 0;
-  assert_original();
+  _assert_original();
   config_file_free(&captured);
 }
 END_TEST
@@ -376,7 +376,7 @@ START_TEST(test_missing_parent_directory) {
   ck_assert_int_eq(actual_status, CONFIG_FILE_IO_ERROR);
   ck_assert_int_eq(error.system_errno, ENOENT);
   ck_assert_uint_eq(error.line, 0);
-  ck_assert_uint_eq(entry_count(), 0);
+  ck_assert_uint_eq(_entry_count(), 0);
   config_file_free(&captured);
 }
 END_TEST
@@ -392,7 +392,7 @@ START_TEST(test_rename_failure_cleans_temporary_file) {
   struct stat info;
   ck_assert_int_eq(stat(destination, &info), 0);
   ck_assert(S_ISDIR(info.st_mode));
-  ck_assert_uint_eq(entry_count(), 1);
+  ck_assert_uint_eq(_entry_count(), 1);
   config_file_free(&captured);
 }
 END_TEST
@@ -400,7 +400,7 @@ END_TEST
 START_TEST(test_unwritable_directory_preserves_destination) {
   // Root bypasses discretionary directory permissions.
   if (geteuid() == 0) return;
-  write_original();
+  _write_original();
   config_file_data captured = config_file_capture();
   ck_assert_int_eq(chmod(directory, 0500), 0);
   config_file_error error;
@@ -408,13 +408,13 @@ START_TEST(test_unwritable_directory_preserves_destination) {
   ck_assert_int_eq(chmod(directory, 0700), 0);
   ck_assert_int_eq(status, CONFIG_FILE_IO_ERROR);
   ck_assert_int_eq(error.system_errno, EACCES);
-  assert_original();
+  _assert_original();
   config_file_free(&captured);
 }
 END_TEST
 
 START_TEST(test_write_failure_is_atomic) {
-  write_original();
+  _write_original();
   config_file_data captured = config_file_capture();
   struct rlimit original_limit;
   ck_assert_int_eq(getrlimit(RLIMIT_FSIZE, &original_limit), 0);
@@ -435,7 +435,7 @@ START_TEST(test_write_failure_is_atomic) {
   ck_assert_int_eq(restored, 0);
   ck_assert_int_eq(status, CONFIG_FILE_IO_ERROR);
   ck_assert_int_eq(error.system_errno, EFBIG);
-  assert_original();
+  _assert_original();
   config_file_free(&captured);
 }
 END_TEST
@@ -449,7 +449,7 @@ START_TEST(test_save_replaces_symlink) {
   ck_assert_int_eq(fclose(file), 0);
   ck_assert_int_eq(symlink(referent, destination), 0);
   config_file_data captured = config_file_capture();
-  assert_save_ok(destination, &captured, NULL);
+  _assert_save_ok(destination, &captured, NULL);
 
   struct stat info;
   ck_assert_int_eq(lstat(destination, &info), 0);
@@ -460,9 +460,9 @@ START_TEST(test_save_replaces_symlink) {
   ck_assert_uint_gt(fread(text, 1, sizeof(text) - 1, file), 0);
   ck_assert_str_eq(text, "referent contents\n");
   ck_assert_int_eq(fclose(file), 0);
-  config_file_data loaded = load_saved(destination);
-  assert_data_eq(&captured, &loaded);
-  ck_assert_uint_eq(entry_count(), 2);
+  config_file_data loaded = _load_saved(destination);
+  _assert_data_eq(&captured, &loaded);
+  ck_assert_uint_eq(_entry_count(), 2);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -471,10 +471,10 @@ END_TEST
 START_TEST(test_relative_destination) {
   ck_assert_int_eq(chdir(directory), 0);
   config_file_data captured = config_file_capture();
-  assert_save_ok("relative.conf", &captured, NULL);
-  config_file_data loaded = load_saved("relative.conf");
-  assert_data_eq(&captured, &loaded);
-  ck_assert_uint_eq(entry_count(), 1);
+  _assert_save_ok("relative.conf", &captured, NULL);
+  config_file_data loaded = _load_saved("relative.conf");
+  _assert_data_eq(&captured, &loaded);
+  ck_assert_uint_eq(_entry_count(), 1);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -484,10 +484,10 @@ START_TEST(test_hidden_destination) {
   char path[4096];
   snprintf(path, sizeof(path), "%s/.socks-config-ABCDEF", directory);
   config_file_data captured = config_file_capture();
-  assert_save_ok(path, &captured, NULL);
-  config_file_data loaded = load_saved(path);
-  assert_data_eq(&captured, &loaded);
-  ck_assert_uint_eq(entry_count(), 1);
+  _assert_save_ok(path, &captured, NULL);
+  config_file_data loaded = _load_saved(path);
+  _assert_data_eq(&captured, &loaded);
+  ck_assert_uint_eq(_entry_count(), 1);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
@@ -504,19 +504,19 @@ START_TEST(test_maximum_destination_basename) {
   memset(path + prefix, 'a', (usize) maximum);
   path[prefix + (usize) maximum] = '\0';
   config_file_data captured = config_file_capture();
-  assert_save_ok(path, &captured, NULL);
-  config_file_data loaded = load_saved(path);
-  assert_data_eq(&captured, &loaded);
-  ck_assert_uint_eq(entry_count(), 1);
+  _assert_save_ok(path, &captured, NULL);
+  config_file_data loaded = _load_saved(path);
+  _assert_data_eq(&captured, &loaded);
+  ck_assert_uint_eq(_entry_count(), 1);
   config_file_free(&loaded);
   config_file_free(&captured);
 }
 END_TEST
 
-static Suite *config_save_suite() {
+static Suite *_config_save_suite() {
   Suite *s = suite_create("server_config_save");
   TCase *tc = tcase_create("explicit_save");
-  tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
+  tcase_add_checked_fixture(tc, _fixture_init, _fixture_destroy);
   tcase_add_test(tc, test_capture_and_round_trip_all_settings);
   tcase_add_test(tc, test_empty_user_store_round_trip);
   tcase_add_test(tc, test_capture_owns_settings_and_users);
@@ -540,5 +540,5 @@ static Suite *config_save_suite() {
 }
 
 int main() {
-  return run_tests(config_save_suite());
+  return _run_tests(_config_save_suite());
 }

@@ -18,23 +18,23 @@ config_file_data config_file_capture() {
   };
 }
 
-static void save_error(config_file_error *error, const char *key, int number) {
+static void _save_error(config_file_error *error, const char *key, int number) {
   if (!error) return;
   *error = (config_file_error){.system_errno = number};
   if (key) snprintf(error->key, sizeof(error->key), "%s", key);
 }
 
-static bool valid_credential(const char *value, usize capacity) {
+static bool _valid_credential(const char *value, usize capacity) {
   return value[0] != '\0' && memchr(value, '\0', capacity) != NULL;
 }
 
-static int compare_user_pointers(const void *a, const void *b) {
+static int _compare_user_pointers(const void *a, const void *b) {
   const auth_user *const *first = a;
   const auth_user *const *second = b;
   return strcmp((*first)->username, (*second)->username);
 }
 
-static config_file_status validate_snapshot(
+static config_file_status _validate_snapshot(
   const config_file_data *data,
   const auth_user ***ordered,
   config_file_error *error
@@ -54,19 +54,19 @@ static config_file_status validate_snapshot(
   for (usize i = 0; i < data->users.count; i++) {
     const auth_user *user = &data->users.users[i];
     if (
-      !valid_credential(user->username, sizeof(user->username)) ||
-      !valid_credential(user->password, sizeof(user->password))
+      !_valid_credential(user->username, sizeof(user->username)) ||
+      !_valid_credential(user->password, sizeof(user->password))
     ) {
-      save_error(error, "user", 0);
+      _save_error(error, "user", 0);
       free(users);
       return CONFIG_FILE_INVALID_VALUE;
     }
     users[i] = user;
   }
-  qsort(users, data->users.count, sizeof(*users), compare_user_pointers);
+  qsort(users, data->users.count, sizeof(*users), _compare_user_pointers);
   for (usize i = 1; i < data->users.count; i++) {
     if (strcmp(users[i - 1]->username, users[i]->username) == 0) {
-      save_error(error, "user", 0);
+      _save_error(error, "user", 0);
       free(users);
       return CONFIG_FILE_DUPLICATE_USER;
     }
@@ -75,7 +75,7 @@ static config_file_status validate_snapshot(
   return CONFIG_FILE_SUCCESS;
 }
 
-static bool write_escaped(FILE *file, const char *text, bool escape_colon) {
+static bool _write_escaped(FILE *file, const char *text, bool escape_colon) {
   const unsigned char *start = (const unsigned char *) text;
   for (const unsigned char *p = start; *p; p++) {
     const char *escape = NULL;
@@ -109,20 +109,20 @@ static bool write_escaped(FILE *file, const char *text, bool escape_colon) {
   return true;
 }
 
-static bool write_string(FILE *file, const char *key, const char *value) {
-  return fprintf(file, "%s=", key) >= 0 && write_escaped(file, value, false) &&
+static bool _write_string(FILE *file, const char *key, const char *value) {
+  return fprintf(file, "%s=", key) >= 0 && _write_escaped(file, value, false) &&
          fputc('\n', file) != EOF;
 }
 
-static bool write_snapshot(
+static bool _write_snapshot(
   FILE *file,
   const config_file_data *data,
   const auth_user *const *users
 ) {
   const server_config *settings = &data->settings;
   if (
-    !write_string(file, "socks_address", settings->socks_address) ||
-    !write_string(file, "admin_address", settings->admin_address) ||
+    !_write_string(file, "socks_address", settings->socks_address) ||
+    !_write_string(file, "admin_address", settings->admin_address) ||
     fprintf(
       file,
       "socks_port=%" PRIu32 "\n"
@@ -142,16 +142,16 @@ static bool write_snapshot(
       settings->relay_timeout_seconds,
       settings->log_enabled ? "true" : "false"
     ) < 0 ||
-    !write_string(file, "log_path", settings->log_path)
+    !_write_string(file, "log_path", settings->log_path)
   )
     return false;
 
   for (usize i = 0; i < data->users.count; i++) {
     if (
       fputs("user=", file) == EOF ||
-      !write_escaped(file, users[i]->username, true) ||
+      !_write_escaped(file, users[i]->username, true) ||
       fputc(':', file) == EOF ||
-      !write_escaped(file, users[i]->password, false) ||
+      !_write_escaped(file, users[i]->password, false) ||
       fputc('\n', file) == EOF
     )
       return false;
@@ -160,7 +160,7 @@ static bool write_snapshot(
 }
 
 // Always closes fd, transferring ownership to the stream if fdopen succeeds.
-static int write_temporary(
+static int _write_temporary(
   int fd,
   const config_file_data *data,
   const auth_user *const *users
@@ -179,7 +179,7 @@ static int write_temporary(
 
   int number = 0;
   errno = 0;
-  if (!write_snapshot(file, data, users)) number = errno ? errno : EIO;
+  if (!_write_snapshot(file, data, users)) number = errno ? errno : EIO;
   if (!number && fflush(file) != 0) number = errno ? errno : EIO;
   if (!number && fsync(fileno(file)) != 0) number = errno ? errno : EIO;
   if (fclose(file) != 0 && !number) number = errno ? errno : EIO;
@@ -191,10 +191,10 @@ config_file_status config_save_file(
   const config_file_data *data,
   config_file_error *error
 ) {
-  save_error(error, NULL, 0);
+  _save_error(error, NULL, 0);
   if (!path || *path == '\0') return CONFIG_FILE_INVALID_ARGUMENT;
   const auth_user **users = NULL;
-  config_file_status status = validate_snapshot(data, &users, error);
+  config_file_status status = _validate_snapshot(data, &users, error);
   if (status != CONFIG_FILE_SUCCESS) return status;
 
   const char *slash = strrchr(path, '/');
@@ -218,14 +218,14 @@ config_file_status config_save_file(
   if (fd < 0) {
     number = errno ? errno : EIO;
   } else {
-    number = write_temporary(fd, data, users);
+    number = _write_temporary(fd, data, users);
     if (!number && rename(temporary, path) != 0) number = errno ? errno : EIO;
     if (number) unlink(temporary);
   }
   free(temporary);
   free(users);
   if (number) {
-    save_error(error, NULL, number);
+    _save_error(error, NULL, number);
     return CONFIG_FILE_IO_ERROR;
   }
   return CONFIG_FILE_SUCCESS;

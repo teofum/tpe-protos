@@ -6,7 +6,7 @@
 
 #include "config_startup.h"
 
-static void apply_overrides(
+static void _apply_overrides(
   server_config *settings,
   const config_startup_overrides *overrides
 ) {
@@ -57,7 +57,7 @@ typedef struct {
   usize index;
 } indexed_user;
 
-static int compare_indexed_users(const void *a, const void *b) {
+static int _compare_indexed_users(const void *a, const void *b) {
   const indexed_user *first = a;
   const indexed_user *second = b;
   int order = strcmp(first->user->username, second->user->username);
@@ -65,11 +65,11 @@ static int compare_indexed_users(const void *a, const void *b) {
   return (first->index > second->index) - (first->index < second->index);
 }
 
-static bool valid_credential(const char *text, usize capacity) {
+static bool _valid_credential(const char *text, usize capacity) {
   return text[0] != '\0' && memchr(text, '\0', capacity) != NULL;
 }
 
-static config_startup_status merge_users(
+static config_startup_status _merge_users(
   auth_users_snapshot *file_users,
   const config_startup_overrides *overrides,
   config_startup_error *error
@@ -84,8 +84,8 @@ static config_startup_status merge_users(
   for (usize i = 0; i < count; i++) {
     const auth_user *user = &overrides->users[i];
     if (
-      !valid_credential(user->username, sizeof(user->username)) ||
-      !valid_credential(user->password, sizeof(user->password))
+      !_valid_credential(user->username, sizeof(user->username)) ||
+      !_valid_credential(user->password, sizeof(user->password))
     ) {
       if (error) error->user_index = i + 1;
       free(cli);
@@ -93,7 +93,7 @@ static config_startup_status merge_users(
     }
     cli[i] = (indexed_user){.user = user, .index = i};
   }
-  qsort(cli, count, sizeof(*cli), compare_indexed_users);
+  qsort(cli, count, sizeof(*cli), _compare_indexed_users);
   usize duplicate_index = 0;
   for (usize i = 1; i < count; i++) {
     if (strcmp(cli[i - 1].user->username, cli[i].user->username) == 0) {
@@ -167,7 +167,7 @@ config_startup_status config_startup_build(
     }
   }
 
-  apply_overrides(&candidate.settings, &options->overrides);
+  _apply_overrides(&candidate.settings, &options->overrides);
   config_status validation = config_validate(&candidate.settings);
   if (validation != CONFIG_SUCCESS) {
     if (error) error->override_status = validation;
@@ -175,7 +175,7 @@ config_startup_status config_startup_build(
     return CONFIG_STARTUP_INVALID_OVERRIDE;
   }
   config_startup_status status =
-    merge_users(&candidate.users, &options->overrides, error);
+    _merge_users(&candidate.users, &options->overrides, error);
   if (status != CONFIG_STARTUP_SUCCESS) {
     config_file_free(&candidate);
     return status;

@@ -24,16 +24,16 @@ static int held_fd, client_fd;
 static bool auth_ready, selector_ready;
 static unsigned state_departures;
 
-static void fixture_init() {
+static void _fixture_init() {
   test_selector = NULL;
   test_server = NULL;
   held_fd = client_fd = -1;
   auth_ready = selector_ready = false;
   state_departures = 0;
-  create_temp_file(test_path, sizeof(test_path), "server-config");
+  _create_temp_file(test_path, sizeof(test_path), "server-config");
 }
 
-static void fixture_destroy() {
+static void _fixture_destroy() {
   if (client_fd >= 0) close(client_fd);
   if (test_server) socks_shutdown(test_server);
   if (test_selector) selector_destroy(test_selector);
@@ -43,7 +43,7 @@ static void fixture_destroy() {
   unlink(test_path);
 }
 
-static config_startup_status initialize_services(
+static config_startup_status _initialize_services(
   const config_startup_options *options,
   config_startup_error *error
 ) {
@@ -52,7 +52,7 @@ static config_startup_status initialize_services(
   return status;
 }
 
-static void initialize_selector() {
+static void _initialize_selector() {
   struct selector_init init = {
     .signal = SIGUSR1,
     .select_timeout = {.tv_sec = 0, .tv_nsec = 1000000},
@@ -63,14 +63,14 @@ static void initialize_selector() {
   ck_assert_ptr_nonnull(test_selector);
 }
 
-static void write_file(const char *text) {
+static void _write_file(const char *text) {
   FILE *file = fopen(test_path, "wb");
   ck_assert_ptr_nonnull(file);
   ck_assert_int_ge(fputs(text, file), 0);
   ck_assert_int_eq(fclose(file), 0);
 }
 
-static u16 available_port(int family, bool keep_bound) {
+static u16 _available_port(int family, bool keep_bound) {
   int fd = socket(family, SOCK_STREAM, 0);
   ck_assert_int_ge(fd, 0);
   struct sockaddr_storage address = {0};
@@ -98,7 +98,7 @@ static u16 available_port(int family, bool keep_bound) {
   return port;
 }
 
-static void initialize_endpoint(const char *address, u16 port) {
+static void _initialize_endpoint(const char *address, u16 port) {
   config_startup_options options = {
     .overrides = {
       .fields = CONFIG_OVERRIDE_SOCKS_ADDRESS | CONFIG_OVERRIDE_SOCKS_PORT,
@@ -106,11 +106,11 @@ static void initialize_endpoint(const char *address, u16 port) {
     },
   };
   strcpy(options.overrides.values.socks_address, address);
-  ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
-  initialize_selector();
+  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  _initialize_selector();
 }
 
-static void check_listener_and_connect(int family, const char *ip, u16 port) {
+static void _check_listener_and_connect(int family, const char *ip, u16 port) {
   struct sockaddr_storage address = {0};
   socklen_t length = sizeof(address);
   ck_assert_int_eq(
@@ -148,7 +148,7 @@ static void check_listener_and_connect(int family, const char *ip, u16 port) {
 
 START_TEST(test_initialization_has_no_test_credentials) {
   config_startup_options options = {0};
-  ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
   server_config actual = config_get();
   server_config defaults = config_defaults();
   ck_assert_str_eq(actual.socks_address, defaults.socks_address);
@@ -165,7 +165,7 @@ START_TEST(test_initialization_has_no_test_credentials) {
 END_TEST
 
 START_TEST(test_publish_file_and_cli_before_listen) {
-  u16 port = available_port(AF_INET, false);
+  u16 port = _available_port(AF_INET, false);
   char file[1024];
   snprintf(
     file,
@@ -176,7 +176,7 @@ START_TEST(test_publish_file_and_cli_before_listen) {
     "user=alice:file-pass\nuser=bob:file-b\n",
     (unsigned) port
   );
-  write_file(file);
+  _write_file(file);
   auth_user cli = {.username = "alice", .password = "cli-pass"};
   config_startup_options options = {
     .file_path = test_path,
@@ -187,7 +187,7 @@ START_TEST(test_publish_file_and_cli_before_listen) {
       .user_count = 1,
     },
   };
-  ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "cli-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(
     auth_authenticate("alice", "file-pass"),
@@ -205,10 +205,10 @@ START_TEST(test_publish_file_and_cli_before_listen) {
   strcpy(cli.password, "changed");
   ck_assert_int_eq(auth_authenticate("alice", "cli-pass"), AUTH_SUCCESS);
 
-  initialize_selector();
+  _initialize_selector();
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  check_listener_and_connect(AF_INET, "127.0.0.1", port);
+  _check_listener_and_connect(AF_INET, "127.0.0.1", port);
   config_finish_startup();
   settings.socks_port = port == UINT16_MAX ? port - 1u : port + 1u;
   ck_assert_int_eq(config_update(&settings), CONFIG_STARTUP_ONLY);
@@ -216,36 +216,36 @@ START_TEST(test_publish_file_and_cli_before_listen) {
 END_TEST
 
 START_TEST(test_ipv6_configured_listener) {
-  u16 port = available_port(AF_INET6, false);
-  initialize_endpoint("::1", port);
+  u16 port = _available_port(AF_INET6, false);
+  _initialize_endpoint("::1", port);
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  check_listener_and_connect(AF_INET6, "::1", port);
+  _check_listener_and_connect(AF_INET6, "::1", port);
 }
 END_TEST
 
 START_TEST(test_ipv4_wildcard_listener) {
-  u16 port = available_port(AF_INET, false);
-  initialize_endpoint("0.0.0.0", port);
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("0.0.0.0", port);
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  check_listener_and_connect(AF_INET, "0.0.0.0", port);
+  _check_listener_and_connect(AF_INET, "0.0.0.0", port);
 }
 END_TEST
 
 START_TEST(test_invalid_startup_preserves_services) {
   config_startup_options initial = {0};
-  ck_assert_int_eq(initialize_services(&initial, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(_initialize_services(&initial, NULL), CONFIG_STARTUP_SUCCESS);
   ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   server_config settings = config_get();
   settings.relay_timeout_seconds = 500;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   config_finish_startup();
-  write_file("user=pending:secret\nsocks_port=0\n");
+  _write_file("user=pending:secret\nsocks_port=0\n");
   config_startup_options options = {.file_path = test_path};
   config_startup_error error;
   ck_assert_int_eq(
-    initialize_services(&options, &error),
+    _initialize_services(&options, &error),
     CONFIG_STARTUP_FILE_ERROR
   );
   ck_assert_int_eq(error.file_status, CONFIG_FILE_INVALID_VALUE);
@@ -266,7 +266,7 @@ START_TEST(test_missing_file_preserves_services) {
   config_startup_options options = {.file_path = test_path};
   config_startup_error error;
   ck_assert_int_eq(
-    initialize_services(&options, &error),
+    _initialize_services(&options, &error),
     CONFIG_STARTUP_FILE_ERROR
   );
   ck_assert_int_eq(error.file_error.system_errno, ENOENT);
@@ -278,7 +278,7 @@ END_TEST
 
 START_TEST(test_null_selector_does_not_open_a_listener) {
   config_startup_options options = {0};
-  ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
   int before = dup(STDERR_FILENO);
   ck_assert_int_ge(before, 0);
   ck_assert_int_eq(close(before), 0);
@@ -292,8 +292,8 @@ START_TEST(test_null_selector_does_not_open_a_listener) {
 END_TEST
 
 START_TEST(test_bind_failure_cleanup) {
-  u16 port = available_port(AF_INET, true);
-  initialize_endpoint("127.0.0.1", port);
+  u16 port = _available_port(AF_INET, true);
+  _initialize_endpoint("127.0.0.1", port);
   int before = dup(STDERR_FILENO);
   ck_assert_int_ge(before, 0);
   ck_assert_int_eq(close(before), 0);
@@ -307,13 +307,13 @@ START_TEST(test_bind_failure_cleanup) {
   held_fd = -1;
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  check_listener_and_connect(AF_INET, "127.0.0.1", port);
+  _check_listener_and_connect(AF_INET, "127.0.0.1", port);
 }
 END_TEST
 
 START_TEST(test_registration_failure_cleanup) {
-  u16 port = available_port(AF_INET, false);
-  initialize_endpoint("127.0.0.1", port);
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
   static const fd_handler unused_handler = {0};
   int placeholder = socket(AF_INET, SOCK_STREAM, 0);
   ck_assert_int_ge(placeholder, 0);
@@ -345,8 +345,8 @@ START_TEST(test_registration_failure_cleanup) {
 END_TEST
 
 START_TEST(test_shutdown_unregisters_and_closes_listener) {
-  u16 port = available_port(AF_INET, false);
-  initialize_endpoint("127.0.0.1", port);
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
   int fd = test_server->passive_fd;
@@ -359,7 +359,7 @@ START_TEST(test_shutdown_unregisters_and_closes_listener) {
 }
 END_TEST
 
-static void check_hello_departure(u32 state, selector_key *key) {
+static void _check_hello_departure(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
   // State cleanup must run while its session and buffers are still alive.
   ck_assert_ptr_nonnull(session->state_data.hello);
@@ -375,8 +375,8 @@ static void check_hello_departure(u32 state, selector_key *key) {
 
 START_TEST(test_state_cleanup_before_buffers) {
   config_startup_options options = {0};
-  ck_assert_int_eq(initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
-  initialize_selector();
+  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  _initialize_selector();
   int pair[2];
   ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
   client_fd = pair[1];
@@ -386,7 +386,7 @@ START_TEST(test_state_cleanup_before_buffers) {
   socks_session_init_relay_buffers(session);
   static const state_def active_hello = {
     .state = ST_HELLO,
-    .on_departure = check_hello_departure,
+    .on_departure = _check_hello_departure,
   };
   session->stm.current = &active_hello;
   selector_key key = {.s = test_selector, .fd = pair[0], .data = session};
@@ -419,10 +419,10 @@ START_TEST(test_state_cleanup_before_buffers) {
 }
 END_TEST
 
-static Suite *server_config_suite() {
+static Suite *_server_config_suite() {
   Suite *s = suite_create("server_config_integration");
   TCase *tc = tcase_create("configured_startup");
-  tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
+  tcase_add_checked_fixture(tc, _fixture_init, _fixture_destroy);
   tcase_add_test(tc, test_initialization_has_no_test_credentials);
   tcase_add_test(tc, test_publish_file_and_cli_before_listen);
   tcase_add_test(tc, test_ipv6_configured_listener);
@@ -439,5 +439,5 @@ static Suite *server_config_suite() {
 }
 
 int main() {
-  return run_tests(server_config_suite());
+  return _run_tests(_server_config_suite());
 }

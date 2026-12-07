@@ -8,16 +8,16 @@
 
 #include "config_test_utils.h"
 
-static void fixture_init() {
+static void _fixture_init() {
   auth_init();
   config_init();
 }
 
-static void fixture_destroy() {
+static void _fixture_destroy() {
   auth_shutdown();
 }
 
-static void assert_user_count(usize count) {
+static void _assert_user_count(usize count) {
   auth_users_snapshot snapshot = auth_get_users();
   ck_assert_uint_eq(snapshot.count, count);
   auth_free_users_snapshot(&snapshot);
@@ -42,7 +42,7 @@ START_TEST(test_add_and_authenticate) {
   ck_assert_int_eq(auth_authenticate("alice", "secret"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "wrong"), AUTH_PASSWD_INCORRECT);
   ck_assert_int_eq(auth_authenticate("bob", "secret"), AUTH_USER_NOT_FOUND);
-  assert_user_count(1);
+  _assert_user_count(1);
 }
 END_TEST
 
@@ -57,7 +57,7 @@ START_TEST(test_duplicate_preserves_password) {
     auth_authenticate("alice", "replacement"),
     AUTH_PASSWD_INCORRECT
   );
-  assert_user_count(1);
+  _assert_user_count(1);
 }
 END_TEST
 
@@ -70,7 +70,7 @@ START_TEST(test_add_user_result_codes) {
   ck_assert_int_eq(auth_add_user(NULL, "pass"), AUTH_INVALID_ARGUMENT);
   ck_assert_int_eq(auth_add_user("bob", ""), AUTH_INVALID_CREDENTIAL);
   ck_assert_int_eq(auth_authenticate("alice", "original"), AUTH_SUCCESS);
-  assert_user_count(1);
+  _assert_user_count(1);
 }
 END_TEST
 
@@ -106,7 +106,7 @@ START_TEST(test_update_password) {
   );
   ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
-  assert_user_count(2);
+  _assert_user_count(2);
 }
 END_TEST
 
@@ -117,11 +117,11 @@ START_TEST(test_delete_and_register_again) {
   ck_assert_int_eq(auth_authenticate("alice", "original"), AUTH_USER_NOT_FOUND);
   ck_assert_int_eq(auth_delete_user("alice"), AUTH_USER_NOT_FOUND);
   ck_assert_int_eq(auth_authenticate("bob", "other"), AUTH_SUCCESS);
-  assert_user_count(1);
+  _assert_user_count(1);
 
   ck_assert_int_eq(auth_add_user("alice", "replacement"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
-  assert_user_count(2);
+  _assert_user_count(2);
 }
 END_TEST
 
@@ -168,7 +168,7 @@ START_TEST(test_invalid_credentials_leave_store_unchanged) {
   ck_assert_int_eq(auth_authenticate(invalid[_i], "pass"), expected);
   ck_assert_int_eq(auth_authenticate("alice", invalid[_i]), expected);
   ck_assert_int_eq(auth_authenticate("alice", "secret"), AUTH_SUCCESS);
-  assert_user_count(1);
+  _assert_user_count(1);
 }
 END_TEST
 
@@ -251,7 +251,7 @@ START_TEST(test_snapshot_survives_reinit) {
   ck_assert_str_eq(snapshot.users[0].password, "secret");
 
   auth_init();
-  assert_user_count(0);
+  _assert_user_count(0);
   ck_assert_int_eq(auth_add_user("alice", "replacement"), AUTH_SUCCESS);
   ck_assert_str_eq(snapshot.users[0].password, "secret");
   auth_free_users_snapshot(&snapshot);
@@ -304,7 +304,7 @@ START_TEST(test_user_store_resizes) {
     snprintf(username, sizeof(username), "user-%03u", i);
     ck_assert_int_eq(auth_delete_user(username), AUTH_SUCCESS);
   }
-  assert_user_count(0);
+  _assert_user_count(0);
   ck_assert_int_eq(auth_add_user("again", "pass"), AUTH_SUCCESS);
 }
 END_TEST
@@ -330,14 +330,14 @@ START_TEST(test_config_lifecycle_preserves_users) {
   auth_free_users_snapshot(NULL);
   config_init();
   ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
-  assert_user_count(1);
+  _assert_user_count(1);
 }
 END_TEST
 
-static Suite *auth_store_suite() {
+static Suite *_auth_store_suite() {
   Suite *s = suite_create("server_auth_store");
   TCase *tc = tcase_create("users");
-  tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
+  tcase_add_checked_fixture(tc, _fixture_init, _fixture_destroy);
   tcase_add_test(tc, test_empty_store);
   tcase_add_test(tc, test_add_and_authenticate);
   tcase_add_test(tc, test_duplicate_preserves_password);
@@ -360,5 +360,5 @@ static Suite *auth_store_suite() {
 }
 
 int main() {
-  return run_tests(auth_store_suite());
+  return _run_tests(_auth_store_suite());
 }

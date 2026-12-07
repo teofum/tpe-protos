@@ -14,31 +14,31 @@
 
 static char test_path[4096];
 
-static void fixture_init() {
+static void _fixture_init() {
   auth_init();
   config_init();
-  create_temp_file(test_path, sizeof(test_path), "config-file");
+  _create_temp_file(test_path, sizeof(test_path), "config-file");
 }
 
-static void fixture_destroy() {
+static void _fixture_destroy() {
   unlink(test_path);
   auth_shutdown();
 }
 
-static void write_bytes(const void *bytes, usize size) {
+static void _write_bytes(const void *bytes, usize size) {
   FILE *file = fopen(test_path, "wb");
   ck_assert_ptr_nonnull(file);
   ck_assert_uint_eq(fwrite(bytes, 1, size, file), size);
   ck_assert_int_eq(fclose(file), 0);
 }
 
-static void write_text(const char *text) {
-  write_bytes(text, strlen(text));
+static void _write_text(const char *text) {
+  _write_bytes(text, strlen(text));
 }
 
 static config_file_status
-load_text(const char *text, config_file_data *out, config_file_error *error) {
-  write_text(text);
+_load_text(const char *text, config_file_data *out, config_file_error *error) {
+  _write_text(text);
   server_config base = config_get();
   return config_load_file(test_path, &base, out, error);
 }
@@ -49,7 +49,7 @@ START_TEST(test_all_settings_and_sorted_users) {
   config_file_data out = {0};
   config_file_error error =
     {.line = 99, .system_errno = EINVAL, .key = "stale"};
-  config_file_status actual_status = load_text(
+  config_file_status actual_status = _load_text(
     "# Example configuration\n"
     "socks_address=::1\n"
     "admin_address=0.0.0.0\n"
@@ -81,7 +81,7 @@ START_TEST(test_all_settings_and_sorted_users) {
   expected.relay_timeout_seconds = 300;
   expected.log_enabled = false;
   strcpy(expected.log_path, "logs/custom.log");
-  assert_config_eq(&expected, &out.settings);
+  _assert_config_eq(&expected, &out.settings);
   ck_assert_uint_eq(out.users.count, 2);
   ck_assert_str_eq(out.users.users[0].username, "alice");
   ck_assert_str_eq(out.users.users[0].password, "first");
@@ -92,7 +92,7 @@ START_TEST(test_all_settings_and_sorted_users) {
   ck_assert_str_eq(error.key, "");
 
   server_config after = config_get();
-  assert_config_eq(&before, &after);
+  _assert_config_eq(&before, &after);
   ck_assert_int_eq(auth_authenticate("live", "unchanged"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "first"), AUTH_USER_NOT_FOUND);
   config_file_free(&out);
@@ -106,11 +106,11 @@ START_TEST(test_empty_files_preserve_base) {
   base.relay_timeout_seconds = 200;
   strcpy(base.log_path, "base.log");
   ck_assert_int_eq(auth_add_user("live", "secret"), AUTH_SUCCESS);
-  write_text(files[_i]);
+  _write_text(files[_i]);
   config_file_data out = {0};
 
-  assert_load_ok(test_path, &base, &out, NULL);
-  assert_config_eq(&base, &out.settings);
+  _assert_load_ok(test_path, &base, &out, NULL);
+  _assert_config_eq(&base, &out.settings);
   ck_assert_uint_eq(out.users.count, 0);
   ck_assert_ptr_null(out.users.users);
   config_file_free(&out);
@@ -121,13 +121,13 @@ START_TEST(test_partial_files_overlay_base) {
   server_config base = config_get();
   base.handshake_buffer_size = 2048;
   base.admin_port = 8090;
-  write_text("socks_port=1082\nrelay_buffer_size=32768\n");
+  _write_text("socks_port=1082\nrelay_buffer_size=32768\n");
   config_file_data out = {0};
-  assert_load_ok(test_path, &base, &out, NULL);
+  _assert_load_ok(test_path, &base, &out, NULL);
   server_config expected = base;
   expected.socks_port = 1082;
   expected.relay_buffer_size = 32768;
-  assert_config_eq(&expected, &out.settings);
+  _assert_config_eq(&expected, &out.settings);
   ck_assert_uint_eq(base.socks_port, CONFIG_DEFAULT_SOCKS_PORT);
   config_file_free(&out);
 }
@@ -140,7 +140,7 @@ START_TEST(test_line_endings_and_whitespace) {
     " \tsocks_port \t= 001081 \t\nuser = alice : secret",
   };
   config_file_data out = {0};
-  ck_assert_int_eq(load_text(files[_i], &out, NULL), CONFIG_FILE_SUCCESS);
+  ck_assert_int_eq(_load_text(files[_i], &out, NULL), CONFIG_FILE_SUCCESS);
   ck_assert_uint_eq(out.settings.socks_port, 1081);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_str_eq(out.users.users[0].username, "alice");
@@ -151,7 +151,7 @@ END_TEST
 
 START_TEST(test_escapes_and_literal_characters) {
   config_file_data out = {0};
-  config_file_status actual_status = load_text(
+  config_file_status actual_status = _load_text(
     "log_path=\\x20logs/\"quoted\" #1=latest\\\\file.log\\x20\n"
     "user=\\x20ali\\:ce\\x20:\\x20p\\\\a\\nss\\r\\t#=\"\\x20\n"
     "user=bob:p:a=s#word\n",
@@ -174,7 +174,7 @@ END_TEST
 START_TEST(test_escaped_backslash_before_user_separator) {
   config_file_data out = {0};
   config_file_status actual_status =
-    load_text("user=alice\\\\:secret\n", &out, NULL);
+    _load_text("user=alice\\\\:secret\n", &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
   ck_assert_str_eq(out.users.users[0].username, "alice\\");
   ck_assert_str_eq(out.users.users[0].password, "secret");
@@ -195,7 +195,7 @@ START_TEST(test_all_credential_bytes) {
     }
   }
   config_file_data out = {0};
-  ck_assert_int_eq(load_text(text, &out, NULL), CONFIG_FILE_SUCCESS);
+  ck_assert_int_eq(_load_text(text, &out, NULL), CONFIG_FILE_SUCCESS);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_mem_eq(
     out.users.users[0].username,
@@ -274,7 +274,7 @@ START_TEST(test_load_failure_is_atomic) {
   server_config before = config_get();
   config_file_data out = {0};
   config_file_status actual_status =
-    load_text("socks_port=1090\nuser=saved:original", &out, NULL);
+    _load_text("socks_port=1090\nuser=saved:original", &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
   server_config saved_settings = out.settings;
   auth_user *saved_users = out.users.users;
@@ -286,17 +286,17 @@ START_TEST(test_load_failure_is_atomic) {
     invalid_records[_i].text
   );
   config_file_error error;
-  ck_assert_int_eq(load_text(text, &out, &error), invalid_records[_i].status);
+  ck_assert_int_eq(_load_text(text, &out, &error), invalid_records[_i].status);
   ck_assert_uint_eq(error.line, 4);
   ck_assert_str_eq(error.key, invalid_records[_i].key);
   ck_assert_int_eq(error.system_errno, 0);
-  assert_config_eq(&saved_settings, &out.settings);
+  _assert_config_eq(&saved_settings, &out.settings);
   ck_assert_ptr_eq(out.users.users, saved_users);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_str_eq(out.users.users[0].username, "saved");
   ck_assert_str_eq(out.users.users[0].password, "original");
   server_config after = config_get();
-  assert_config_eq(&before, &after);
+  _assert_config_eq(&before, &after);
   ck_assert_int_eq(auth_authenticate("live", "unchanged"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
   config_file_free(&out);
@@ -312,7 +312,7 @@ START_TEST(test_duplicate_scalar_keys) {
   static const char *keys[] = {"socks_port", "log_enabled", "log_path"};
   config_file_data out = {0};
   config_file_error error;
-  config_file_status actual_status = load_text(files[_i], &out, &error);
+  config_file_status actual_status = _load_text(files[_i], &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_FILE_DUPLICATE_KEY);
   ck_assert_uint_eq(error.line, 2);
   ck_assert_str_eq(error.key, keys[_i]);
@@ -324,7 +324,7 @@ START_TEST(test_duplicate_usernames_after_decoding) {
   config_file_data out = {0};
   config_file_error error;
   config_file_status actual_status =
-    load_text("user=alice:first\nuser=a\\x6Cice:second\n", &out, &error);
+    _load_text("user=alice:first\nuser=a\\x6Cice:second\n", &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_FILE_DUPLICATE_USER);
   ck_assert_uint_eq(error.line, 2);
   ck_assert_str_eq(error.key, "user");
@@ -354,7 +354,7 @@ START_TEST(test_oversized_decoded_values) {
   text[n] = '\0';
   config_file_data out = {0};
   config_file_error error;
-  ck_assert_int_eq(load_text(text, &out, &error), CONFIG_FILE_INVALID_VALUE);
+  ck_assert_int_eq(_load_text(text, &out, &error), CONFIG_FILE_INVALID_VALUE);
   ck_assert_str_eq(error.key, keys[_i]);
   ck_assert_uint_eq(error.line, 1);
 }
@@ -366,7 +366,7 @@ START_TEST(test_maximum_log_path) {
   memset(text + n, 'a', CONFIG_LOG_PATH_CAPACITY - 1);
   text[n + CONFIG_LOG_PATH_CAPACITY - 1] = '\0';
   config_file_data out = {0};
-  ck_assert_int_eq(load_text(text, &out, NULL), CONFIG_FILE_SUCCESS);
+  ck_assert_int_eq(_load_text(text, &out, NULL), CONFIG_FILE_SUCCESS);
   ck_assert_uint_eq(
     strlen(out.settings.log_path),
     CONFIG_LOG_PATH_CAPACITY - 1
@@ -377,7 +377,7 @@ END_TEST
 
 START_TEST(test_embedded_nul) {
   static const char text[] = "socks_port=1081\nuser=ali\0ce:secret\n";
-  write_bytes(text, sizeof(text) - 1);
+  _write_bytes(text, sizeof(text) - 1);
   server_config base = config_get();
   config_file_data out = {0};
   config_file_error error;
@@ -401,7 +401,7 @@ START_TEST(test_physical_line_limits) {
   config_file_error error;
   config_file_status expected =
     _i < 3 ? CONFIG_FILE_SUCCESS : CONFIG_FILE_LINE_TOO_LONG;
-  ck_assert_int_eq(load_text(text, &out, &error), expected);
+  ck_assert_int_eq(_load_text(text, &out, &error), expected);
   if (_i >= 3) {
     ck_assert_uint_eq(error.line, 1);
     ck_assert_ptr_null(out.users.users);
@@ -416,7 +416,7 @@ START_TEST(test_unknown_key_is_bounded_in_diagnostics) {
   strcpy(text + 100, "=secret");
   config_file_data out = {0};
   config_file_error error;
-  ck_assert_int_eq(load_text(text, &out, &error), CONFIG_FILE_UNKNOWN_KEY);
+  ck_assert_int_eq(_load_text(text, &out, &error), CONFIG_FILE_UNKNOWN_KEY);
   ck_assert_uint_eq(strlen(error.key), CONFIG_FILE_KEY_CAPACITY - 1);
   ck_assert_ptr_null(strstr(error.key, "secret"));
 }
@@ -468,10 +468,10 @@ END_TEST
 START_TEST(test_replace_output_with_aliased_base) {
   config_file_data out = {0};
   config_file_status actual_status =
-    load_text("socks_port=1090\nuser=alice:first", &out, NULL);
+    _load_text("socks_port=1090\nuser=alice:first", &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
-  write_text("log_path=second.log\nuser=bob:second\n");
-  assert_load_ok(test_path, &out.settings, &out, NULL);
+  _write_text("log_path=second.log\nuser=bob:second\n");
+  _assert_load_ok(test_path, &out.settings, &out, NULL);
   ck_assert_uint_eq(out.settings.socks_port, 1090);
   ck_assert_str_eq(out.settings.log_path, "second.log");
   ck_assert_uint_eq(out.users.count, 1);
@@ -489,7 +489,7 @@ START_TEST(test_load_preserves_live_state) {
   config_finish_startup();
   config_file_data out = {0};
   config_file_status actual_status =
-    load_text("socks_port=1090\nuser=alice:secret", &out, NULL);
+    _load_text("socks_port=1090\nuser=alice:secret", &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
   ck_assert_uint_eq(out.settings.socks_port, 1090);
   ck_assert_int_eq(config_update(&out.settings), CONFIG_STARTUP_ONLY);
@@ -500,10 +500,10 @@ START_TEST(test_load_preserves_live_state) {
 }
 END_TEST
 
-static Suite *config_file_suite() {
+static Suite *_config_file_suite() {
   Suite *s = suite_create("server_config_file");
   TCase *tc = tcase_create("file_loading");
-  tcase_add_checked_fixture(tc, fixture_init, fixture_destroy);
+  tcase_add_checked_fixture(tc, _fixture_init, _fixture_destroy);
   tcase_add_test(tc, test_all_settings_and_sorted_users);
   tcase_add_loop_test(tc, test_empty_files_preserve_base, 0, 3);
   tcase_add_test(tc, test_partial_files_overlay_base);
@@ -528,5 +528,5 @@ static Suite *config_file_suite() {
 }
 
 int main() {
-  return run_tests(config_file_suite());
+  return _run_tests(_config_file_suite());
 }

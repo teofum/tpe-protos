@@ -15,14 +15,14 @@ void socks_session_init_relay_buffers(socks_session *session) {
     buffer_inita(&session->r2c, session->config.relay_buffer_size);
 }
 
-static void free_buffer(buffer *b) {
+static void _free_buffer(buffer *b) {
   free(b->data);
   *b = (buffer){0};
 }
 
 void socks_session_free_buffers(socks_session *session) {
-  free_buffer(&session->hs_in);
-  free_buffer(&session->hs_out);
-  free_buffer(&session->c2r);
-  free_buffer(&session->r2c);
+  _free_buffer(&session->hs_in);
+  _free_buffer(&session->hs_out);
+  _free_buffer(&session->c2r);
+  _free_buffer(&session->r2c);
 }

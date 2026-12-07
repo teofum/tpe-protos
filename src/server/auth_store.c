@@ -7,7 +7,7 @@
 
 static map(char, char) _store;
 
-static bool valid_credential(const char *value) {
+static bool _valid_credential(const char *value) {
   usize length = strnlen(value, AUTH_MAX_CREDENTIAL_LENGTH + 1);
   return length > 0 && length <= AUTH_MAX_CREDENTIAL_LENGTH;
 }
@@ -16,7 +16,7 @@ static bool valid_credential(const char *value) {
 #define VALIDATE_CREDENTIALS(username, password)                               \
   do {                                                                        \
     if (!(username) || !(password)) return AUTH_INVALID_ARGUMENT;              \
-    if (!valid_credential(username) || !valid_credential(password)) {           \
+    if (!_valid_credential(username) || !_valid_credential(password)) {         \
       return AUTH_INVALID_CREDENTIAL;                                         \
     }                                                                         \
   } while (0)
@@ -68,7 +68,7 @@ auth_result auth_delete_user(const char *username) {
   // TODO: Consider asserts for NULL or usernames longer than 255 bytes;
   // these indicate bugs in the caller.
   if (!username) return AUTH_INVALID_ARGUMENT;
-  if (!valid_credential(username)) return AUTH_INVALID_CREDENTIAL;
+  if (!_valid_credential(username)) return AUTH_INVALID_CREDENTIAL;
 
   return map_delete(&_store, username) ? AUTH_SUCCESS : AUTH_USER_NOT_FOUND;
 }

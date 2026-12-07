@@ -6,16 +6,16 @@
 
 #include "config_test_utils.h"
 
-static void fixture_init() {
+static void _fixture_init() {
   config_init();
 }
 
-static void assert_rejected(server_config candidate, config_status status) {
+static void _assert_rejected(server_config candidate, config_status status) {
   server_config before = config_get();
   ck_assert_int_eq(config_validate(&candidate), status);
   ck_assert_int_eq(config_update(&candidate), status);
   server_config after = config_get();
-  assert_config_eq(&before, &after);
+  _assert_config_eq(&before, &after);
 }
 
 START_TEST(test_defaults) {
@@ -65,10 +65,10 @@ START_TEST(test_startup_update) {
   server_config before = config_get();
   ck_assert_int_eq(config_validate(&candidate), CONFIG_SUCCESS);
   server_config unchanged = config_get();
-  assert_config_eq(&before, &unchanged);
+  _assert_config_eq(&before, &unchanged);
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
@@ -81,13 +81,13 @@ START_TEST(test_defaults_preserve_live_state) {
   config_finish_startup();
 
   server_config defaults = config_defaults();
-  assert_config_eq(&original, &defaults);
+  _assert_config_eq(&original, &defaults);
   server_config actual = config_get();
-  assert_config_eq(&changed, &actual);
+  _assert_config_eq(&changed, &actual);
   defaults.socks_address[0] = 'x';
   defaults.log_path[0] = 'x';
   server_config fresh = config_defaults();
-  assert_config_eq(&original, &fresh);
+  _assert_config_eq(&original, &fresh);
   changed.socks_port++;
   ck_assert_int_eq(config_update(&changed), CONFIG_STARTUP_ONLY);
 }
@@ -100,7 +100,7 @@ START_TEST(test_snapshots_are_owned) {
   strcpy(candidate.log_path, "other.log");
 
   server_config actual = config_get();
-  assert_config_eq(&original, &actual);
+  _assert_config_eq(&original, &actual);
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config saved = candidate;
 
@@ -108,7 +108,7 @@ START_TEST(test_snapshots_are_owned) {
   strcpy(candidate.log_path, "changed.log");
   candidate.relay_buffer_size *= 2;
   actual = config_get();
-  assert_config_eq(&saved, &actual);
+  _assert_config_eq(&saved, &actual);
 }
 END_TEST
 
@@ -117,7 +117,7 @@ START_TEST(test_null_candidate) {
   ck_assert_int_eq(config_validate(NULL), CONFIG_INVALID_ARGUMENT);
   ck_assert_int_eq(config_update(NULL), CONFIG_INVALID_ARGUMENT);
   server_config after = config_get();
-  assert_config_eq(&before, &after);
+  _assert_config_eq(&before, &after);
 }
 END_TEST
 
@@ -136,7 +136,7 @@ START_TEST(test_numeric_addresses) {
 
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
@@ -151,22 +151,22 @@ START_TEST(test_invalid_addresses) {
   };
   server_config candidate = config_get();
   strcpy(candidate.socks_address, addresses[_i]);
-  assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
+  _assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
 
   candidate = config_get();
   strcpy(candidate.admin_address, addresses[_i]);
-  assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
+  _assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
 }
 END_TEST
 
 START_TEST(test_unterminated_addresses) {
   server_config candidate = config_get();
   memset(candidate.socks_address, '1', sizeof(candidate.socks_address));
-  assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
+  _assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
 
   candidate = config_get();
   memset(candidate.admin_address, '1', sizeof(candidate.admin_address));
-  assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
+  _assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
 }
 END_TEST
 
@@ -180,7 +180,7 @@ START_TEST(test_port_limits) {
   candidate.admin_port = CONFIG_MIN_PORT;
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
@@ -188,11 +188,11 @@ START_TEST(test_invalid_ports) {
   static const u32 ports[] = {0, CONFIG_MAX_PORT + 1u, UINT32_MAX};
   server_config candidate = config_get();
   candidate.socks_port = ports[_i];
-  assert_rejected(candidate, CONFIG_INVALID_PORT);
+  _assert_rejected(candidate, CONFIG_INVALID_PORT);
 
   candidate = config_get();
   candidate.admin_port = ports[_i];
-  assert_rejected(candidate, CONFIG_INVALID_PORT);
+  _assert_rejected(candidate, CONFIG_INVALID_PORT);
 }
 END_TEST
 
@@ -206,7 +206,7 @@ START_TEST(test_buffer_limits) {
   candidate.relay_buffer_size = CONFIG_MIN_BUFFER_SIZE;
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
@@ -219,11 +219,11 @@ START_TEST(test_invalid_buffer_sizes) {
   };
   server_config candidate = config_get();
   candidate.handshake_buffer_size = sizes[_i];
-  assert_rejected(candidate, CONFIG_INVALID_BUFFER_SIZE);
+  _assert_rejected(candidate, CONFIG_INVALID_BUFFER_SIZE);
 
   candidate = config_get();
   candidate.relay_buffer_size = sizes[_i];
-  assert_rejected(candidate, CONFIG_INVALID_BUFFER_SIZE);
+  _assert_rejected(candidate, CONFIG_INVALID_BUFFER_SIZE);
 }
 END_TEST
 
@@ -239,7 +239,7 @@ START_TEST(test_timeout_limits) {
   candidate.relay_timeout_seconds = CONFIG_MAX_TIMEOUT_SECONDS;
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
@@ -247,15 +247,15 @@ START_TEST(test_invalid_timeouts) {
   static const u32 seconds[] = {0, CONFIG_MAX_TIMEOUT_SECONDS + 1u, UINT32_MAX};
   server_config candidate = config_get();
   candidate.handshake_timeout_seconds = seconds[_i];
-  assert_rejected(candidate, CONFIG_INVALID_TIMEOUT);
+  _assert_rejected(candidate, CONFIG_INVALID_TIMEOUT);
 
   candidate = config_get();
   candidate.connect_timeout_seconds = seconds[_i];
-  assert_rejected(candidate, CONFIG_INVALID_TIMEOUT);
+  _assert_rejected(candidate, CONFIG_INVALID_TIMEOUT);
 
   candidate = config_get();
   candidate.relay_timeout_seconds = seconds[_i];
-  assert_rejected(candidate, CONFIG_INVALID_TIMEOUT);
+  _assert_rejected(candidate, CONFIG_INVALID_TIMEOUT);
 }
 END_TEST
 
@@ -269,20 +269,20 @@ START_TEST(test_log_path_limits) {
   strcpy(candidate.log_path, "logs/access #1=latest.log");
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 }
 END_TEST
 
 START_TEST(test_invalid_log_paths) {
   server_config candidate = config_get();
   candidate.log_path[0] = '\0';
-  assert_rejected(candidate, CONFIG_INVALID_LOG_PATH);
+  _assert_rejected(candidate, CONFIG_INVALID_LOG_PATH);
 
   candidate.log_enabled = false;
-  assert_rejected(candidate, CONFIG_INVALID_LOG_PATH);
+  _assert_rejected(candidate, CONFIG_INVALID_LOG_PATH);
 
   memset(candidate.log_path, 'a', sizeof(candidate.log_path));
-  assert_rejected(candidate, CONFIG_INVALID_LOG_PATH);
+  _assert_rejected(candidate, CONFIG_INVALID_LOG_PATH);
 }
 END_TEST
 
@@ -301,7 +301,7 @@ START_TEST(test_runtime_update) {
 
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
-  assert_config_eq(&candidate, &actual);
+  _assert_config_eq(&candidate, &actual);
 
   candidate.log_enabled = true;
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
@@ -336,7 +336,7 @@ START_TEST(test_runtime_endpoint_changes_are_atomic) {
   config_finish_startup();
   ck_assert_int_eq(config_update(&candidate), CONFIG_STARTUP_ONLY);
   server_config after = config_get();
-  assert_config_eq(&before, &after);
+  _assert_config_eq(&before, &after);
 }
 END_TEST
 
@@ -346,7 +346,7 @@ START_TEST(test_invalid_runtime_update_is_atomic) {
   candidate.log_enabled = false;
   candidate.handshake_timeout_seconds++;
   candidate.relay_buffer_size = 0;
-  assert_rejected(candidate, CONFIG_INVALID_BUFFER_SIZE);
+  _assert_rejected(candidate, CONFIG_INVALID_BUFFER_SIZE);
 }
 END_TEST
 
@@ -360,15 +360,15 @@ START_TEST(test_init_resets_store_and_startup_phase) {
 
   config_init();
   server_config actual = config_get();
-  assert_config_eq(&defaults, &actual);
+  _assert_config_eq(&defaults, &actual);
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
 }
 END_TEST
 
-static Suite *config_suite() {
+static Suite *_config_suite() {
   Suite *s = suite_create("server_config");
   TCase *tc = tcase_create("config");
-  tcase_add_checked_fixture(tc, fixture_init, NULL);
+  tcase_add_checked_fixture(tc, _fixture_init, NULL);
 
   tcase_add_test(tc, test_defaults);
   tcase_add_test(tc, test_startup_update);
@@ -395,5 +395,5 @@ static Suite *config_suite() {
 }
 
 int main() {
-  return run_tests(config_suite());
+  return _run_tests(_config_suite());
 }
