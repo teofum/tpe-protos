@@ -78,12 +78,38 @@ $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
 $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
+CONFIG_TEST_HEADERS = $(wildcard $(SRC_DIR)/server/test/*.h)
+
+CONFIG_TEST_DEPS = $(CONFIG_TEST_HEADERS) $(SRC_DIR)/server/config.c $(SRC_DIR)/server/config.h \
+	$(SRC_DIR)/server/auth_store.c $(SRC_DIR)/server/auth_store.h \
+	$(SRC_DIR)/shared/hash_map.c $(SRC_DIR)/shared/hash_map.h \
+	$(SRC_DIR)/shared/mem.c $(SRC_DIR)/shared/mem.h
+
+$(TEST_DIR)/config_test $(TEST_DIR)/auth_store_test: $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(CONFIG_TEST_DEPS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
+
+CONFIG_FILE_TEST_DEPS = $(CONFIG_TEST_DEPS) $(SRC_DIR)/server/config_file.c \
+	$(SRC_DIR)/server/config_file.h $(SRC_DIR)/server/config_save.c
+
+$(TEST_DIR)/config_file_test $(TEST_DIR)/config_save_test: $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(CONFIG_FILE_TEST_DEPS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
+
+$(TEST_DIR)/config_startup_test: $(SRC_DIR)/server/test/config_startup_test.c $(SRC_DIR)/server/config_startup.c $(SRC_DIR)/server/config_startup.h $(CONFIG_FILE_TEST_DEPS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
+
 # Server state tests include their implementation .c file (and possibly other
 # server sources) to access internals, so they only need the shared library
 # sources linked. The included sources are prerequisites so tests are rebuilt
 # when they change, but the recipe must not compile them again (already
 # #included): hence the explicit inputs instead of $^.
 SERVER_TEST_DEPS = $(filter-out $(SRC_DIR)/server/main.c,$(SERVER_SOURCES))
+
+# Listener integration tests exercise the server through its public API.
+$(TEST_DIR)/server_config_test: $(SRC_DIR)/server/test/server_config_test.c $(CONFIG_TEST_HEADERS) $(SERVER_TEST_DEPS) $(SERVER_HEADERS) $(SHARED_SOURCES) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SERVER_TEST_DEPS) $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
+
+$(TEST_DIR)/session_config_test: $(SRC_DIR)/server/test/session_config_test.c $(CONFIG_TEST_HEADERS) $(SERVER_TEST_DEPS) $(SERVER_HEADERS) $(SHARED_SOURCES) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SERVER_TEST_DEPS) $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
 $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) $(SERVER_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SHARED_SOURCES) $(CHECK_LIBS) -o $@

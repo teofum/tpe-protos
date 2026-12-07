@@ -21,6 +21,7 @@ typedef struct {
   socks_session session;
   selector_key key;
   i32 peer_fd;
+  u8 output_storage[REPLY_SIZE];
 } reply_fixture;
 
 static void fixture_init(reply_fixture *f, socks_auth_method method) {
@@ -37,7 +38,7 @@ static void fixture_init(reply_fixture *f, socks_auth_method method) {
   // Keep the peer nonblocking so a failed assertion can't hang the test.
   assert(selector_fd_set_nio(f->peer_fd) == 0);
 
-  buffer_inita(&f->session.hs_out, 512);
+  buffer_init(&f->session.hs_out, sizeof f->output_storage, f->output_storage);
   sh_hello_reply_begin(0, &f->key);
 
   ck_assert(buffer_can_read(&f->session.hs_out));
@@ -149,7 +150,7 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("server_state_hello_reply");
   TCase *tc = tcase_create("state_hello_reply");
 
@@ -162,7 +163,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 

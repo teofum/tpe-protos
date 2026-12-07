@@ -90,6 +90,7 @@ typedef struct sd_relay sd_relay;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
+  u8 registered_fds;        // Registered with the selector; teardown at zero
   buffer hs_in, hs_out;     // Handshake buffers
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
 
@@ -132,7 +133,14 @@ bool session_add_remote(
   fd_interest interest
 );
 
+/** Start the nonblocking SOCKS listener from the initialized config store.
+ * IPv4/IPv6 literals are supported. On failure no listener is retained and
+ * errno describes the error. The application owns config/auth initialization
+ * and endpoint locking after its listeners have started.
+ */
 socks_server *socks_init(fd_selector s);
+
+/** Unregister and close the listener. NULL is harmless. */
 void socks_shutdown(socks_server *srv);
 
 #endif

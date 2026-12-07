@@ -5,6 +5,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <server/config.h>
+
 // Include the implementation to access its private parser and state data.
 #include "../state_hello.c"
 
@@ -31,6 +33,7 @@ typedef struct {
   socks_session session;
   selector_key key;
   i32 peer_fd;
+  u8 input_storage[CONFIG_DEFAULT_HANDSHAKE_BUFFER_SIZE];
 } hello_fixture;
 
 static void fixture_init(hello_fixture *f) {
@@ -43,7 +46,7 @@ static void fixture_init(hello_fixture *f) {
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
-  buffer_inita(&f->session.hs_in, 512);
+  buffer_init(&f->session.hs_in, sizeof f->input_storage, f->input_storage);
   sh_hello_begin(0, &f->key);
 }
 
@@ -302,7 +305,7 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("server_state_hello");
   TCase *tc = tcase_create("state_hello");
 
@@ -323,7 +326,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 

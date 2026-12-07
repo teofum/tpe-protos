@@ -25,6 +25,8 @@ static socks_state _next_state(socks_auth_method auth_method) {
 void sh_hello_reply_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
+  buffer_reset(&session->hs_out);
+
   // Hello-Reply state doesn't need any internal state
 
   // Fill out buffer with reply

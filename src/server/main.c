@@ -1,14 +1,62 @@
 #include <stdio.h>
+#include <string.h>
 #include <sys/signal.h>
 
 #include <server/auth_store.h>
+#include <server/config.h>
+#include <server/config_startup.h>
 #include <server/socks.h>
 #include <shared/selector.h>
 
-static bool exit = false;
+static bool exit_requested = false;
+
+static void report_startup_error(
+  config_startup_status status,
+  const config_startup_error *error
+) {
+  fprintf(stderr, "configuration: %s\n", config_startup_status_message(status));
+  if (status == CONFIG_STARTUP_FILE_ERROR) {
+    fprintf(stderr, "  %s", config_file_status_message(error->file.status));
+    if (error->file.details.line)
+      fprintf(stderr, " at line %zu", error->file.details.line);
+    if (error->file.details.key[0])
+      fprintf(stderr, " (%s)", error->file.details.key);
+    if (error->file.details.system_errno)
+      fprintf(stderr, ": %s", strerror(error->file.details.system_errno));
+    fputc('\n', stderr);
+  } else if (
+    status == CONFIG_STARTUP_INVALID_USER ||
+    status == CONFIG_STARTUP_DUPLICATE_USER
+  ) {
+    fprintf(stderr, "  command-line user %zu\n", error->user_index);
+  }
+}
 
 i32 main(i32 argc, char *const *argv) {
   i32 ret = 0;
+
+  // CLI handoff once args.c/args.h are integrated: call parse_args
+  // before initialization and adapt its result to options below. The parser
+  // needs a config-file option (options.file_path) and explicit flag presence.
+  // Map socks_addr/socks_port to overrides.values.socks_address/socks_port and
+  // mng_addr/mng_port to overrides.values.admin_address/admin_port. Copy
+  // strings within the config arrays' bounds; set the matching
+  // CONFIG_OVERRIDE_* bits only for supplied flags, leaving parser defaults
+  // unmarked. Copy args.users into auth_user storage and pass it via
+  // overrides.users/user_count; keep that storage alive until
+  // config_startup_initialize returns. This preserves defaults -> file ->
+  // explicit CLI precedence and merges users in startup; the adapter must not
+  // register CLI users separately. Initialize both stores explicitly below.
+  config_startup_options options = {0};
+  config_init();
+  auth_init();
+  config_startup_error error;
+  config_startup_status status = config_startup_initialize(&options, &error);
+  if (status != CONFIG_STARTUP_SUCCESS) {
+    report_startup_error(status, &error);
+    auth_shutdown();
+    return 1;
+  }
 
   // Selector initialization
   struct selector_init init = {
@@ -16,37 +64,42 @@ i32 main(i32 argc, char *const *argv) {
     .select_timeout = {.tv_sec = 1, .tv_nsec = 0},
   };
   selector_status ss = selector_init(&init);
-  if (ss != SELECTOR_SUCCESS) return 1;
+  if (ss != SELECTOR_SUCCESS) {
+    auth_shutdown();
+    return 1;
+  }
 
   fd_selector s = selector_new(FD_SETSIZE);
   if (!s) {
     selector_close();
+    auth_shutdown();
     return 1;
   }
 
   // Socks5 server
   socks_server *srv = socks_init(s);
   if (!srv) {
+    perror("could not start SOCKS listener");
     selector_destroy(s);
     selector_close();
+    auth_shutdown();
     return 1;
   }
-
-  // Authentication service
-  auth_init();
-  // Test user:pass. TODO: remove this!!
-  auth_register_user("username", "password");
+  config_finish_startup();
 
   // Run the server
-  while (!exit) {
+  while (!exit_requested) {
     ss = selector_select(s);
-    if (ss != SELECTOR_SUCCESS) break;
+    if (ss != SELECTOR_SUCCESS) {
+      ret = 1;
+      break;
+    }
   }
 
   // Shutdown
-  auth_shutdown();
   socks_shutdown(srv);
   selector_destroy(s);
   selector_close();
+  auth_shutdown();
   return ret;
 }

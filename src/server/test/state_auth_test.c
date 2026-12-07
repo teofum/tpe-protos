@@ -9,6 +9,7 @@
 // server test rule only links shared sources.
 #include "../auth_store.c"
 #include "../state_auth.c"
+#include "server/auth_store.h"
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
@@ -38,7 +39,7 @@ static void fixture_init(auth_fixture *f) {
   buffer_inita(&f->session.hs_in, 512);
 
   auth_init();
-  assert(auth_register_user("username", "password"));
+  assert(auth_add_user("username", "password") == AUTH_SUCCESS);
 
   sh_auth_begin(0, &f->key);
 
@@ -255,7 +256,7 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("server_state_auth");
   TCase *tc = tcase_create("state_auth");
 
@@ -275,7 +276,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 

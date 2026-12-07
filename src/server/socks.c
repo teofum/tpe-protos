@@ -1,7 +1,11 @@
 #include <assert.h>
+#include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 
+#include <server/config.h>
+#include <server/session_buffers.h>
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
 #include <server/state_connect.h>
@@ -13,14 +17,11 @@
 #include <server/state_resolve.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
-#include <shared/netutils.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
 #include <shared/types.h>
 
 #include "socks.h"
-
-#define HS_BUFFER_SIZE 512
 
 /* -- Types ----------------------------------------------------------------- */
 
@@ -35,15 +36,10 @@ static void session_destroy(socks_session *ses);
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
-
-  if (session->client_fd != -1) {
-    selector_unregister_fd(key->s, session->client_fd);
-  }
-  if (session->remote_fd != -1) {
-    selector_unregister_fd(key->s, session->remote_fd);
-  }
-
-  session_destroy(session);
+  // Unregistering the last fd invokes the close handler and frees the session.
+  i32 client_fd = session->client_fd, remote_fd = session->remote_fd;
+  if (client_fd != -1) { selector_unregister_fd(key->s, client_fd); }
+  if (remote_fd != -1) { selector_unregister_fd(key->s, remote_fd); }
 }
 
 static void session_read_handler(selector_key *key) {
@@ -65,7 +61,13 @@ static void session_block_handler(selector_key *key) {
 }
 
 static void session_close_handler(selector_key *key) {
-  // Don't need to do anything here
+  socks_session *session = get_session(key);
+  assert(session->registered_fds > 0);
+  session->registered_fds--;
+  if (session->registered_fds > 0) return;
+
+  stm_handler_close(&session->stm, key);
+  session_destroy(session);
 }
 
 static fd_handler session_handler = {
@@ -161,16 +163,12 @@ static const state_def session_states[N_SOCKS_STATES] = {
 static void session_destroy(socks_session *ses) {
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
+  socks_session_free_buffers(ses);
 
   if (ses->addr_count > 0)
     free(ses->addrs);
   else if (ses->fqdn)
     free(ses->fqdn);
-
-  free(ses->hs_out.data);
-  ses->hs_out = (buffer){0};
-  free(ses->hs_in.data);
-  ses->hs_in = (buffer){0};
 
   free(ses);
 }
@@ -184,17 +182,15 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   *session = (socks_session){
     .client_fd = client_fd,
     .remote_fd = -1,
+    .registered_fds = 1,
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
       .initial = ST_HELLO,
       .states = session_states,
     },
   };
+  socks_session_init_buffers(session);
   stm_init(&session->stm);
-
-  // Initialize handshake buffers
-  buffer_inita(&session->hs_in, HS_BUFFER_SIZE);
-  buffer_inita(&session->hs_out, HS_BUFFER_SIZE);
 
   // Register session with the selector
   selector_status ss =
@@ -222,21 +218,23 @@ bool session_add_remote(
   }
 
   session->remote_fd = remote_fd;
+  session->registered_fds++;
   return true;
 }
 
 /* -- Passive socket handlers ----------------------------------------------- */
 
 static void passive_accept(selector_key *key) {
-  struct sockaddr client_addr;
+  struct sockaddr_storage client_addr;
   socklen_t client_addr_len = sizeof(client_addr);
 
-  i32 client_fd = accept(key->fd, &client_addr, &client_addr_len);
+  i32 client_fd =
+    accept(key->fd, (struct sockaddr *) &client_addr, &client_addr_len);
   if (client_fd == -1) goto on_error;
+  if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
-  socks_session *session = session_new(client_fd, key->s);
-  if (!session) goto on_error;
-
+  // session_new takes ownership of client_fd, including registration failure.
+  session_new(client_fd, key->s);
   return;
 
 on_error:
@@ -251,23 +249,70 @@ static fd_handler passive_handler = {
 
 /* -- Server lifecycle ------------------------------------------------------ */
 
+static bool listener_address(
+  const server_config *settings,
+  struct sockaddr_storage *address,
+  socklen_t *length
+) {
+  memset(address, 0, sizeof(*address));
+  u16 port = htons((u16) settings->socks_port);
+  if (strchr(settings->socks_address, ':')) {
+    struct sockaddr_in6 *ipv6 = (struct sockaddr_in6 *) address;
+    ipv6->sin6_family = AF_INET6;
+    ipv6->sin6_port = port;
+    *length = sizeof(*ipv6);
+    return inet_pton(AF_INET6, settings->socks_address, &ipv6->sin6_addr) == 1;
+  }
+  struct sockaddr_in *ipv4 = (struct sockaddr_in *) address;
+  ipv4->sin_family = AF_INET;
+  ipv4->sin_port = port;
+  *length = sizeof(*ipv4);
+  return inet_pton(AF_INET, settings->socks_address, &ipv4->sin_addr) == 1;
+}
+
 socks_server *socks_init(fd_selector s) {
-  assert(s != NULL); // Obviously
+  server_config settings = config_get();
+  if (!s || config_validate(&settings) != CONFIG_SUCCESS) {
+    errno = EINVAL;
+    return NULL;
+  }
 
   // Initialize passive socket to accept connections
-  i32 passive = socket(AF_INET, SOCK_STREAM, 0);
+  i32 passive = -1;
+  struct sockaddr_storage address;
+  socklen_t address_length;
+  if (!listener_address(&settings, &address, &address_length)) {
+    errno = EINVAL;
+    goto on_error;
+  }
+  passive = socket(address.ss_family, SOCK_STREAM, 0);
   if (passive == -1) goto on_error;
-
-  struct sockaddr srv_addr;
-  if (!build_sockaddr("127.0.0.1", 1080, &srv_addr)) goto on_error;
-  if (bind(passive, &srv_addr, sizeof(srv_addr)) != 0) goto on_error;
+  if (selector_fd_set_nio(passive) != 0) goto on_error;
+  if (bind(passive, (struct sockaddr *) &address, address_length) != 0)
+    goto on_error;
   if (listen(passive, 10) != 0) goto on_error;
   if (selector_fd_set_nio(passive) == -1) goto on_error;
 
   // Register the passive socket with the selector
   selector_status ss =
     selector_register(s, passive, &passive_handler, OP_READ, NULL);
-  if (ss != SELECTOR_SUCCESS) goto on_error;
+  if (ss != SELECTOR_SUCCESS) {
+    switch (ss) {
+    case SELECTOR_ENOMEM:
+      errno = ENOMEM;
+      break;
+    case SELECTOR_MAXFD:
+      errno = EMFILE;
+      break;
+    case SELECTOR_FDINUSE:
+      errno = EBUSY;
+      break;
+    default:
+      errno = EINVAL;
+      break;
+    }
+    goto on_error;
+  }
 
   // Create the server
   socks_server *srv = new(socks_server);
@@ -278,13 +323,17 @@ socks_server *socks_init(fd_selector s) {
   return srv;
 
 on_error:
-  if (passive != -1) close(passive);
+  if (passive != -1) {
+    int number = errno;
+    close(passive);
+    errno = number;
+  }
   return NULL;
 }
 
 void socks_shutdown(socks_server *srv) {
-  close(srv->passive_fd);
+  if (!srv) return;
   selector_unregister_fd(srv->selector, srv->passive_fd);
-  // free(srv->sessions);
+  close(srv->passive_fd);
   free(srv);
 }
