@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,8 +23,6 @@
 
 #include "socks.h"
 
-#define HS_BUFFER_SIZE 512
-
 /* -- Types ----------------------------------------------------------------- */
 
 struct socks_server {
@@ -37,12 +36,10 @@ static void session_destroy(socks_session *ses);
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
-  // Unregistering the client invokes the close handler and frees the session.
+  // Unregistering the last fd invokes the close handler and frees the session.
   i32 client_fd = session->client_fd, remote_fd = session->remote_fd;
   if (client_fd != -1) { selector_unregister_fd(key->s, client_fd); }
   if (remote_fd != -1) { selector_unregister_fd(key->s, remote_fd); }
-
-  session_destroy(session);
 }
 
 static void session_read_handler(selector_key *key) {
@@ -64,7 +61,13 @@ static void session_block_handler(selector_key *key) {
 }
 
 static void session_close_handler(selector_key *key) {
-  // Don't need to do anything here
+  socks_session *session = get_session(key);
+  assert(session->registered_fds > 0);
+  session->registered_fds--;
+  if (session->registered_fds > 0) return;
+
+  stm_handler_close(&session->stm, key);
+  session_destroy(session);
 }
 
 static fd_handler session_handler = {
@@ -179,6 +182,7 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   *session = (socks_session){
     .client_fd = client_fd,
     .remote_fd = -1,
+    .registered_fds = 1,
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
       .initial = ST_HELLO,
@@ -187,10 +191,6 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   };
   socks_session_init_buffers(session);
   stm_init(&session->stm);
-
-  // Initialize handshake buffers
-  buffer_inita(&session->hs_in, HS_BUFFER_SIZE);
-  buffer_inita(&session->hs_out, HS_BUFFER_SIZE);
 
   // Register session with the selector
   selector_status ss =
@@ -218,6 +218,7 @@ bool session_add_remote(
   }
 
   session->remote_fd = remote_fd;
+  session->registered_fds++;
   return true;
 }
 

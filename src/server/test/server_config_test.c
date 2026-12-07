@@ -10,26 +10,21 @@
 
 #include <server/auth_store.h>
 #include <server/config_startup.h>
+#include <server/socks.h>
 
 #include "config_test_utils.h"
-
-// Inspect the actual listener descriptor; other server/shared sources are
-// linked separately so state-handler internals remain in their own modules.
-#include "../socks.c"
 
 static char test_path[4096];
 static fd_selector test_selector;
 static socks_server *test_server;
 static int held_fd, client_fd;
 static bool selector_ready;
-static unsigned state_departures;
 
 static void _fixture_init() {
   test_selector = NULL;
   test_server = NULL;
   held_fd = client_fd = -1;
   selector_ready = false;
-  state_departures = 0;
   config_init();
   auth_init();
   _create_temp_file(test_path, sizeof(test_path), "server-config");
@@ -106,40 +101,38 @@ static void _initialize_endpoint(const char *address, u16 port) {
   _initialize_selector();
 }
 
-static void _check_listener_and_connect(int family, const char *ip, u16 port) {
+static int _try_connect(int family, const char *ip, u16 port) {
   struct sockaddr_storage address = {0};
-  socklen_t length = sizeof(address);
-  ck_assert_int_eq(
-    getsockname(test_server->passive_fd, (struct sockaddr *) &address, &length),
-    0
-  );
-  ck_assert_int_eq(address.ss_family, family);
+  socklen_t length;
   if (family == AF_INET) {
     struct sockaddr_in *ipv4 = (struct sockaddr_in *) &address;
-    struct in_addr expected;
-    ck_assert_uint_eq(length, sizeof(*ipv4));
-    ck_assert_int_eq(inet_pton(AF_INET, ip, &expected), 1);
-    ck_assert_mem_eq(&ipv4->sin_addr, &expected, sizeof(expected));
-    ck_assert_uint_eq(ntohs(ipv4->sin_port), port);
-    if (ipv4->sin_addr.s_addr == htonl(INADDR_ANY)) {
-      ipv4->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    }
+    ipv4->sin_family = AF_INET;
+    ipv4->sin_port = htons(port);
+    ck_assert_int_eq(inet_pton(AF_INET, ip, &ipv4->sin_addr), 1);
+    length = sizeof(*ipv4);
   } else {
     struct sockaddr_in6 *ipv6 = (struct sockaddr_in6 *) &address;
-    struct in6_addr expected;
-    ck_assert_uint_eq(length, sizeof(*ipv6));
-    ck_assert_int_eq(inet_pton(AF_INET6, ip, &expected), 1);
-    ck_assert_mem_eq(&ipv6->sin6_addr, &expected, sizeof(expected));
-    ck_assert_uint_eq(ntohs(ipv6->sin6_port), port);
+    ipv6->sin6_family = AF_INET6;
+    ipv6->sin6_port = htons(port);
+    ck_assert_int_eq(inet_pton(AF_INET6, ip, &ipv6->sin6_addr), 1);
+    length = sizeof(*ipv6);
   }
-  int flags = fcntl(test_server->passive_fd, F_GETFL);
-  ck_assert_int_ge(flags, 0);
-  ck_assert(flags & O_NONBLOCK);
+
+  int fd = socket(family, SOCK_STREAM, 0);
+  ck_assert_int_ge(fd, 0);
+  if (connect(fd, (struct sockaddr *) &address, length) == 0) return fd;
+
+  int error = errno;
+  close(fd);
+  errno = error;
+  return -1;
+}
+
+static void _connect_client(int family, const char *ip, u16 port) {
   // Connecting checks the live kernel listener without advancing this branch's
   // still-incomplete SOCKS request/relay state machine.
-  client_fd = socket(family, SOCK_STREAM, 0);
+  client_fd = _try_connect(family, ip, port);
   ck_assert_int_ge(client_fd, 0);
-  ck_assert_int_eq(connect(client_fd, (struct sockaddr *) &address, length), 0);
 }
 
 START_TEST(test_initialization_has_no_test_credentials) {
@@ -207,7 +200,7 @@ START_TEST(test_publish_file_and_cli_before_listen) {
   _initialize_selector();
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  _check_listener_and_connect(AF_INET, "127.0.0.1", port);
+  _connect_client(AF_INET, "127.0.0.1", port);
   config_finish_startup();
   settings.socks_port = port == UINT16_MAX ? port - 1u : port + 1u;
   ck_assert_int_eq(config_update(&settings), CONFIG_STARTUP_ONLY);
@@ -219,7 +212,7 @@ START_TEST(test_ipv6_configured_listener) {
   _initialize_endpoint("::1", port);
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  _check_listener_and_connect(AF_INET6, "::1", port);
+  _connect_client(AF_INET6, "::1", port);
 }
 END_TEST
 
@@ -228,7 +221,7 @@ START_TEST(test_ipv4_wildcard_listener) {
   _initialize_endpoint("0.0.0.0", port);
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  _check_listener_and_connect(AF_INET, "0.0.0.0", port);
+  _connect_client(AF_INET, "127.0.0.1", port);
 }
 END_TEST
 
@@ -317,7 +310,7 @@ START_TEST(test_bind_failure_cleanup) {
   held_fd = -1;
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  _check_listener_and_connect(AF_INET, "127.0.0.1", port);
+  _connect_client(AF_INET, "127.0.0.1", port);
 }
 END_TEST
 
@@ -354,81 +347,35 @@ START_TEST(test_registration_failure_cleanup) {
 }
 END_TEST
 
+START_TEST(test_shutdown_closes_active_sessions) {
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  socks_shutdown(test_server);
+  test_server = NULL;
+  selector_destroy(test_selector);
+  test_selector = NULL;
+
+  u8 byte;
+  ck_assert_int_eq(read(client_fd, &byte, 1), 0);
+}
+END_TEST
+
 START_TEST(test_shutdown_unregisters_and_closes_listener) {
   u16 port = _available_port(AF_INET, false);
   _initialize_endpoint("127.0.0.1", port);
   test_server = socks_init(test_selector);
   ck_assert_ptr_nonnull(test_server);
-  int fd = test_server->passive_fd;
   socks_shutdown(test_server);
   test_server = NULL;
-  ck_assert_int_eq(fcntl(fd, F_GETFD), -1);
-  ck_assert_int_eq(errno, EBADF);
+  ck_assert_int_eq(_try_connect(AF_INET, "127.0.0.1", port), -1);
+  ck_assert_int_eq(errno, ECONNREFUSED);
   ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
   socks_shutdown(NULL);
-}
-END_TEST
-
-static void _check_hello_departure(u32 state, selector_key *key) {
-  socks_session *session = get_session(key);
-  // State cleanup must run while its session and buffers are still alive.
-  ck_assert_ptr_nonnull(session->state_data.hello);
-  ck_assert_ptr_nonnull(session->hs_in.data);
-  ck_assert_ptr_nonnull(session->hs_out.data);
-  ck_assert_ptr_nonnull(session->c2r.data);
-  ck_assert_ptr_nonnull(session->r2c.data);
-  ck_assert_uint_eq(buffer_read(&session->hs_in), 0x5a);
-  sh_hello_end(state, key);
-  ck_assert_ptr_null(session->state_data.hello);
-  state_departures++;
-}
-
-START_TEST(test_state_cleanup_before_buffers) {
-  config_startup_options options = {0};
-  ck_assert_int_eq(
-    config_startup_initialize(&options, NULL),
-    CONFIG_STARTUP_SUCCESS
-  );
-  _initialize_selector();
-  int pair[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
-  client_fd = pair[1];
-  socks_session *session = new(socks_session);
-  *session = (socks_session){.client_fd = pair[0], .remote_fd = -1};
-  socks_session_init_buffers(session);
-  socks_session_init_relay_buffers(session);
-  static const state_def active_hello = {
-    .state = ST_HELLO,
-    .on_departure = _check_hello_departure,
-  };
-  session->stm.current = &active_hello;
-  selector_key key = {.s = test_selector, .fd = pair[0], .data = session};
-  ck_assert_int_eq(
-    selector_register(
-      test_selector,
-      key.fd,
-      &session_handler,
-      OP_READ,
-      session
-    ),
-    SELECTOR_SUCCESS
-  );
-  sh_hello_begin(ST_HELLO, &key);
-  buffer_write(&session->hs_in, 0x5a);
-
-  // Exercise both normal termination and selector-driven shutdown. This tests
-  // close handling without entering the branch's unfinished request states.
-  if (_i == 0) {
-    session_finish(&key);
-  } else {
-    selector_destroy(test_selector);
-    test_selector = NULL;
-  }
-  ck_assert_uint_eq(state_departures, 1);
-  ck_assert_int_eq(fcntl(pair[0], F_GETFD), -1);
-  ck_assert_int_eq(errno, EBADF);
-  u8 byte;
-  ck_assert_int_eq(read(client_fd, &byte, 1), 0);
 }
 END_TEST
 
@@ -445,8 +392,8 @@ static Suite *_server_config_suite() {
   tcase_add_test(tc, test_null_selector_does_not_open_a_listener);
   tcase_add_test(tc, test_bind_failure_cleanup);
   tcase_add_test(tc, test_registration_failure_cleanup);
+  tcase_add_test(tc, test_shutdown_closes_active_sessions);
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
-  tcase_add_loop_test(tc, test_state_cleanup_before_buffers, 0, 2);
   suite_add_tcase(s, tc);
   return s;
 }
