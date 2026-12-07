@@ -1,6 +1,7 @@
 #ifndef CONFIG_STARTUP_HEADER
 #define CONFIG_STARTUP_HEADER
 
+#include <server/auth_store.h>
 #include <server/config_file.h>
 
 typedef enum {

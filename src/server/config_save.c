@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <server/auth_store.h>
 #include <shared/mem.h>
 
 #include "config_file.h"
@@ -13,7 +14,7 @@
 config_file_data config_file_capture() {
   return (config_file_data){
     .settings = config_get(),
-    .users = config_get_users(),
+    .users = auth_get_users(),
   };
 }
 

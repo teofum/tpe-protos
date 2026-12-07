@@ -309,49 +309,27 @@ START_TEST(test_user_store_resizes) {
 }
 END_TEST
 
-START_TEST(test_config_shares_live_users) {
+START_TEST(test_config_lifecycle_preserves_users) {
   config_finish_startup();
-  ck_assert_int_eq(config_add_user("alice", "original"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "original"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_add_user("bob", "other"), AUTH_SUCCESS);
 
-  auth_users_snapshot snapshot = config_get_users();
+  auth_users_snapshot snapshot = auth_get_users();
   ck_assert_uint_eq(snapshot.count, 2);
   ck_assert_str_eq(snapshot.users[0].username, "alice");
   ck_assert_str_eq(snapshot.users[1].username, "bob");
-  ck_assert_int_eq(
-    config_update_user_password("alice", "replacement"),
-    AUTH_SUCCESS
-  );
+  ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
   ck_assert_str_eq(snapshot.users[0].password, "original");
-  ck_assert_int_eq(config_delete_user("bob"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_delete_user("bob"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("bob", "other"), AUTH_USER_NOT_FOUND);
-  config_free_users_snapshot(&snapshot);
+  auth_free_users_snapshot(&snapshot);
   ck_assert_ptr_null(snapshot.users);
   ck_assert_uint_eq(snapshot.count, 0);
-  config_free_users_snapshot(NULL);
+  auth_free_users_snapshot(NULL);
   config_init();
   ck_assert_int_eq(auth_authenticate("alice", "replacement"), AUTH_SUCCESS);
-  assert_user_count(1);
-}
-END_TEST
-
-START_TEST(test_config_forwards_user_errors) {
-  ck_assert_int_eq(config_add_user("alice", "secret"), AUTH_SUCCESS);
-  ck_assert_int_eq(config_add_user("alice", "other"), AUTH_USER_ALREADY_EXISTS);
-  ck_assert_int_eq(config_add_user(NULL, "pass"), AUTH_INVALID_ARGUMENT);
-  ck_assert_int_eq(
-    config_update_user_password("alice", ""),
-    AUTH_INVALID_CREDENTIAL
-  );
-  ck_assert_int_eq(
-    config_update_user_password("missing", "pass"),
-    AUTH_USER_NOT_FOUND
-  );
-  ck_assert_int_eq(config_delete_user(NULL), AUTH_INVALID_ARGUMENT);
-  ck_assert_int_eq(config_delete_user("missing"), AUTH_USER_NOT_FOUND);
-  ck_assert_int_eq(auth_authenticate("alice", "secret"), AUTH_SUCCESS);
   assert_user_count(1);
 }
 END_TEST
@@ -376,8 +354,7 @@ static Suite *auth_store_suite() {
   tcase_add_test(tc, test_snapshot_survives_reinit);
   tcase_add_test(tc, test_free_snapshot_is_idempotent);
   tcase_add_test(tc, test_user_store_resizes);
-  tcase_add_test(tc, test_config_shares_live_users);
-  tcase_add_test(tc, test_config_forwards_user_errors);
+  tcase_add_test(tc, test_config_lifecycle_preserves_users);
   suite_add_tcase(s, tc);
   return s;
 }

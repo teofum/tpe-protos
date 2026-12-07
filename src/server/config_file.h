@@ -1,6 +1,7 @@
 #ifndef CONFIG_FILE_HEADER
 #define CONFIG_FILE_HEADER
 
+#include <server/auth_store.h>
 #include <server/config.h>
 
 #define CONFIG_FILE_MAX_LINE_LENGTH 4096u

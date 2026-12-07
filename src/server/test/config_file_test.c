@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <server/auth_store.h>
 #include <server/config_file.h>
 
 #include "config_test_utils.h"
@@ -44,7 +45,7 @@ load_text(const char *text, config_file_data *out, config_file_error *error) {
 
 START_TEST(test_all_settings_and_sorted_users) {
   server_config before = config_get();
-  ck_assert_int_eq(config_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   config_file_data out = {0};
   config_file_error error =
     {.line = 99, .system_errno = EINVAL, .key = "stale"};
@@ -104,7 +105,7 @@ START_TEST(test_empty_files_preserve_base) {
   base.socks_port = 1085;
   base.relay_timeout_seconds = 200;
   strcpy(base.log_path, "base.log");
-  ck_assert_int_eq(config_add_user("live", "secret"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "secret"), AUTH_SUCCESS);
   write_text(files[_i]);
   config_file_data out = {0};
 
@@ -269,7 +270,7 @@ static const invalid_record invalid_records[] = {
 };
 
 START_TEST(test_load_failure_is_atomic) {
-  ck_assert_int_eq(config_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   server_config before = config_get();
   config_file_data out = {0};
   config_file_status actual_status =

@@ -1,7 +1,8 @@
 # Server configuration
 
-The configuration module provides validated settings, a shared user store, file
-loading and saving, and a configuration snapshot for each accepted session.
+The configuration module provides validated server settings, file loading and
+saving, and a configuration snapshot for each accepted session. The auth store
+manages users and credentials.
 [server.conf.example](../server.conf.example) lists every default setting. It
 does not enable any users; its example user records are comments.
 
@@ -193,10 +194,13 @@ live settings unchanged.
 | Log settings | Stored immediately. The future logger should read current settings for subsequent entries, rather than using a session's older copy. |
 | Users/passwords | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
 
-User APIs are `config_add_user()`, `config_update_user_password()`,
-`config_delete_user()`, and `config_get_users()`. Check their `auth_result`
-values. User lists are owned, sorted snapshots; release them with
-`config_free_users_snapshot()`.
+Manage users directly through [auth_store.h](../src/server/auth_store.h):
+`auth_add_user()`, `auth_update_password()`, and `auth_delete_user()` return an
+`auth_result` that callers must check. `auth_get_users()` returns an owned,
+sorted snapshot; release it with `auth_free_users_snapshot()`. These operations
+remain available after `config_finish_startup()`. `config_init()` only resets
+server settings; initialize and shut down the auth store separately. Neither
+store automatically saves changes to disk.
 
 Editing the file does not automatically reload it. Runtime changes do not save
 automatically either. Use the runtime APIs for changes and an explicit save

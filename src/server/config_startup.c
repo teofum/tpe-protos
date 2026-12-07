@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <server/auth_store.h>
 #include <shared/mem.h>
 
 #include "config_startup.h"
@@ -200,7 +201,7 @@ config_startup_status config_startup_initialize(
   if (config_update(&candidate.settings) != CONFIG_SUCCESS) abort();
   for (usize i = 0; i < candidate.users.count; i++) {
     const auth_user *user = &candidate.users.users[i];
-    if (config_add_user(user->username, user->password) != AUTH_SUCCESS)
+    if (auth_add_user(user->username, user->password) != AUTH_SUCCESS)
       abort();
   }
   config_file_free(&candidate);

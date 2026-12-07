@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <server/auth_store.h>
 #include <server/config_startup.h>
 
 #include "config_test_utils.h"
@@ -475,7 +476,7 @@ START_TEST(test_build_preserves_live_state) {
   settings.socks_port = 1099;
   settings.relay_timeout_seconds = 500;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
-  ck_assert_int_eq(config_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   config_finish_startup();
   config_file_data before = config_file_capture();
   write_text("socks_port=1085\nuser=alice:file\n");

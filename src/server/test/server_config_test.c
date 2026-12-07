@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <server/auth_store.h>
 #include <server/config_startup.h>
 
 #include "config_test_utils.h"
@@ -157,9 +158,9 @@ START_TEST(test_initialization_has_no_test_credentials) {
     auth_authenticate("username", "password"),
     AUTH_USER_NOT_FOUND
   );
-  auth_users_snapshot users = config_get_users();
+  auth_users_snapshot users = auth_get_users();
   ck_assert_uint_eq(users.count, 0);
-  config_free_users_snapshot(&users);
+  auth_free_users_snapshot(&users);
 }
 END_TEST
 
@@ -235,7 +236,7 @@ END_TEST
 START_TEST(test_invalid_startup_preserves_services) {
   config_startup_options initial = {0};
   ck_assert_int_eq(initialize_services(&initial, NULL), CONFIG_STARTUP_SUCCESS);
-  ck_assert_int_eq(config_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   server_config settings = config_get();
   settings.relay_timeout_seconds = 500;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);

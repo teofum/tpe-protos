@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <server/auth_store.h>
 #include <server/config_file.h>
 
 #include "config_test_utils.h"
@@ -118,10 +119,10 @@ START_TEST(test_capture_and_round_trip_all_settings) {
   strcpy(settings.log_path, "  logs/#=\"access\"\\latest.log \t ");
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   ck_assert_int_eq(
-    config_add_user(" alice:one ", " secret:#=\\\"\n\r\t "),
+    auth_add_user(" alice:one ", " secret:#=\\\"\n\r\t "),
     AUTH_SUCCESS
   );
-  ck_assert_int_eq(config_add_user("bob", "second"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "second"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   config_file_error error = {.line = 10, .key = "stale", .system_errno = EIO};
 
@@ -150,16 +151,13 @@ START_TEST(test_empty_user_store_round_trip) {
 END_TEST
 
 START_TEST(test_capture_owns_settings_and_users) {
-  ck_assert_int_eq(config_add_user("alice", "original"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   server_config settings = config_get();
   settings.relay_timeout_seconds++;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
-  ck_assert_int_eq(
-    config_update_user_password("alice", "replacement"),
-    AUTH_SUCCESS
-  );
-  ck_assert_int_eq(config_add_user("bob", "new"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "new"), AUTH_SUCCESS);
   auth_shutdown();
   auth_init();
 
@@ -178,7 +176,7 @@ START_TEST(test_capture_owns_settings_and_users) {
 END_TEST
 
 START_TEST(test_runtime_updates_require_explicit_save) {
-  ck_assert_int_eq(config_add_user("alice", "original"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
   config_file_data first = config_file_capture();
   assert_save_ok(destination, &first, NULL);
   config_finish_startup();
@@ -186,10 +184,7 @@ START_TEST(test_runtime_updates_require_explicit_save) {
   settings.relay_buffer_size *= 2;
   settings.log_enabled = false;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
-  ck_assert_int_eq(
-    config_update_user_password("alice", "replacement"),
-    AUTH_SUCCESS
-  );
+  ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
 
   config_file_data loaded = load_saved(destination);
   assert_data_eq(&first, &loaded);
@@ -260,7 +255,7 @@ START_TEST(test_all_credential_bytes_roundtrip) {
   }
   username[AUTH_MAX_CREDENTIAL_LENGTH] = '\0';
   password[AUTH_MAX_CREDENTIAL_LENGTH] = '\0';
-  ck_assert_int_eq(config_add_user(username, password), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user(username, password), AUTH_SUCCESS);
   server_config settings = config_get();
   memset(settings.log_path, ' ', sizeof(settings.log_path) - 1);
   settings.log_path[sizeof(settings.log_path) - 1] = '\0';
@@ -275,9 +270,9 @@ START_TEST(test_all_credential_bytes_roundtrip) {
 END_TEST
 
 START_TEST(test_save_sorts_without_mutating_input) {
-  ck_assert_int_eq(config_add_user("alice", "a-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(config_add_user("bob", "b-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(config_add_user("charlie", "c-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "a-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "b-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("charlie", "c-pass"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   auth_user first = captured.users.users[0];
   captured.users.users[0] = captured.users.users[2];
@@ -304,8 +299,8 @@ END_TEST
 
 START_TEST(test_invalid_snapshot_preserves_destination) {
   write_original();
-  ck_assert_int_eq(config_add_user("alice", "secret"), AUTH_SUCCESS);
-  ck_assert_int_eq(config_add_user("bob", "other"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "other"), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   config_file_status expected = CONFIG_FILE_INVALID_VALUE;
   switch (_i) {
