@@ -76,10 +76,13 @@ static config_file_status _read_line(FILE *file, char *line, bool *present) {
   return CONFIG_FILE_SUCCESS;
 }
 
+// Trim in place and return the original buffer address.
 static char *_trim(char *text) {
-  while (*text == ' ' || *text == '\t') text++;
-  usize n = strlen(text);
-  while (n > 0 && (text[n - 1] == ' ' || text[n - 1] == '\t')) n--;
+  char *start = text;
+  while (*start == ' ' || *start == '\t') start++;
+  usize n = strlen(start);
+  while (n > 0 && (start[n - 1] == ' ' || start[n - 1] == '\t')) n--;
+  memmove(text, start, n);
   text[n] = '\0';
   return text;
 }
