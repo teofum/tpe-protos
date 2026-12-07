@@ -17,7 +17,7 @@
 /* -- Internal state -------------------------------------------------------- */
 
 struct sd_connect {
-  u32 next_addr, active_addr;
+  u32 next_addr;
 };
 
 static sd_connect *_sd_init() {
@@ -36,12 +36,13 @@ static void _sd_destroy(sd_connect *sd) {
 static socks_state _connect(socks_session *session, selector_key *key) {
   sd_connect *sd = session->state_data.connect;
 
+  u32 active_addr = 0;
   bool immediate_success = false;
   while (sd->next_addr < session->addr_count) {
-    sd->active_addr = sd->next_addr++;
+    active_addr = sd->next_addr++;
     immediate_success = false;
 
-    const socks_address *addr = &session->addrs[sd->active_addr];
+    const socks_address *addr = &session->addrs[active_addr];
     assert(addr->type != S5ADDR_DNAME);
 
     // Create remote socket and set nonblocking

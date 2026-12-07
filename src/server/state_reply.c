@@ -59,7 +59,7 @@ void sh_reply_begin(u32 state, selector_key *key) {
   // Reset the output buffer
   buffer_reset(&session->hs_out);
 
-  // Auth-Reply state doesn't need any internal state
+  // Reply state doesn't need any internal state
 
   // Fill out buffer with reply
   usize avail;
