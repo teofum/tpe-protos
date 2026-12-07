@@ -73,10 +73,6 @@ auth_result auth_delete_user(const char *username) {
   return map_delete(&_store, username) ? AUTH_SUCCESS : AUTH_USER_NOT_FOUND;
 }
 
-bool auth_register_user(const char *username, const char *password) {
-  return auth_add_user(username, password) == AUTH_SUCCESS;
-}
-
 static int compare_users(const void *a, const void *b) {
   const auth_user *first = a;
   const auth_user *second = b;

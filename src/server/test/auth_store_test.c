@@ -61,11 +61,14 @@ START_TEST(test_duplicate_preserves_password) {
 }
 END_TEST
 
-START_TEST(test_registration_compatibility) {
-  ck_assert(auth_register_user("alice", "original"));
-  ck_assert(!auth_register_user("alice", "replacement"));
-  ck_assert(!auth_register_user(NULL, "pass"));
-  ck_assert(!auth_register_user("bob", ""));
+START_TEST(test_add_user_result_codes) {
+  ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
+  ck_assert_int_eq(
+    auth_add_user("alice", "replacement"),
+    AUTH_USER_ALREADY_EXISTS
+  );
+  ck_assert_int_eq(auth_add_user(NULL, "pass"), AUTH_INVALID_ARGUMENT);
+  ck_assert_int_eq(auth_add_user("bob", ""), AUTH_INVALID_CREDENTIAL);
   ck_assert_int_eq(auth_authenticate("alice", "original"), AUTH_SUCCESS);
   assert_user_count(1);
 }
@@ -310,7 +313,7 @@ START_TEST(test_config_shares_live_users) {
   config_finish_startup();
   ck_assert_int_eq(config_add_user("alice", "original"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("alice", "original"), AUTH_SUCCESS);
-  ck_assert(auth_register_user("bob", "other"));
+  ck_assert_int_eq(auth_add_user("bob", "other"), AUTH_SUCCESS);
 
   auth_users_snapshot snapshot = config_get_users();
   ck_assert_uint_eq(snapshot.count, 2);
@@ -360,7 +363,7 @@ static Suite *auth_store_suite() {
   tcase_add_test(tc, test_empty_store);
   tcase_add_test(tc, test_add_and_authenticate);
   tcase_add_test(tc, test_duplicate_preserves_password);
-  tcase_add_test(tc, test_registration_compatibility);
+  tcase_add_test(tc, test_add_user_result_codes);
   tcase_add_test(tc, test_added_credentials_are_owned);
   tcase_add_test(tc, test_update_password);
   tcase_add_test(tc, test_delete_and_register_again);

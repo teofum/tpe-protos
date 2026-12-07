@@ -37,7 +37,7 @@ static void fixture_init(auth_fixture *f) {
   buffer_inita(&f->session.hs_in, 512);
 
   auth_init();
-  ck_assert(auth_register_user("username", "password"));
+  ck_assert_int_eq(auth_add_user("username", "password"), AUTH_SUCCESS);
 
   sh_auth_begin(0, &f->key);
 

@@ -49,9 +49,6 @@ auth_result auth_add_user(const char *username, const char *password);
 auth_result auth_update_password(const char *username, const char *password);
 auth_result auth_delete_user(const char *username);
 
-/** Compatibility wrapper: true exactly when auth_add_user succeeds. */
-bool auth_register_user(const char *username, const char *password);
-
 /** Return owned users/credentials sorted by username. Empty stores return
  * {0, NULL}. Release with auth_free_users_snapshot; do not free shallow copies.
  * Allocation failures follow the project's safe_calloc policy.
