@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <check.h>
 #include <stdlib.h>
 
@@ -53,6 +54,8 @@ END_TEST
 
 START_TEST(test_ensure_capacity) {
   fd_selector s = selector_new(0);
+  assert(s != NULL);
+
   for (size_t i = 0; i < s->fd_size; i++) {
     ck_assert_int_eq(FD_UNUSED, s->fds[i].fd);
   }
@@ -95,7 +98,7 @@ static void destroy_callback(struct selector_key *key) {
 START_TEST(test_selector_register_fd) {
   destroy_count = 0;
   fd_selector s = selector_new(INITIAL_SIZE);
-  ck_assert_ptr_nonnull(s);
+  assert(s != NULL);
 
   ck_assert_uint_eq(SELECTOR_IARGS, selector_register(0, -1, 0, 0, data_mark));
 
@@ -123,7 +126,7 @@ END_TEST
 START_TEST(test_selector_register_unregister_register) {
   destroy_count = 0;
   fd_selector s = selector_new(INITIAL_SIZE);
-  ck_assert_ptr_nonnull(s);
+  assert(s != NULL);
 
   const struct fd_handler h = {
       .handle_read = NULL,
