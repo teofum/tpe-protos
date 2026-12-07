@@ -60,7 +60,7 @@ auth_result auth_update_password(const char *username, const char *password) {
   VALIDATE_CREDENTIALS(username, password);
   if (!map_get(&_store, username)) return AUTH_USER_NOT_FOUND;
 
-  free(map_upsert(&_store, username, safe_strdup(password)));
+  map_put(&_store, username, safe_strdup(password));
   return AUTH_SUCCESS;
 }
 
