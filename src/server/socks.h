@@ -90,6 +90,7 @@ typedef struct sd_relay sd_relay;
 
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
+  u8 registered_fds;        // Registered with the selector; teardown at zero
   buffer hs_in, hs_out;     // Handshake buffers
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
 
