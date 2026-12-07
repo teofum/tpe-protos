@@ -90,13 +90,14 @@ config_startup_status config_startup_build(
 );
 
 /**
- * Build and validate all startup sources, then initialize the live settings and
- * auth stores with owned copies. Returned errors preserve both existing stores.
+ * Build and validate all startup sources, then apply owned settings/users to
+ * the live stores. Returned errors preserve both existing stores.
  * No test/default credentials are added. Allocation failures follow the
  * project's fatal allocation policy.
  *
- * Call once at application startup, before config_init/auth_init and before
- * creating listeners. On success, the application owns auth_shutdown cleanup.
+ * The caller must first call config_init/auth_init and leave the auth store
+ * empty. Call once at application startup, before config_finish_startup or
+ * creating listeners. The caller owns auth_shutdown cleanup on all paths.
  * After all listeners are ready, call config_finish_startup to lock endpoints.
  * This is initialization, not a runtime reload operation.
  */

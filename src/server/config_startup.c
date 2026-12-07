@@ -204,8 +204,6 @@ config_startup_status config_startup_initialize(
     config_startup_build(options, &candidate, error);
   if (status != CONFIG_STARTUP_SUCCESS) return status;
 
-  config_init();
-  auth_init();
   // The builder guarantees valid settings and unique, valid users. A failure
   // here is an internal invariant violation, not an invalid input file.
   if (config_update(&candidate.settings) != CONFIG_SUCCESS) abort();

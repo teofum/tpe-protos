@@ -41,8 +41,8 @@ static const u32 override_fields[] = {
 };
 
 static void _fixture_init() {
-  auth_init();
   config_init();
+  auth_init();
   _create_temp_file(test_path, sizeof(test_path), "config-startup");
 }
 

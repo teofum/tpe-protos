@@ -3,6 +3,7 @@
 #include <sys/signal.h>
 
 #include <server/auth_store.h>
+#include <server/config.h>
 #include <server/config_startup.h>
 #include <server/socks.h>
 #include <shared/selector.h>
@@ -45,12 +46,15 @@ i32 main(i32 argc, char *const *argv) {
   // overrides.users/user_count; keep that storage alive until
   // config_startup_initialize returns. This preserves defaults -> file ->
   // explicit CLI precedence and merges users in startup; the adapter must not
-  // initialize auth or register CLI users separately.
+  // register CLI users separately. Initialize both stores explicitly below.
   config_startup_options options = {0};
+  config_init();
+  auth_init();
   config_startup_error error;
   config_startup_status status = config_startup_initialize(&options, &error);
   if (status != CONFIG_STARTUP_SUCCESS) {
     report_startup_error(status, &error);
+    auth_shutdown();
     return 1;
   }
 

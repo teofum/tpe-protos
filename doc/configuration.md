@@ -8,10 +8,11 @@ does not enable any users; its example user records are comments.
 
 ## Current integration status
 
-The C APIs described below are implemented. `main.c` already calls
-`config_startup_initialize(&options, &error)`, but currently creates `options`
-with `{0}`. That means no file path, no explicit overrides, and no users from
-the command line: the executable starts with defaults and an empty user store.
+The C APIs described below are implemented. `main.c` initializes configuration
+and auth explicitly, then calls `config_startup_initialize(&options, &error)`,
+but currently creates `options` with `{0}`. That means no file path, no explicit
+overrides, and no users from the command line: the executable starts with
+defaults and an empty user store.
 It does not automatically look for `server.conf` or the sample file.
 
 The CLI parser integration will provide the file path, explicitly supplied
@@ -119,7 +120,7 @@ It builds the startup configuration in this order:
 1. Start with built-in defaults.
 2. Load the file if `options.file_path` is non-NULL.
 3. Apply overrides whose bits are set in `options.overrides.fields`.
-4. Validate the candidate and initialize the live configuration and auth stores
+4. Validate the candidate and populate the initialized configuration/auth stores
    with owned copies of its settings and users.
 
 A NULL file path means no file. An explicitly supplied empty, missing, unreadable,
@@ -150,9 +151,12 @@ config_startup_options options = {
     .values.socks_port = 2080,
   },
 };
+config_init();
+auth_init();
 config_startup_error error;
 config_startup_status status = config_startup_initialize(&options, &error);
 if (status != CONFIG_STARTUP_SUCCESS) {
+  auth_shutdown();
   return 1;
 }
 ```
@@ -163,11 +167,12 @@ unmarked fields in `overrides.values` are ignored. To supply users, populate
 keep that array alive until the call returns. The initializer copies it into
 the live auth store.
 
-Call the initializer once, before creating listeners or running the selector
-loop. It calls `config_init()` and `auth_init()` itself; callers should not
-initialize or register the same users again. After all listeners start, call
-`config_finish_startup()` to lock their endpoints. After closing listeners and
-sessions, call `auth_shutdown()` during application cleanup.
+Initialize the stores explicitly with `config_init()` and `auth_init()` before
+calling the initializer. Call it once, with an empty auth store, before creating
+listeners or running the selector loop. Let it register the startup users.
+After all listeners start, call `config_finish_startup()` to lock their
+endpoints. The caller must call `auth_shutdown()` on startup failure or, after
+closing listeners and sessions, during application cleanup.
 
 `config_startup_build()` performs the same resolution without publishing the
 result or initializing live stores. Its output is an owned `config_file_data`

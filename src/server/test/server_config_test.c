@@ -21,15 +21,17 @@ static char test_path[4096];
 static fd_selector test_selector;
 static socks_server *test_server;
 static int held_fd, client_fd;
-static bool auth_ready, selector_ready;
+static bool selector_ready;
 static unsigned state_departures;
 
 static void _fixture_init() {
   test_selector = NULL;
   test_server = NULL;
   held_fd = client_fd = -1;
-  auth_ready = selector_ready = false;
+  selector_ready = false;
   state_departures = 0;
+  config_init();
+  auth_init();
   _create_temp_file(test_path, sizeof(test_path), "server-config");
 }
 
@@ -39,17 +41,8 @@ static void _fixture_destroy() {
   if (test_selector) selector_destroy(test_selector);
   if (selector_ready) selector_close();
   if (held_fd >= 0) close(held_fd);
-  if (auth_ready) auth_shutdown();
+  auth_shutdown();
   unlink(test_path);
-}
-
-static config_startup_status _initialize_services(
-  const config_startup_options *options,
-  config_startup_error *error
-) {
-  config_startup_status status = config_startup_initialize(options, error);
-  if (status == CONFIG_STARTUP_SUCCESS) auth_ready = true;
-  return status;
 }
 
 static void _initialize_selector() {
@@ -106,7 +99,10 @@ static void _initialize_endpoint(const char *address, u16 port) {
     },
   };
   strcpy(options.overrides.values.socks_address, address);
-  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(
+    config_startup_initialize(&options, NULL),
+    CONFIG_STARTUP_SUCCESS
+  );
   _initialize_selector();
 }
 
@@ -148,7 +144,10 @@ static void _check_listener_and_connect(int family, const char *ip, u16 port) {
 
 START_TEST(test_initialization_has_no_test_credentials) {
   config_startup_options options = {0};
-  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(
+    config_startup_initialize(&options, NULL),
+    CONFIG_STARTUP_SUCCESS
+  );
   server_config actual = config_get();
   server_config defaults = config_defaults();
   ck_assert_str_eq(actual.socks_address, defaults.socks_address);
@@ -187,7 +186,10 @@ START_TEST(test_publish_file_and_cli_before_listen) {
       .user_count = 1,
     },
   };
-  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(
+    config_startup_initialize(&options, NULL),
+    CONFIG_STARTUP_SUCCESS
+  );
   ck_assert_int_eq(auth_authenticate("alice", "file-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("bob", "file-b"), AUTH_SUCCESS);
   ck_assert_int_eq(auth_authenticate("charlie", "cli-pass"), AUTH_SUCCESS);
@@ -232,7 +234,10 @@ END_TEST
 
 START_TEST(test_invalid_startup_preserves_services) {
   config_startup_options initial = {0};
-  ck_assert_int_eq(_initialize_services(&initial, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(
+    config_startup_initialize(&initial, NULL),
+    CONFIG_STARTUP_SUCCESS
+  );
   ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
   server_config settings = config_get();
   settings.relay_timeout_seconds = 500;
@@ -242,7 +247,7 @@ START_TEST(test_invalid_startup_preserves_services) {
   config_startup_options options = {.file_path = test_path};
   config_startup_error error;
   ck_assert_int_eq(
-    _initialize_services(&options, &error),
+    config_startup_initialize(&options, &error),
     CONFIG_STARTUP_FILE_ERROR
   );
   ck_assert_int_eq(error.file.status, CONFIG_FILE_INVALID_VALUE);
@@ -263,11 +268,16 @@ START_TEST(test_missing_file_preserves_services) {
   config_startup_options options = {.file_path = test_path};
   config_startup_error error;
   ck_assert_int_eq(
-    _initialize_services(&options, &error),
+    config_startup_initialize(&options, &error),
     CONFIG_STARTUP_FILE_ERROR
   );
   ck_assert_int_eq(error.file.details.system_errno, ENOENT);
-  ck_assert(!auth_ready);
+  server_config actual = config_get();
+  server_config defaults = config_defaults();
+  _assert_config_eq(&actual, &defaults);
+  auth_users_snapshot users = auth_get_users();
+  ck_assert_uint_eq(users.count, 0);
+  auth_free_users_snapshot(&users);
   ck_assert_ptr_null(test_selector);
   ck_assert_ptr_null(test_server);
 }
@@ -275,7 +285,10 @@ END_TEST
 
 START_TEST(test_null_selector_does_not_open_a_listener) {
   config_startup_options options = {0};
-  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(
+    config_startup_initialize(&options, NULL),
+    CONFIG_STARTUP_SUCCESS
+  );
   int before = dup(STDERR_FILENO);
   ck_assert_int_ge(before, 0);
   ck_assert_int_eq(close(before), 0);
@@ -372,7 +385,10 @@ static void _check_hello_departure(u32 state, selector_key *key) {
 
 START_TEST(test_state_cleanup_before_buffers) {
   config_startup_options options = {0};
-  ck_assert_int_eq(_initialize_services(&options, NULL), CONFIG_STARTUP_SUCCESS);
+  ck_assert_int_eq(
+    config_startup_initialize(&options, NULL),
+    CONFIG_STARTUP_SUCCESS
+  );
   _initialize_selector();
   int pair[2];
   ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, pair), 0);
