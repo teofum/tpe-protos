@@ -93,6 +93,7 @@ socks_state sh_reply_write(selector_key *key) {
   }
 
   if (!buffer_can_read(&session->hs_out)) {
+    session->outcome = SES_REPLIED;
     selector_set_interest_key(key, OP_NOOP);     // Clear write interest
     return _next_state(session->request_status); // Done
   }

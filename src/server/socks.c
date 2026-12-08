@@ -21,6 +21,7 @@
 #include <shared/stm.h>
 #include <shared/types.h>
 
+#include "server/metrics_store.h"
 #include "socks.h"
 
 /* -- Types ----------------------------------------------------------------- */
@@ -161,6 +162,8 @@ static const state_def session_states[N_SOCKS_STATES] = {
 /* -- Session lifecycle ----------------------------------------------------- */
 
 static void session_destroy(socks_session *ses) {
+  met_session_destroyed(ses);
+
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
   socks_session_free_buffers(ses);
@@ -183,6 +186,8 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
     .client_fd = client_fd,
     .remote_fd = -1,
     .registered_fds = 1,
+    .request_status = S5R_SUCCESS,
+    .outcome = SES_ABORTED,
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
       .initial = ST_HELLO,
@@ -200,6 +205,7 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
     return NULL;
   }
 
+  met_session_created();
   return session;
 }
 

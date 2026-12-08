@@ -64,6 +64,7 @@ socks_state sh_auth_reply_write(selector_key *key) {
   }
 
   if (!buffer_can_read(&session->hs_out)) {
+    if (!session->authenticated) session->outcome = SES_AUTH_FAIL;
     selector_set_interest_key(key, OP_NOOP);    // Clear write interest
     return _next_state(session->authenticated); // Done
   }

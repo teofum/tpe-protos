@@ -12,6 +12,16 @@
 // its own (server state tests only link the shared sources).
 #include "../state_relay.c"
 
+// Stub out metrics functions called by relay methods so the test compiles
+// without having to link the actual metrics code
+void met_data_relayed_c2r(usize bytes) {
+  // Noop
+}
+
+void met_data_relayed_r2c(usize bytes) {
+  // Noop
+}
+
 /* -- Test doubles ---------------------------------------------------------- */
 
 static fd_handler dummy_handler = {0};

@@ -60,6 +60,9 @@ socks_state sh_hello_reply_write(selector_key *key) {
   }
 
   if (!buffer_can_read(&session->hs_out)) {
+    if (session->auth_method == S5A_NO_ACCEPTABLE_METHODS) {
+      session->outcome = SES_NO_METHODS;
+    }
     selector_set_interest_key(key, OP_NOOP);  // Clear write interest
     return _next_state(session->auth_method); // Done
   }
