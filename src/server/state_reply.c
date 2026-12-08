@@ -9,6 +9,7 @@
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/selector.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 
 #include "state_reply.h"
@@ -94,6 +95,7 @@ socks_state sh_reply_write(selector_key *key) {
 
   if (!buffer_can_read(&session->hs_out)) {
     session->outcome = SES_REPLIED;
+    session->replied_at = get_monotonic_time();
     selector_set_interest_key(key, OP_NOOP);     // Clear write interest
     return _next_state(session->request_status); // Done
   }

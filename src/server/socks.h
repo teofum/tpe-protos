@@ -108,6 +108,12 @@ struct socks_session {
   socks_status request_status;   // Status code returned to client
   socks_session_outcome outcome; // Outcome used for metrics/logging
 
+  struct timespec accepted_at;        // Session created
+  struct timespec resolve_started_at; // DNS resolve attempt started
+  struct timespec connect_started_at; // Connection attempt started
+  struct timespec replied_at;         // Client reply sent
+  bool did_resolve;                   // Connection involved DNS resolve
+
   // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
   // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT
   // state, addr_count MUST be nonzero and addrs non-null.

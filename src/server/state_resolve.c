@@ -13,6 +13,7 @@
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/selector.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 #include <shared/utils.h>
 
@@ -126,6 +127,9 @@ socks_state sh_resolve_write(selector_key *key) {
   socks_session *session = get_session(key);
 
   selector_set_interest_key(key, OP_NOOP);
+
+  session->resolve_started_at = get_monotonic_time();
+  session->did_resolve = true;
 
   // Spawn worker thread for DNS resolve
   pthread_t thread;

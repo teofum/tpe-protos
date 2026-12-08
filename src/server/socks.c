@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/metrics_store.h>
 #include <server/session_buffers.h>
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
@@ -19,9 +20,9 @@
 #include <shared/mem.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 
-#include "server/metrics_store.h"
 #include "socks.h"
 
 /* -- Types ----------------------------------------------------------------- */
@@ -188,6 +189,7 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
     .registered_fds = 1,
     .request_status = S5R_SUCCESS,
     .outcome = SES_ABORTED,
+    .accepted_at = get_monotonic_time(),
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
       .initial = ST_HELLO,
