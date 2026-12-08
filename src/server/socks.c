@@ -23,6 +23,7 @@
 #include <shared/time_utils.h>
 #include <shared/types.h>
 
+#include "shared/netutils.h"
 #include "socks.h"
 
 /* -- Types ----------------------------------------------------------------- */
@@ -32,9 +33,9 @@ struct socks_server {
   fd_selector selector;
 };
 
-static void session_destroy(socks_session *ses);
-
 /* -- Session handlers ------------------------------------------------------ */
+
+static void session_destroy(socks_session *ses);
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
@@ -78,8 +79,6 @@ static fd_handler session_handler = {
   .handle_block = session_block_handler,
   .handle_close = session_close_handler,
 };
-
-/* -- Session state handlers ------------------------------------------------ */
 
 /* -- Session states -------------------------------------------------------- */
 /* Naming convention: sh_<state>_<event>
@@ -257,47 +256,25 @@ static fd_handler passive_handler = {
 
 /* -- Server lifecycle ------------------------------------------------------ */
 
-static bool listener_address(
-  const server_config *settings,
-  struct sockaddr_storage *address,
-  socklen_t *length
-) {
-  memset(address, 0, sizeof(*address));
-  u16 port = htons((u16) settings->socks_port);
-  if (strchr(settings->socks_address, ':')) {
-    struct sockaddr_in6 *ipv6 = (struct sockaddr_in6 *) address;
-    ipv6->sin6_family = AF_INET6;
-    ipv6->sin6_port = port;
-    *length = sizeof(*ipv6);
-    return inet_pton(AF_INET6, settings->socks_address, &ipv6->sin6_addr) == 1;
-  }
-  struct sockaddr_in *ipv4 = (struct sockaddr_in *) address;
-  ipv4->sin_family = AF_INET;
-  ipv4->sin_port = port;
-  *length = sizeof(*ipv4);
-  return inet_pton(AF_INET, settings->socks_address, &ipv4->sin_addr) == 1;
-}
-
 socks_server *socks_init(fd_selector s) {
-  server_config settings = config_get();
-  if (!s || config_validate(&settings) != CONFIG_SUCCESS) {
+  server_config cfg = config_get();
+  if (!s || config_validate(&cfg) != CONFIG_SUCCESS) {
     errno = EINVAL;
     return NULL;
   }
 
   // Initialize passive socket to accept connections
   i32 passive = -1;
-  struct sockaddr_storage address;
-  socklen_t address_length;
-  if (!listener_address(&settings, &address, &address_length)) {
+  struct sockaddr_storage sa;
+  socklen_t len;
+  if (!build_sockaddr(cfg.socks_address, (u16) cfg.socks_port, &sa, &len)) {
     errno = EINVAL;
     goto on_error;
   }
-  passive = socket(address.ss_family, SOCK_STREAM, 0);
+  passive = socket(sa.ss_family, SOCK_STREAM, 0);
   if (passive == -1) goto on_error;
   if (selector_fd_set_nio(passive) != 0) goto on_error;
-  if (bind(passive, (struct sockaddr *) &address, address_length) != 0)
-    goto on_error;
+  if (bind(passive, (struct sockaddr *) &sa, len) != 0) goto on_error;
   if (listen(passive, 10) != 0) goto on_error;
   if (selector_fd_set_nio(passive) == -1) goto on_error;
 
