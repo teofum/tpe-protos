@@ -381,6 +381,94 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
+#define CLIENT_PAYLOAD "from-client"
+#define REMOTE_PAYLOAD "from-remote-side"
+#define NO_BYTES 0u
+#define CHUNKS_SENT 2u
+
+static void _relay_client_to_remote(relay_fixture *f, const char *payload) {
+  fixture_send(f->client_peer, payload, strlen(payload));
+  ck_assert_int_eq(sh_relay_read(&f->client_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f->remote_key), ST_RELAY);
+  expect_bytes(f->remote_peer, payload, strlen(payload));
+}
+
+static void _relay_remote_to_client(relay_fixture *f, const char *payload) {
+  fixture_send(f->remote_peer, payload, strlen(payload));
+  ck_assert_int_eq(sh_relay_read(&f->remote_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f->client_key), ST_RELAY);
+  expect_bytes(f->client_peer, payload, strlen(payload));
+}
+
+START_TEST(test_relay_counts_bytes_client_to_remote) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  _relay_client_to_remote(&f, CLIENT_PAYLOAD);
+
+  ck_assert_uint_eq(
+    f.session.access.bytes_client_to_remote,
+    strlen(CLIENT_PAYLOAD)
+  );
+  ck_assert_uint_eq(f.session.access.bytes_remote_to_client, NO_BYTES);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_counts_bytes_remote_to_client) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  _relay_remote_to_client(&f, REMOTE_PAYLOAD);
+
+  ck_assert_uint_eq(
+    f.session.access.bytes_remote_to_client,
+    strlen(REMOTE_PAYLOAD)
+  );
+  ck_assert_uint_eq(f.session.access.bytes_client_to_remote, NO_BYTES);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_counts_accumulate_across_chunks) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  for (usize i = 0; i < CHUNKS_SENT; i++)
+    _relay_client_to_remote(&f, CLIENT_PAYLOAD);
+
+  ck_assert_uint_eq(
+    f.session.access.bytes_client_to_remote,
+    CHUNKS_SENT * strlen(CLIENT_PAYLOAD)
+  );
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_does_not_count_bytes_not_yet_delivered) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  fixture_send(f.client_peer, CLIENT_PAYLOAD, strlen(CLIENT_PAYLOAD));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(f.session.access.bytes_client_to_remote, NO_BYTES);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_state_relay");
   TCase *tc = tcase_create("state_relay");
@@ -388,6 +476,10 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_client_to_remote);
   tcase_add_test(tc, test_relay_remote_to_client);
   tcase_add_test(tc, test_relay_directions_stay_independent);
+  tcase_add_test(tc, test_relay_counts_bytes_client_to_remote);
+  tcase_add_test(tc, test_relay_counts_bytes_remote_to_client);
+  tcase_add_test(tc, test_relay_counts_accumulate_across_chunks);
+  tcase_add_test(tc, test_relay_does_not_count_bytes_not_yet_delivered);
   tcase_add_test(tc, test_relay_read_without_data_keeps_session);
   tcase_add_test(tc, test_relay_repeated_chunks);
   tcase_add_test(tc, test_relay_client_eof_propagates_immediately);
