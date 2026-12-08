@@ -102,3 +102,27 @@ void log_record_build_connect(
   if (target) rec->connect.target = *target;
   _copy_address_to_endpoint(&rec->connect.connected, connected);
 }
+
+void log_record_build_close(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const char *username,
+  const log_target *target,
+  socks_state last_state,
+  log_close_reason reason,
+  const log_transfer *transfer
+) {
+  _zero_record_and_set_header(rec, LOG_TYPE_CLOSE, session_id, timestamp_ms);
+  rec->close.reason = reason;
+  rec->close.last_state = last_state;
+  _copy_address_to_endpoint(&rec->close.client, client);
+  _copy_string_truncated(
+    rec->close.username,
+    sizeof rec->close.username,
+    username
+  );
+  if (target) rec->close.target = *target;
+  if (transfer) rec->close.transfer = *transfer;
+}
