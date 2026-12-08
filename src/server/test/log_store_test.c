@@ -1,8 +1,10 @@
 #include <check.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -458,6 +460,141 @@ START_TEST(test_reopen_never_moves_time_backwards) {
 }
 END_TEST
 
+
+#define RECORDS_PENDING 2u
+#define HEADER_SIZE ((off_t) sizeof(log_file_header))
+
+static off_t _size_with_records(u64 count) {
+  return HEADER_SIZE + (off_t) count * LOG_RECORD_SIZE;
+}
+
+static void _append_records(log_store *store, u64 count) {
+  for (u64 i = 0; i < count; i++) {
+    log_record rec = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+    _append_ok(store, &rec);
+  }
+}
+
+static struct rlimit _limit_file_size(off_t max_size) {
+  struct rlimit previous;
+  ck_assert_int_eq(getrlimit(RLIMIT_FSIZE, &previous), 0);
+  struct rlimit limited = {.rlim_cur = max_size, .rlim_max = previous.rlim_max};
+  ck_assert_int_eq(setrlimit(RLIMIT_FSIZE, &limited), 0);
+  return previous;
+}
+
+START_TEST(test_append_keeps_record_in_memory_until_flush) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+
+  _append_records(store, RECORDS_PENDING);
+
+  ck_assert_int_eq(_file_size(t.path), HEADER_SIZE);
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_flush_writes_pending_records) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  _append_records(store, RECORDS_PENDING);
+
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+
+  ck_assert_int_eq(_file_size(t.path), _size_with_records(RECORDS_PENDING));
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_flush_without_pending_records_does_nothing) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+
+  ck_assert_int_eq(_file_size(t.path), HEADER_SIZE);
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_full_buffer_is_flushed_automatically) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+
+  _append_records(store, LOG_STORE_BUFFER_RECORDS);
+
+  ck_assert_int_eq(
+    _file_size(t.path),
+    _size_with_records(LOG_STORE_BUFFER_RECORDS)
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_read_finds_records_on_disk_and_pending) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record on_disk = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+  log_record pending = _make_record(SESSION_ID_SECOND, TIMESTAMP_LATE_MS);
+  _append_ok(store, &on_disk);
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+  _append_ok(store, &pending);
+
+  ck_assert_uint_eq(
+    _read_ok(store, FIRST_INDEX).header.session_id,
+    SESSION_ID_FIRST
+  );
+  ck_assert_uint_eq(
+    _read_ok(store, SECOND_INDEX).header.session_id,
+    SESSION_ID_SECOND
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_close_flushes_pending_records) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  _append_records(store, RECORDS_PENDING);
+
+  log_store_close(store);
+
+  ck_assert_int_eq(_file_size(t.path), _size_with_records(RECORDS_PENDING));
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_failed_flush_removes_partial_write_and_keeps_pending) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  _append_records(store, RECORDS_PENDING);
+  signal(SIGXFSZ, SIG_IGN);
+  off_t midway_through_first_record = HEADER_SIZE + LOG_RECORD_SIZE / 2;
+  struct rlimit previous = _limit_file_size(midway_through_first_record);
+
+  log_store_status status = log_store_flush(store);
+
+  ck_assert_int_eq(status, LOG_STORE_IO_ERROR);
+  ck_assert_int_eq(_file_size(t.path), HEADER_SIZE);
+  ck_assert_int_eq(setrlimit(RLIMIT_FSIZE, &previous), 0);
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+  ck_assert_int_eq(_file_size(t.path), _size_with_records(RECORDS_PENDING));
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *log_store_suite(void) {
   Suite *s = suite_create("log_store");
   TCase *tc = tcase_create("core");
@@ -483,6 +620,13 @@ Suite *log_store_suite(void) {
   tcase_add_test(tc, test_reopen_keeps_previous_run_records);
   tcase_add_test(tc, test_reopen_starts_next_run);
   tcase_add_test(tc, test_reopen_never_moves_time_backwards);
+  tcase_add_test(tc, test_append_keeps_record_in_memory_until_flush);
+  tcase_add_test(tc, test_flush_writes_pending_records);
+  tcase_add_test(tc, test_flush_without_pending_records_does_nothing);
+  tcase_add_test(tc, test_full_buffer_is_flushed_automatically);
+  tcase_add_test(tc, test_read_finds_records_on_disk_and_pending);
+  tcase_add_test(tc, test_close_flushes_pending_records);
+  tcase_add_test(tc, test_failed_flush_removes_partial_write_and_keeps_pending);
   suite_add_tcase(s, tc);
   return s;
 }

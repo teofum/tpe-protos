@@ -8,6 +8,7 @@
 #define LOG_FILE_MAGIC "SOCKSLOG"
 #define LOG_FILE_MAGIC_LEN (sizeof LOG_FILE_MAGIC - 1)
 #define LOG_FIRST_RUN_ID 1u
+#define LOG_STORE_BUFFER_RECORDS 64u
 #define LOG_FILE_PERMISSIONS (S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH)
 
 typedef struct {
@@ -36,5 +37,6 @@ void log_store_close(log_store *store);
 log_store_status log_store_append(log_store *store, log_record *rec);
 log_store_status
 log_store_read(const log_store *store, u64 index, log_record *out);
+log_store_status log_store_flush(log_store *store);
 u64 log_store_record_count(const log_store *store);
 u32 log_store_run_id(const log_store *store);

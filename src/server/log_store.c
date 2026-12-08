@@ -168,3 +168,7 @@ u64 log_store_record_count(const log_store *store) {
 u32 log_store_run_id(const log_store *store) {
   return store->run_id;
 }
+
+log_store_status log_store_flush(log_store *store) {
+  return LOG_STORE_OK;
+}
