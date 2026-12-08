@@ -1,9 +1,11 @@
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <arpa/inet.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "netutils.h"
@@ -54,28 +56,28 @@ extern const char *sockaddr_to_human(
   return buff;
 }
 
-static bool build_sockaddr_impl(
-  i32 af,
+bool build_sockaddr(
   const char *addr,
   u16 port,
-  struct sockaddr_in *sa
+  struct sockaddr_storage *out_sa,
+  socklen_t *out_len
 ) {
-  *sa = (struct sockaddr_in){
-    .sin_family = af,
-    .sin_port = htons(port),
-  };
-  if (inet_pton(af, addr, &sa->sin_addr) == 1) {
-    return true;
-  } else {
-    return false;
-  }
-}
-
-bool build_sockaddr(const char *addr, u16 port, struct sockaddr *sa) {
   if (strchr(addr, ':') != NULL) {
-    return build_sockaddr_impl(AF_INET6, addr, port, (struct sockaddr_in *) sa);
+    struct sockaddr_in6 *ipv6 = (struct sockaddr_in6 *) out_sa;
+    *ipv6 = (struct sockaddr_in6){
+      .sin6_family = AF_INET6,
+      .sin6_port = htons(port),
+    };
+    *out_len = sizeof(*ipv6);
+    return inet_pton(AF_INET6, addr, &ipv6->sin6_addr) == 1;
   } else {
-    return build_sockaddr_impl(AF_INET, addr, port, (struct sockaddr_in *) sa);
+    struct sockaddr_in *ipv4 = (struct sockaddr_in *) out_sa;
+    *ipv4 = (struct sockaddr_in){
+      .sin_family = AF_INET,
+      .sin_port = htons(port),
+    };
+    *out_len = sizeof(*ipv4);
+    return inet_pton(AF_INET, addr, &ipv4->sin_addr) == 1;
   }
 }
 

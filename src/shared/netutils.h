@@ -25,7 +25,12 @@ const char *sockaddr_to_human(
   const struct sockaddr *addr
 );
 
-bool build_sockaddr(const char *addr, u16 port, struct sockaddr *sa);
+bool build_sockaddr(
+  const char *addr,
+  u16 port,
+  struct sockaddr_storage *out_sa,
+  socklen_t *out_len
+);
 
 /**
  * Escribe n bytes de buff en fd de forma bloqueante
