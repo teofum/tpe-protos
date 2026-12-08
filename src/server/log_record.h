@@ -42,7 +42,7 @@ typedef struct {
   u8 type;
   u8 version;
   u16 flags;
-  u32 reserved;
+  u32 run_id;
   u64 session_id;
   u64 timestamp_ms;
 } log_header;

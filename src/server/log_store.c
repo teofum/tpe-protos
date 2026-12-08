@@ -5,13 +5,18 @@
 #include <unistd.h>
 
 #include <shared/mem.h>
+#include <shared/utils.h>
 
 #include "log_store.h"
 
 #define FILE_START 0
+#define HEADER_SLOTS 1u
 
 struct log_store {
   i32 fd;
+  u64 record_count;
+  u32 run_id;
+  u64 last_timestamp_ms;
 };
 
 static bool _write_all(i32 fd, const void *data, usize size) {
@@ -82,6 +87,30 @@ static log_store_status _prepare_file(i32 fd) {
   return _discard_trailing_partial_record(fd, st.st_size);
 }
 
+static off_t _record_offset(u64 index) {
+  return (off_t) (index + HEADER_SLOTS) * LOG_RECORD_SIZE;
+}
+
+static bool _read_record_at(i32 fd, u64 index, log_record *out) {
+  return _read_all_at(fd, out, sizeof *out, _record_offset(index));
+}
+
+static log_store_status _load_run_state(log_store *store) {
+  struct stat st;
+  if (fstat(store->fd, &st) != 0) return LOG_STORE_IO_ERROR;
+  store->record_count = st.st_size / LOG_RECORD_SIZE - HEADER_SLOTS;
+  store->run_id = LOG_FIRST_RUN_ID;
+  store->last_timestamp_ms = 0;
+  if (store->record_count == 0) return LOG_STORE_OK;
+
+  log_record last;
+  if (!_read_record_at(store->fd, store->record_count - 1, &last))
+    return LOG_STORE_IO_ERROR;
+  store->run_id = last.header.run_id + 1;
+  store->last_timestamp_ms = last.header.timestamp_ms;
+  return LOG_STORE_OK;
+}
+
 log_store *log_store_open(const char *path, log_store_status *status) {
   log_store_status ignored;
   if (!status) status = &ignored;
@@ -100,6 +129,11 @@ log_store *log_store_open(const char *path, log_store_status *status) {
 
   log_store *store = new(log_store);
   store->fd = fd;
+  *status = _load_run_state(store);
+  if (*status != LOG_STORE_OK) {
+    log_store_close(store);
+    return NULL;
+  }
   return store;
 }
 
@@ -107,4 +141,30 @@ void log_store_close(log_store *store) {
   if (!store) return;
   close(store->fd);
   free(store);
+}
+
+log_store_status log_store_append(log_store *store, log_record *rec) {
+  rec->header.run_id = store->run_id;
+  rec->header.timestamp_ms =
+    max(rec->header.timestamp_ms, store->last_timestamp_ms);
+
+  if (!_write_all(store->fd, rec, sizeof *rec)) return LOG_STORE_IO_ERROR;
+  store->record_count++;
+  store->last_timestamp_ms = rec->header.timestamp_ms;
+  return LOG_STORE_OK;
+}
+
+log_store_status
+log_store_read(const log_store *store, u64 index, log_record *out) {
+  if (index >= store->record_count) return LOG_STORE_NOT_FOUND;
+  return _read_record_at(store->fd, index, out) ? LOG_STORE_OK
+                                                : LOG_STORE_IO_ERROR;
+}
+
+u64 log_store_record_count(const log_store *store) {
+  return store->record_count;
+}
+
+u32 log_store_run_id(const log_store *store) {
+  return store->run_id;
 }
