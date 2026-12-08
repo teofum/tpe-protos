@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../log_record.c"
 #include "../log_store.c"
 
 #define TEMP_DIR_TEMPLATE "/tmp/log_store_test_XXXXXX"
@@ -260,6 +261,203 @@ START_TEST(test_open_accepts_null_status) {
 }
 END_TEST
 
+
+#define SESSION_ID_FIRST 1u
+#define SESSION_ID_SECOND 2u
+#define TIMESTAMP_EARLY_MS 1700000000000ull
+#define TIMESTAMP_LATE_MS 1700000009000ull
+#define USERNAME "alice"
+#define FIRST_INDEX 0u
+#define SECOND_INDEX 1u
+
+static log_record _make_record(u64 session_id, u64 timestamp_ms) {
+  log_record rec;
+  log_record_build_auth(
+    &rec,
+    session_id,
+    timestamp_ms,
+    NULL,
+    USERNAME,
+    LOG_AUTH_OK
+  );
+  return rec;
+}
+
+static log_store *_open_ok(const char *path) {
+  log_store_status status;
+  log_store *store = log_store_open(path, &status);
+  ck_assert_ptr_nonnull(store);
+  ck_assert_int_eq(status, LOG_STORE_OK);
+  return store;
+}
+
+static void _append_ok(log_store *store, log_record *rec) {
+  ck_assert_int_eq(log_store_append(store, rec), LOG_STORE_OK);
+}
+
+static log_record _read_ok(const log_store *store, u64 index) {
+  log_record rec;
+  ck_assert_int_eq(log_store_read(store, index, &rec), LOG_STORE_OK);
+  return rec;
+}
+
+START_TEST(test_new_store_has_no_records) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+
+  ck_assert_uint_eq(log_store_record_count(store), 0);
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_append_then_read_returns_record) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record rec = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+
+  _append_ok(store, &rec);
+  log_record stored = _read_ok(store, FIRST_INDEX);
+
+  ck_assert_uint_eq(log_store_record_count(store), 1);
+  ck_assert_mem_eq(&stored, &rec, sizeof rec);
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_read_returns_records_by_index) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record first = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+  log_record second = _make_record(SESSION_ID_SECOND, TIMESTAMP_LATE_MS);
+
+  _append_ok(store, &first);
+  _append_ok(store, &second);
+
+  ck_assert_uint_eq(
+    _read_ok(store, FIRST_INDEX).header.session_id,
+    SESSION_ID_FIRST
+  );
+  ck_assert_uint_eq(
+    _read_ok(store, SECOND_INDEX).header.session_id,
+    SESSION_ID_SECOND
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_read_past_last_record_is_not_found) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record rec;
+
+  ck_assert_int_eq(
+    log_store_read(store, FIRST_INDEX, &rec),
+    LOG_STORE_NOT_FOUND
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_append_stamps_run_id) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record rec = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+
+  _append_ok(store, &rec);
+
+  ck_assert_uint_eq(log_store_run_id(store), LOG_FIRST_RUN_ID);
+  ck_assert_uint_eq(
+    _read_ok(store, FIRST_INDEX).header.run_id,
+    LOG_FIRST_RUN_ID
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_append_never_moves_time_backwards) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record late = _make_record(SESSION_ID_FIRST, TIMESTAMP_LATE_MS);
+  log_record early = _make_record(SESSION_ID_SECOND, TIMESTAMP_EARLY_MS);
+
+  _append_ok(store, &late);
+  _append_ok(store, &early);
+
+  ck_assert_uint_eq(
+    _read_ok(store, SECOND_INDEX).header.timestamp_ms,
+    TIMESTAMP_LATE_MS
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_reopen_keeps_previous_run_records) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record rec = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+  _append_ok(store, &rec);
+  log_store_close(store);
+
+  store = _open_ok(t.path);
+
+  ck_assert_uint_eq(log_store_record_count(store), 1);
+  log_record stored = _read_ok(store, FIRST_INDEX);
+  ck_assert_mem_eq(&stored, &rec, sizeof rec);
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_reopen_starts_next_run) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record rec = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+  _append_ok(store, &rec);
+  log_store_close(store);
+
+  store = _open_ok(t.path);
+
+  ck_assert_uint_eq(log_store_run_id(store), LOG_FIRST_RUN_ID + 1);
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_reopen_never_moves_time_backwards) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = _open_ok(t.path);
+  log_record late = _make_record(SESSION_ID_FIRST, TIMESTAMP_LATE_MS);
+  _append_ok(store, &late);
+  log_store_close(store);
+
+  store = _open_ok(t.path);
+  log_record early = _make_record(SESSION_ID_FIRST, TIMESTAMP_EARLY_MS);
+  _append_ok(store, &early);
+
+  ck_assert_uint_eq(
+    _read_ok(store, SECOND_INDEX).header.timestamp_ms,
+    TIMESTAMP_LATE_MS
+  );
+
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *log_store_suite(void) {
   Suite *s = suite_create("log_store");
   TCase *tc = tcase_create("core");
@@ -276,6 +474,15 @@ Suite *log_store_suite(void) {
   tcase_add_test(tc, test_reopen_discards_trailing_partial_record);
   tcase_add_test(tc, test_reopen_rewrites_interrupted_header);
   tcase_add_test(tc, test_open_accepts_null_status);
+  tcase_add_test(tc, test_new_store_has_no_records);
+  tcase_add_test(tc, test_append_then_read_returns_record);
+  tcase_add_test(tc, test_read_returns_records_by_index);
+  tcase_add_test(tc, test_read_past_last_record_is_not_found);
+  tcase_add_test(tc, test_append_stamps_run_id);
+  tcase_add_test(tc, test_append_never_moves_time_backwards);
+  tcase_add_test(tc, test_reopen_keeps_previous_run_records);
+  tcase_add_test(tc, test_reopen_starts_next_run);
+  tcase_add_test(tc, test_reopen_never_moves_time_backwards);
   suite_add_tcase(s, tc);
   return s;
 }
