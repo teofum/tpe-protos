@@ -1,18 +1,19 @@
+#include <assert.h>
+
 #include <server/socks.h>
 #include <shared/utils.h>
 
 #include "metrics_store.h"
 
-typedef struct {
-  u64 total_sessions;
-  u64 current_sessions, max_sessions;
-  u64 relayed_bytes_c2r, relayed_bytes_r2c;
+static metrics_snapshot _store = {0};
 
-  // Outcomes = all possible reply statuses + aborted, handshake fail, auth fail
-  u64 sessions_by_outcome[N_SOCKS_STATUSES + 3];
-} metrics_store;
+void met_reset() {
+  _store = (metrics_snapshot){0};
+}
 
-static metrics_store _store = {0};
+metrics_snapshot met_get() {
+  return _store;
+}
 
 void met_session_created() {
   _store.total_sessions++;
@@ -22,12 +23,29 @@ void met_session_created() {
 }
 
 void met_session_destroyed(socks_session *session) {
+  assert(session != NULL);
+  assert(_store.current_sessions > 0);
   _store.current_sessions--;
 
-  u32 outcome = session->outcome == SES_REPLIED
-                  ? session->request_status
-                  : session->outcome + N_SOCKS_STATUSES;
-  _store.sessions_by_outcome[outcome]++;
+  switch (session->outcome) {
+  case SES_REPLIED: {
+    u32 status = (u32) session->request_status;
+    assert(status < (u32) N_SOCKS_STATUSES);
+    _store.replies_by_status[status]++;
+    break;
+  }
+  case SES_ABORTED:
+    _store.aborted_sessions++;
+    break;
+  case SES_NO_METHODS:
+    _store.no_method_sessions++;
+    break;
+  case SES_AUTH_FAIL:
+    _store.auth_fail_sessions++;
+    break;
+  default:
+    assert(false);
+  }
 }
 
 void met_data_relayed_c2r(usize bytes) {

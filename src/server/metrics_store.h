@@ -1,10 +1,30 @@
 #ifndef METRICS_STORE_HEADER
 #define METRICS_STORE_HEADER
 
-#include <stdbool.h>
-
 #include <server/socks.h>
 #include <shared/types.h>
+
+/** Point-in-time copy of all server metrics. */
+typedef struct {
+  u64 total_sessions;
+  u64 current_sessions, max_sessions;
+  u64 relayed_bytes_c2r, relayed_bytes_r2c;
+
+  // Replies sent to clients, indexed by socks_status.
+  u64 replies_by_status[N_SOCKS_STATUSES];
+
+  u64 aborted_sessions;
+  u64 no_method_sessions;
+  u64 auth_fail_sessions;
+} metrics_snapshot;
+
+/* -- Store lifecycle ------------------------------------------------------- */
+
+/** Reset every counter. Intended for server startup and isolated tests. */
+void met_reset();
+
+/** Return an independent snapshot. Mutating it does not change the store. */
+metrics_snapshot met_get();
 
 /* -- Session lifecycle hooks ----------------------------------------------- */
 

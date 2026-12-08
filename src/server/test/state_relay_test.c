@@ -12,14 +12,16 @@
 // its own (server state tests only link the shared sources).
 #include "../state_relay.c"
 
-// Stub out metrics functions called by relay methods so the test compiles
-// without having to link the actual metrics code
+// Test doubles for the metrics functions called by the relay state. They let
+// each test assert what the relay reported without linking the metrics store.
+static u64 relayed_c2r, relayed_r2c;
+
 void met_data_relayed_c2r(usize bytes) {
-  // Noop
+  relayed_c2r += bytes;
 }
 
 void met_data_relayed_r2c(usize bytes) {
-  // Noop
+  relayed_r2c += bytes;
 }
 
 /* -- Test doubles ---------------------------------------------------------- */
@@ -39,6 +41,9 @@ typedef struct {
 } relay_fixture;
 
 static void fixture_init(relay_fixture *f) {
+  relayed_c2r = 0;
+  relayed_r2c = 0;
+
   i32 client[2], remote[2];
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, client) == 0);
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, remote) == 0);
@@ -208,6 +213,8 @@ START_TEST(test_relay_client_to_remote) {
 
   expect_bytes(f.remote_peer, "hello", 5);
   expect_no_data(f.client_peer);
+  ck_assert_uint_eq(relayed_c2r, 5);
+  ck_assert_uint_eq(relayed_r2c, 0);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -226,6 +233,8 @@ START_TEST(test_relay_remote_to_client) {
 
   expect_bytes(f.client_peer, "world", 5);
   expect_no_data(f.remote_peer);
+  ck_assert_uint_eq(relayed_c2r, 0);
+  ck_assert_uint_eq(relayed_r2c, 5);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -249,6 +258,8 @@ START_TEST(test_relay_directions_stay_independent) {
   expect_bytes(f.client_peer, "from-remote", 11);
   expect_no_data(f.client_peer);
   expect_no_data(f.remote_peer);
+  ck_assert_uint_eq(relayed_c2r, 11);
+  ck_assert_uint_eq(relayed_r2c, 11);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -297,6 +308,9 @@ START_TEST(test_relay_repeated_chunks) {
     ck_assert_int_eq(sh_relay_write(to), ST_RELAY);
     expect_bytes(to_peer, chunk, sizeof chunk);
   }
+
+  ck_assert_uint_eq(relayed_c2r, 4 * sizeof chunk);
+  ck_assert_uint_eq(relayed_r2c, 4 * sizeof chunk);
 
   fixture_end(&f);
   fixture_destroy(&f);

@@ -86,6 +86,7 @@ START_TEST(test_write_user_pass) {
   ck_assert_uint_eq(reply[1], S5A_USER_PASS);
 
   ck_assert(!buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
@@ -102,6 +103,7 @@ START_TEST(test_write_no_acceptable_methods_closes) {
   fixture_recv(&f, reply, N(reply));
   ck_assert_uint_eq(reply[0], SOCKS_VER);
   ck_assert_uint_eq(reply[1], S5A_NO_ACCEPTABLE_METHODS);
+  ck_assert_int_eq(f.session.outcome, SES_NO_METHODS);
 
   fixture_destroy(&f);
 }
@@ -118,6 +120,7 @@ START_TEST(test_write_eagain_then_retry) {
   // Not writable: stay in the same state and keep the reply queued.
   ck_assert_int_eq(sh_hello_reply_write(&f.key), ST_HELLO_REPLY);
   ck_assert(buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   // Once the socket drains the retry sends the whole reply.
   drain_socket(f.peer_fd);
@@ -128,6 +131,7 @@ START_TEST(test_write_eagain_then_retry) {
   ck_assert_uint_eq(reply[0], SOCKS_VER);
   ck_assert_uint_eq(reply[1], S5A_USER_PASS);
   ck_assert(!buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
@@ -143,6 +147,7 @@ START_TEST(test_write_peer_closed) {
   f.peer_fd = -1;
 
   ck_assert_int_eq(sh_hello_reply_write(&f.key), ST_ERROR);
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }

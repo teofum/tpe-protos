@@ -232,6 +232,7 @@ START_TEST(test_success_reply_goes_to_relay) {
 
   ck_assert_int_eq(st, ST_RELAY);
   ck_assert(!buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_REPLIED);
 
   fixture_destroy(&f);
 }
@@ -256,6 +257,7 @@ START_TEST(test_error_reply_layout) {
   for (usize i = REPLY_HEADER_SIZE; i < N(reply); i++) {
     ck_assert_uint_eq(reply[i], 0);
   }
+  ck_assert_int_eq(f.session.outcome, SES_REPLIED);
 
   fixture_destroy(&f);
 }
@@ -292,6 +294,7 @@ START_TEST(test_write_eagain_then_retry) {
   // Not writable: stay in the same state and keep the reply queued.
   ck_assert_int_eq(sh_reply_write(&f.key), ST_SOCKS_REPLY);
   ck_assert(buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   // Once the socket drains, the retry sends the whole reply.
   drain_socket(f.peer_fd);
@@ -300,6 +303,7 @@ START_TEST(test_write_eagain_then_retry) {
   u8 reply[REPLY_IPV4_SIZE];
   fixture_recv_exact(&f, reply, N(reply));
   ck_assert(!buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_REPLIED);
 
   fixture_destroy(&f);
 }
@@ -315,6 +319,7 @@ START_TEST(test_write_peer_closed) {
   f.peer_fd = -1;
 
   ck_assert_int_eq(sh_reply_write(&f.key), ST_ERROR);
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }

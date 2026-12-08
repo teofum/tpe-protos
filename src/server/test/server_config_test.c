@@ -10,6 +10,7 @@
 
 #include <server/auth_store.h>
 #include <server/config_startup.h>
+#include <server/metrics_store.h>
 #include <server/socks.h>
 
 #include "config_test_utils.h"
@@ -27,6 +28,7 @@ static void _fixture_init() {
   selector_ready = false;
   config_init();
   auth_init();
+  met_reset();
   _create_temp_file(test_path, sizeof(test_path), "server-config");
 }
 
@@ -355,10 +357,21 @@ START_TEST(test_shutdown_closes_active_sessions) {
   _connect_client(AF_INET, "127.0.0.1", port);
   ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
 
+  metrics_snapshot snapshot = met_get();
+  ck_assert_uint_eq(snapshot.total_sessions, 1);
+  ck_assert_uint_eq(snapshot.current_sessions, 1);
+  ck_assert_uint_eq(snapshot.max_sessions, 1);
+
   socks_shutdown(test_server);
   test_server = NULL;
   selector_destroy(test_selector);
   test_selector = NULL;
+
+  snapshot = met_get();
+  ck_assert_uint_eq(snapshot.total_sessions, 1);
+  ck_assert_uint_eq(snapshot.current_sessions, 0);
+  ck_assert_uint_eq(snapshot.max_sessions, 1);
+  ck_assert_uint_eq(snapshot.aborted_sessions, 1);
 
   u8 byte;
   ck_assert_int_eq(read(client_fd, &byte, 1), 0);

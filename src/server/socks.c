@@ -196,6 +196,7 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
   };
   socks_session_init_buffers(session);
   stm_init(&session->stm);
+  met_session_created();
 
   // Register session with the selector
   selector_status ss =
@@ -205,7 +206,6 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
     return NULL;
   }
 
-  met_session_created();
   return session;
 }
 

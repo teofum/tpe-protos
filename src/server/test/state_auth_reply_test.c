@@ -91,6 +91,7 @@ START_TEST(test_write_auth_success) {
   ck_assert_uint_eq(reply[1], AUTH_STATUS_SUCCESS);
 
   ck_assert(!buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
@@ -110,6 +111,7 @@ START_TEST(test_write_auth_failure_closes) {
     reply[1],
     AUTH_STATUS_SUCCESS
   ); // Any non-zero means failure
+  ck_assert_int_eq(f.session.outcome, SES_AUTH_FAIL);
 
   fixture_destroy(&f);
 }
@@ -126,6 +128,7 @@ START_TEST(test_write_eagain_then_retry) {
   // Not writable: stay in the same state and keep the reply queued.
   ck_assert_int_eq(sh_auth_reply_write(&f.key), ST_AUTH_REPLY);
   ck_assert(buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   // Once the socket drains the retry sends the whole reply.
   drain_socket(f.peer_fd);
@@ -136,6 +139,7 @@ START_TEST(test_write_eagain_then_retry) {
   ck_assert_uint_eq(reply[0], AUTH_VERSION);
   ck_assert_uint_eq(reply[1], AUTH_STATUS_SUCCESS);
   ck_assert(!buffer_can_read(&f.session.hs_out));
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
@@ -151,6 +155,7 @@ START_TEST(test_write_peer_closed) {
   f.peer_fd = -1;
 
   ck_assert_int_eq(sh_auth_reply_write(&f.key), ST_ERROR);
+  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
