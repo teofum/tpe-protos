@@ -21,6 +21,10 @@
 
 #define USERNAME "alice"
 
+#define BYTES_CLIENT_TO_REMOTE 1234u
+#define BYTES_REMOTE_TO_CLIENT 567890u
+#define DURATION_MS 4321u
+
 static socks_address _make_ipv4_address(const char *ip, u16 port) {
   socks_address a = {.type = S5ADDR_IPV4};
   a.ipv4.sin_family = AF_INET;
@@ -288,6 +292,137 @@ START_TEST(test_connect_record_leaves_unused_bytes_zeroed) {
 }
 END_TEST
 
+static const log_transfer TRANSFER = {
+  .bytes_client_to_remote = BYTES_CLIENT_TO_REMOTE,
+  .bytes_remote_to_client = BYTES_REMOTE_TO_CLIENT,
+  .duration_ms = DURATION_MS,
+};
+
+START_TEST(test_close_record_sets_header_and_reason) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record rec;
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    USERNAME,
+    &target,
+    ST_RELAY,
+    LOG_CLOSE_REMOTE_CLOSED,
+    &TRANSFER
+  );
+
+  ck_assert_uint_eq(rec.header.type, LOG_TYPE_CLOSE);
+  ck_assert_uint_eq(rec.header.version, LOG_FORMAT_VERSION);
+  ck_assert_uint_eq(rec.header.session_id, SESSION_ID);
+  ck_assert_uint_eq(rec.header.timestamp_ms, TIMESTAMP_MS);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_REMOTE_CLOSED);
+}
+END_TEST
+
+START_TEST(test_close_record_stores_session_context) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record rec;
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    USERNAME,
+    &target,
+    ST_RELAY,
+    LOG_CLOSE_CLIENT_CLOSED,
+    &TRANSFER
+  );
+
+  ck_assert_uint_eq(rec.close.client.atype, S5ADDR_IPV4);
+  ck_assert_uint_eq(rec.close.client.port, CLIENT_PORT);
+  ck_assert_str_eq(rec.close.username, USERNAME);
+  ck_assert_mem_eq(&rec.close.target, &target, sizeof target);
+  ck_assert_uint_eq(rec.close.last_state, ST_RELAY);
+}
+END_TEST
+
+START_TEST(test_close_record_stores_transfer) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record rec;
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    USERNAME,
+    &target,
+    ST_RELAY,
+    LOG_CLOSE_RELAY_IDLE_TIMEOUT,
+    &TRANSFER
+  );
+
+  ck_assert_uint_eq(
+    rec.close.transfer.bytes_client_to_remote,
+    BYTES_CLIENT_TO_REMOTE
+  );
+  ck_assert_uint_eq(
+    rec.close.transfer.bytes_remote_to_client,
+    BYTES_REMOTE_TO_CLIENT
+  );
+  ck_assert_uint_eq(rec.close.transfer.duration_ms, DURATION_MS);
+}
+END_TEST
+
+START_TEST(test_close_record_before_auth_leaves_user_and_target_empty) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_record rec;
+  memset(&rec, GARBAGE_BYTE, sizeof rec);
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    NULL,
+    NULL,
+    ST_HELLO,
+    LOG_CLOSE_PROTOCOL_ERROR,
+    &TRANSFER
+  );
+
+  ck_assert(
+    _is_all_zeroes((const u8 *) rec.close.username, sizeof rec.close.username)
+  );
+  ck_assert(
+    _is_all_zeroes((const u8 *) &rec.close.target, sizeof rec.close.target)
+  );
+}
+END_TEST
+
+START_TEST(test_close_record_leaves_unused_bytes_zeroed) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record rec;
+  memset(&rec, GARBAGE_BYTE, sizeof rec);
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    USERNAME,
+    &target,
+    ST_RELAY,
+    LOG_CLOSE_CLIENT_CLOSED,
+    &TRANSFER
+  );
+
+  ck_assert(
+    _is_zeroed_after_string(rec.close.username, sizeof rec.close.username)
+  );
+  ck_assert(_is_zeroed_after(&rec.close + 1, &rec));
+}
+END_TEST
+
 Suite *log_record_suite(void) {
   Suite *s = suite_create("log_record");
   TCase *tc = tcase_create("core");
@@ -307,6 +442,14 @@ Suite *log_record_suite(void) {
     test_connect_record_without_connected_address_leaves_it_empty
   );
   tcase_add_test(tc, test_connect_record_leaves_unused_bytes_zeroed);
+  tcase_add_test(tc, test_close_record_sets_header_and_reason);
+  tcase_add_test(tc, test_close_record_stores_session_context);
+  tcase_add_test(tc, test_close_record_stores_transfer);
+  tcase_add_test(
+    tc,
+    test_close_record_before_auth_leaves_user_and_target_empty
+  );
+  tcase_add_test(tc, test_close_record_leaves_unused_bytes_zeroed);
   suite_add_tcase(s, tc);
   return s;
 }
