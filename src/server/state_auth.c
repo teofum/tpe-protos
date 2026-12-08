@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdio.h>
 
 #include <server/auth_store.h>
 #include <server/socks.h>
@@ -121,9 +122,18 @@ static socks_state _next_state(const sd_auth *sd) {
 
 /* -- Authentication -------------------------------------------------------- */
 
-static bool _authenticate(const sd_auth *sd) {
-  auth_result res = auth_authenticate((char *) sd->uname, (char *) sd->passwd);
-  return res == AUTH_SUCCESS;
+static void
+_authenticate_and_record(socks_session *session, const sd_auth *sd) {
+  const char *username = (const char *) sd->uname;
+  snprintf(
+    session->access.username,
+    sizeof session->access.username,
+    "%s",
+    username
+  );
+  session->access.auth_result =
+    auth_authenticate(username, (const char *) sd->passwd);
+  session->authenticated = session->access.auth_result == AUTH_SUCCESS;
 }
 
 /* -- Handlers -------------------------------------------------------------- */
@@ -161,6 +171,6 @@ socks_state sh_auth_read(selector_key *key) {
     if (sd->state == DONE || sd->state == ERROR) break;
   }
 
-  if (sd->state == DONE) session->authenticated = _authenticate(sd);
+  if (sd->state == DONE) _authenticate_and_record(session, sd);
   return _next_state(sd);
 }

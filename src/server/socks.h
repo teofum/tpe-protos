@@ -3,6 +3,7 @@
 
 #include <arpa/inet.h>
 
+#include <server/auth_store.h>
 #include <shared/buffer.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
@@ -88,6 +89,11 @@ typedef struct sd_request sd_request;
 typedef struct sd_connect sd_connect;
 typedef struct sd_relay sd_relay;
 
+typedef struct {
+  char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_result auth_result;
+} socks_access_info;
+
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   u8 registered_fds;        // Registered with the selector; teardown at zero
@@ -96,6 +102,7 @@ struct socks_session {
 
   socks_auth_method auth_method;
   bool authenticated;
+  socks_access_info access;
 
   socks_status request_status;
 
