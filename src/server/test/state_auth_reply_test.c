@@ -91,7 +91,6 @@ START_TEST(test_write_auth_success) {
   ck_assert_uint_eq(reply[1], AUTH_STATUS_SUCCESS);
 
   ck_assert(!buffer_can_read(&f.session.hs_out));
-  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
@@ -111,7 +110,6 @@ START_TEST(test_write_auth_failure_closes) {
     reply[1],
     AUTH_STATUS_SUCCESS
   ); // Any non-zero means failure
-  ck_assert_int_eq(f.session.outcome, SES_AUTH_FAIL);
 
   fixture_destroy(&f);
 }
@@ -128,7 +126,6 @@ START_TEST(test_write_eagain_then_retry) {
   // Not writable: stay in the same state and keep the reply queued.
   ck_assert_int_eq(sh_auth_reply_write(&f.key), ST_AUTH_REPLY);
   ck_assert(buffer_can_read(&f.session.hs_out));
-  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   // Once the socket drains the retry sends the whole reply.
   drain_socket(f.peer_fd);
@@ -139,7 +136,6 @@ START_TEST(test_write_eagain_then_retry) {
   ck_assert_uint_eq(reply[0], AUTH_VERSION);
   ck_assert_uint_eq(reply[1], AUTH_STATUS_SUCCESS);
   ck_assert(!buffer_can_read(&f.session.hs_out));
-  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
 }
@@ -155,9 +151,45 @@ START_TEST(test_write_peer_closed) {
   f.peer_fd = -1;
 
   ck_assert_int_eq(sh_auth_reply_write(&f.key), ST_ERROR);
-  ck_assert_int_eq(f.session.outcome, SES_ABORTED);
 
   fixture_destroy(&f);
+}
+END_TEST
+
+/* -- Metrics reporting ----------------------------------------------------- */
+
+START_TEST(test_reports_outcome_after_complete_reply) {
+  reply_fixture success;
+  fixture_init(&success, true);
+  ck_assert_int_eq(sh_auth_reply_write(&success.key), ST_REQUEST);
+  ck_assert_int_eq(success.session.outcome, SES_ABORTED);
+  fixture_destroy(&success);
+
+  reply_fixture failure;
+  fixture_init(&failure, false);
+  ck_assert_int_eq(sh_auth_reply_write(&failure.key), ST_DONE);
+  ck_assert_int_eq(failure.session.outcome, SES_AUTH_FAIL);
+  fixture_destroy(&failure);
+}
+END_TEST
+
+START_TEST(test_reports_aborted_before_reply_completes) {
+  reply_fixture queued;
+  fixture_init(&queued, true);
+  assert(selector_fd_set_nio(queued.key.fd) == 0);
+  fill_send_buffer(queued.key.fd);
+  ck_assert_int_eq(sh_auth_reply_write(&queued.key), ST_AUTH_REPLY);
+  ck_assert_int_eq(queued.session.outcome, SES_ABORTED);
+  fixture_destroy(&queued);
+
+  reply_fixture closed;
+  fixture_init(&closed, true);
+  assert(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
+  close(closed.peer_fd);
+  closed.peer_fd = -1;
+  ck_assert_int_eq(sh_auth_reply_write(&closed.key), ST_ERROR);
+  ck_assert_int_eq(closed.session.outcome, SES_ABORTED);
+  fixture_destroy(&closed);
 }
 END_TEST
 
@@ -171,6 +203,8 @@ Suite *suite() {
   tcase_add_test(tc, test_write_auth_failure_closes);
   tcase_add_test(tc, test_write_eagain_then_retry);
   tcase_add_test(tc, test_write_peer_closed);
+  tcase_add_test(tc, test_reports_outcome_after_complete_reply);
+  tcase_add_test(tc, test_reports_aborted_before_reply_completes);
   suite_add_tcase(s, tc);
 
   return s;

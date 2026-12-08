@@ -357,21 +357,10 @@ START_TEST(test_shutdown_closes_active_sessions) {
   _connect_client(AF_INET, "127.0.0.1", port);
   ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
 
-  metrics_snapshot snapshot = met_get();
-  ck_assert_uint_eq(snapshot.total_sessions, 1);
-  ck_assert_uint_eq(snapshot.current_sessions, 1);
-  ck_assert_uint_eq(snapshot.max_sessions, 1);
-
   socks_shutdown(test_server);
   test_server = NULL;
   selector_destroy(test_selector);
   test_selector = NULL;
-
-  snapshot = met_get();
-  ck_assert_uint_eq(snapshot.total_sessions, 1);
-  ck_assert_uint_eq(snapshot.current_sessions, 0);
-  ck_assert_uint_eq(snapshot.max_sessions, 1);
-  ck_assert_uint_eq(snapshot.aborted_sessions, 1);
 
   u8 byte;
   ck_assert_int_eq(read(client_fd, &byte, 1), 0);
@@ -392,6 +381,36 @@ START_TEST(test_shutdown_unregisters_and_closes_listener) {
 }
 END_TEST
 
+START_TEST(test_session_metrics_lifecycle) {
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  metrics_snapshot snapshot = met_get();
+  ck_assert_uint_eq(snapshot.total_sessions, 1);
+  ck_assert_uint_eq(snapshot.current_sessions, 1);
+  ck_assert_uint_eq(snapshot.max_sessions, 1);
+
+  close(client_fd);
+  client_fd = -1;
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  snapshot = met_get();
+  ck_assert_uint_eq(snapshot.total_sessions, 1);
+  ck_assert_uint_eq(snapshot.current_sessions, 0);
+  ck_assert_uint_eq(snapshot.max_sessions, 1);
+  ck_assert_uint_eq(snapshot.aborted_sessions, 1);
+
+  socks_shutdown(test_server);
+  test_server = NULL;
+  selector_destroy(test_selector);
+  test_selector = NULL;
+}
+END_TEST
+
 static Suite *_server_config_suite() {
   Suite *s = suite_create("server_config_integration");
   TCase *tc = tcase_create("configured_startup");
@@ -407,6 +426,7 @@ static Suite *_server_config_suite() {
   tcase_add_test(tc, test_registration_failure_cleanup);
   tcase_add_test(tc, test_shutdown_closes_active_sessions);
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
+  tcase_add_test(tc, test_session_metrics_lifecycle);
   suite_add_tcase(s, tc);
   return s;
 }

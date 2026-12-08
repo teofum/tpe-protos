@@ -213,8 +213,6 @@ START_TEST(test_relay_client_to_remote) {
 
   expect_bytes(f.remote_peer, "hello", 5);
   expect_no_data(f.client_peer);
-  ck_assert_uint_eq(relayed_c2r, 5);
-  ck_assert_uint_eq(relayed_r2c, 0);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -233,8 +231,6 @@ START_TEST(test_relay_remote_to_client) {
 
   expect_bytes(f.client_peer, "world", 5);
   expect_no_data(f.remote_peer);
-  ck_assert_uint_eq(relayed_c2r, 0);
-  ck_assert_uint_eq(relayed_r2c, 5);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -258,8 +254,6 @@ START_TEST(test_relay_directions_stay_independent) {
   expect_bytes(f.client_peer, "from-remote", 11);
   expect_no_data(f.client_peer);
   expect_no_data(f.remote_peer);
-  ck_assert_uint_eq(relayed_c2r, 11);
-  ck_assert_uint_eq(relayed_r2c, 11);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -308,9 +302,6 @@ START_TEST(test_relay_repeated_chunks) {
     ck_assert_int_eq(sh_relay_write(to), ST_RELAY);
     expect_bytes(to_peer, chunk, sizeof chunk);
   }
-
-  ck_assert_uint_eq(relayed_c2r, 4 * sizeof chunk);
-  ck_assert_uint_eq(relayed_r2c, 4 * sizeof chunk);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -403,6 +394,39 @@ START_TEST(test_relay_remote_eof_flushes_pending_data) {
 }
 END_TEST
 
+/* -- Metrics reporting ----------------------------------------------------- */
+
+START_TEST(test_reports_sent_bytes_per_direction) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  fixture_send(f.client_peer, "hello", 5);
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f.remote_key), ST_RELAY);
+  expect_bytes(f.remote_peer, "hello", 5);
+  ck_assert_uint_eq(relayed_c2r, 5);
+  ck_assert_uint_eq(relayed_r2c, 0);
+
+  fixture_send(f.remote_peer, "world", 5);
+  ck_assert_int_eq(sh_relay_read(&f.remote_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f.client_key), ST_RELAY);
+  expect_bytes(f.client_peer, "world", 5);
+  ck_assert_uint_eq(relayed_c2r, 5);
+  ck_assert_uint_eq(relayed_r2c, 5);
+
+  fixture_send(f.client_peer, "!", 1);
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f.remote_key), ST_RELAY);
+  expect_bytes(f.remote_peer, "!", 1);
+  ck_assert_uint_eq(relayed_c2r, 6);
+  ck_assert_uint_eq(relayed_r2c, 5);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 Suite *suite(void) {
@@ -417,6 +441,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_client_eof_propagates_immediately);
   tcase_add_test(tc, test_relay_client_eof_flushes_pending_data);
   tcase_add_test(tc, test_relay_remote_eof_flushes_pending_data);
+  tcase_add_test(tc, test_reports_sent_bytes_per_direction);
   suite_add_tcase(s, tc);
 
   return s;
