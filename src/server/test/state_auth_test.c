@@ -39,7 +39,7 @@ static void fixture_init(auth_fixture *f) {
   buffer_inita(&f->session.hs_in, 512);
 
   auth_init();
-  assert(auth_add_user("username", "password") == AUTH_SUCCESS);
+  assert(auth_add_user("username", "password", ROLE_USER) == AUTH_SUCCESS);
 
   sh_auth_begin(0, &f->key);
 

@@ -30,6 +30,11 @@ static config_file_status _validate_snapshot(const config_file_data *data) {
   ) {
     return CONFIG_FILE_INVALID_ARGUMENT;
   }
+  for (usize i = 0; i < data->users.count; i++) {
+    if (!auth_role_is_valid(data->users.users[i].data.role)) {
+      return CONFIG_FILE_INVALID_VALUE;
+    }
+  }
   if (config_validate(&data->settings) != CONFIG_SUCCESS) {
     return CONFIG_FILE_INVALID_VALUE;
   }
@@ -107,9 +112,10 @@ static bool _write_snapshot(FILE *file, const config_file_data *data) {
     const auth_user *user = &data->users.users[i];
     if (
       fputs("user=", file) == EOF ||
-      !_write_escaped(file, user->username, true) ||
+      !_write_escaped(file, user->username, true) || fputc(':', file) == EOF ||
+      !_write_escaped(file, user->data.password, true) ||
       fputc(':', file) == EOF ||
-      !_write_escaped(file, user->password, false) ||
+      fputs(auth_role_name(user->data.role), file) == EOF ||
       fputc('\n', file) == EOF
     )
       return false;

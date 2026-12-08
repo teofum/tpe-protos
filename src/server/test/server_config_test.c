@@ -149,7 +149,7 @@ START_TEST(test_initialization_has_no_test_credentials) {
   ck_assert_uint_eq(actual.socks_port, defaults.socks_port);
   ck_assert_uint_eq(actual.admin_port, defaults.admin_port);
   ck_assert_int_eq(
-    auth_authenticate("username", "password"),
+    auth_authenticate("username", "password", ROLE_USER, NULL),
     AUTH_USER_NOT_FOUND
   );
   auth_users_snapshot users = auth_get_users();
@@ -171,7 +171,10 @@ START_TEST(test_publish_file_and_cli_before_listen) {
     (unsigned) port
   );
   _write_file(file);
-  auth_user cli = {.username = "charlie", .password = "cli-pass"};
+  auth_user cli = {
+    .username = "charlie",
+    .data = {.password = "cli-pass", .role = ROLE_USER},
+  };
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {
@@ -185,19 +188,31 @@ START_TEST(test_publish_file_and_cli_before_listen) {
     config_startup_initialize(&options, NULL),
     CONFIG_STARTUP_SUCCESS
   );
-  ck_assert_int_eq(auth_authenticate("alice", "file-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("bob", "file-b"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("charlie", "cli-pass"), AUTH_SUCCESS);
   ck_assert_int_eq(
-    auth_authenticate("username", "password"),
+    auth_authenticate("alice", "file-pass", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(
+    auth_authenticate("bob", "file-b", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(
+    auth_authenticate("charlie", "cli-pass", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(
+    auth_authenticate("username", "password", ROLE_USER, NULL),
     AUTH_USER_NOT_FOUND
   );
   server_config settings = config_get();
   ck_assert_str_eq(settings.admin_address, "::1");
   ck_assert_uint_eq(settings.admin_port, 8089);
   ck_assert_uint_eq(settings.relay_buffer_size, 16384);
-  strcpy(cli.password, "changed");
-  ck_assert_int_eq(auth_authenticate("charlie", "cli-pass"), AUTH_SUCCESS);
+  strcpy(cli.data.password, "changed");
+  ck_assert_int_eq(
+    auth_authenticate("charlie", "cli-pass", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
 
   _initialize_selector();
   test_server = socks_init(test_selector);
@@ -233,7 +248,7 @@ START_TEST(test_invalid_startup_preserves_services) {
     config_startup_initialize(&initial, NULL),
     CONFIG_STARTUP_SUCCESS
   );
-  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged", ROLE_USER), AUTH_SUCCESS);
   server_config settings = config_get();
   settings.relay_timeout_seconds = 500;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
@@ -247,8 +262,14 @@ START_TEST(test_invalid_startup_preserves_services) {
   );
   ck_assert_int_eq(error.file.status, CONFIG_FILE_INVALID_VALUE);
   ck_assert_uint_eq(error.file.details.line, 2);
-  ck_assert_int_eq(auth_authenticate("live", "unchanged"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
+  ck_assert_int_eq(
+    auth_authenticate("live", "unchanged", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(
+    auth_authenticate("pending", "secret", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
   server_config after = config_get();
   ck_assert_uint_eq(after.relay_timeout_seconds, 500);
   settings.socks_port++;

@@ -227,24 +227,49 @@ _set_value(config_key key, const char *text, server_config *settings) {
 }
 
 static config_file_status _read_user(char *text, config_reader *reader) {
-  char *separator = NULL;
+  // A record has one or two unescaped colons: username:password[:role].
+  // Colons inside credentials must be escaped.
+  char *separators[2] = {NULL, NULL};
+  usize separator_count = 0;
   for (char *p = text; *p; p++) {
     if (*p == '\\' && p[1] != '\0')
       p++;
     else if (*p == ':') {
-      separator = p;
-      break;
+      if (separator_count == 2) return CONFIG_FILE_SYNTAX_ERROR;
+      separators[separator_count++] = p;
     }
   }
-  if (!separator) return CONFIG_FILE_SYNTAX_ERROR;
-  *separator = '\0';
+  if (separator_count == 0) return CONFIG_FILE_SYNTAX_ERROR;
+
+  *separators[0] = '\0';
+  char *password_text = separators[0] + 1;
+  char *role_text = NULL;
+  if (separator_count == 2) {
+    *separators[1] = '\0';
+    role_text = separators[1] + 1;
+  }
+
   auth_user user = {0};
+  user.data.role = ROLE_USER;
   if (
     !_decode(_trim(text), user.username, sizeof(user.username)) ||
-    !_decode(_trim(separator + 1), user.password, sizeof(user.password)) ||
-    user.username[0] == '\0' || user.password[0] == '\0'
+    !_decode(
+      _trim(password_text),
+      user.data.password,
+      sizeof(user.data.password)
+    ) ||
+    user.username[0] == '\0' || user.data.password[0] == '\0'
   ) {
     return CONFIG_FILE_INVALID_VALUE;
+  }
+  if (role_text) {
+    char name[CONFIG_FILE_ROLE_CAPACITY];
+    if (
+      !_decode(_trim(role_text), name, sizeof(name)) ||
+      !auth_role_parse(name, &user.data.role)
+    ) {
+      return CONFIG_FILE_INVALID_VALUE;
+    }
   }
   if (map_get(&reader->users, user.username)) return CONFIG_FILE_DUPLICATE_USER;
   auth_user *owned = new(auth_user);
@@ -377,7 +402,7 @@ const char *config_file_status_message(config_file_status status) {
   case CONFIG_FILE_LINE_TOO_LONG:
     return "configuration line exceeds the length limit";
   case CONFIG_FILE_SYNTAX_ERROR:
-    return "expected key=value or user=username:password";
+    return "expected key=value or user=username:password[:role]";
   case CONFIG_FILE_UNKNOWN_KEY:
     return "unknown configuration key";
   case CONFIG_FILE_DUPLICATE_KEY:
