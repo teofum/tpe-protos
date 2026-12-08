@@ -8,6 +8,8 @@
 
 #include "log_store.h"
 
+#define FILE_START 0
+
 struct log_store {
   i32 fd;
 };
@@ -24,6 +26,19 @@ static bool _write_all(i32 fd, const void *data, usize size) {
   return true;
 }
 
+static bool _read_all_at(i32 fd, void *out, usize size, off_t offset) {
+  u8 *dst = out;
+  while (size > 0) {
+    isize n = pread(fd, dst, size, offset);
+    if (n == -1 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    dst += n;
+    offset += n;
+    size -= n;
+  }
+  return true;
+}
+
 static log_file_header _make_file_header(void) {
   log_file_header header;
   memset(&header, 0, sizeof header);
@@ -33,28 +48,58 @@ static log_file_header _make_file_header(void) {
   return header;
 }
 
-static bool _is_file_empty(i32 fd) {
-  struct stat st;
-  return fstat(fd, &st) == 0 && st.st_size == 0;
+static bool _file_starts_with(i32 fd, const void *expected, usize size) {
+  u8 actual[LOG_RECORD_SIZE];
+  return _read_all_at(fd, actual, size, FILE_START) &&
+         memcmp(actual, expected, size) == 0;
 }
 
-static bool _write_header_if_empty(i32 fd) {
-  if (!_is_file_empty(fd)) return true;
+static log_store_status _write_fresh_header(i32 fd) {
   log_file_header header = _make_file_header();
-  return _write_all(fd, &header, sizeof header);
+  if (ftruncate(fd, FILE_START) != 0) return LOG_STORE_IO_ERROR;
+  return _write_all(fd, &header, sizeof header) ? LOG_STORE_OK
+                                                : LOG_STORE_IO_ERROR;
+}
+
+static log_store_status _discard_trailing_partial_record(i32 fd, off_t size) {
+  off_t partial_bytes = size % LOG_RECORD_SIZE;
+  if (partial_bytes == 0) return LOG_STORE_OK;
+  return ftruncate(fd, size - partial_bytes) == 0 ? LOG_STORE_OK
+                                                  : LOG_STORE_IO_ERROR;
+}
+
+static log_store_status _prepare_file(i32 fd) {
+  struct stat st;
+  if (fstat(fd, &st) != 0) return LOG_STORE_IO_ERROR;
+
+  log_file_header expected = _make_file_header();
+  bool header_complete = st.st_size >= (off_t) sizeof expected;
+  usize bytes_to_check = header_complete ? sizeof expected : st.st_size;
+
+  if (!_file_starts_with(fd, &expected, bytes_to_check))
+    return LOG_STORE_BAD_HEADER;
+  if (!header_complete) return _write_fresh_header(fd);
+  return _discard_trailing_partial_record(fd, st.st_size);
 }
 
 log_store *log_store_open(const char *path, log_store_status *status) {
+  log_store_status ignored;
+  if (!status) status = &ignored;
+
   i32 fd = open(path, O_RDWR | O_CREAT | O_APPEND, LOG_FILE_PERMISSIONS);
-  if (fd == -1 || !_write_header_if_empty(fd)) {
-    if (fd != -1) close(fd);
+  if (fd == -1) {
     *status = LOG_STORE_IO_ERROR;
+    return NULL;
+  }
+
+  *status = _prepare_file(fd);
+  if (*status != LOG_STORE_OK) {
+    close(fd);
     return NULL;
   }
 
   log_store *store = new(log_store);
   store->fd = fd;
-  *status = LOG_STORE_OK;
   return store;
 }
 

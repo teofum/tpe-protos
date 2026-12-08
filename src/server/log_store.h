@@ -23,6 +23,7 @@ typedef union {
 typedef enum {
   LOG_STORE_OK,
   LOG_STORE_IO_ERROR,
+  LOG_STORE_BAD_HEADER,
 } log_store_status;
 
 typedef struct log_store log_store;
