@@ -23,6 +23,21 @@ typedef enum {
   LOG_AUTH_BAD_PASSWORD = 2,
 } log_auth_result;
 
+typedef enum {
+  LOG_CLOSE_CLIENT_CLOSED = 1,
+  LOG_CLOSE_REMOTE_CLOSED = 2,
+  LOG_CLOSE_IO_ERROR = 3,
+  LOG_CLOSE_HANDSHAKE_TIMEOUT = 4,
+  LOG_CLOSE_CONNECT_TIMEOUT = 5,
+  LOG_CLOSE_RELAY_IDLE_TIMEOUT = 6,
+  LOG_CLOSE_PROTOCOL_ERROR = 7,
+  LOG_CLOSE_NO_ACCEPTABLE_AUTH_METHOD = 8,
+  LOG_CLOSE_AUTH_FAILED = 9,
+  LOG_CLOSE_REQUEST_FAILED = 10,
+  LOG_CLOSE_KILLED_BY_ADMIN = 11,
+  LOG_CLOSE_SERVER_SHUTDOWN = 12,
+} log_close_reason;
+
 typedef struct {
   u8 type;
   u8 version;
@@ -66,10 +81,26 @@ typedef struct {
 } log_connect;
 
 typedef struct {
+  u64 bytes_client_to_remote;
+  u64 bytes_remote_to_client;
+  u64 duration_ms;
+} log_transfer;
+
+typedef struct {
+  u8 reason;
+  u8 last_state;
+  log_endpoint client;
+  char username[LOG_USERNAME_CAPACITY];
+  log_target target;
+  log_transfer transfer;
+} log_close;
+
+typedef struct {
   log_header header;
   union {
     log_auth auth;
     log_connect connect;
+    log_close close;
     u8 payload[LOG_RECORD_SIZE - sizeof(log_header)];
   };
 } log_record;
@@ -97,4 +128,16 @@ void log_record_build_connect(
   const log_target *target,
   const socks_address *connected,
   socks_status status
+);
+
+void log_record_build_close(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const char *username,
+  const log_target *target,
+  socks_state last_state,
+  log_close_reason reason,
+  const log_transfer *transfer
 );
