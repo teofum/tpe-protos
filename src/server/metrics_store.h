@@ -4,6 +4,8 @@
 #include <server/socks.h>
 #include <shared/types.h>
 
+// TODO: timing metrics, we already have the relevant timestamps in session
+
 /** Point-in-time copy of all server metrics. */
 typedef struct {
   u64 total_sessions;
