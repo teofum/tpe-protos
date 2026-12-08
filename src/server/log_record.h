@@ -6,6 +6,7 @@
 #define LOG_RECORD_SIZE 1024u
 #define LOG_FORMAT_VERSION 1u
 #define LOG_USERNAME_CAPACITY 256u
+#define LOG_FQDN_CAPACITY 256u
 
 // Enum values are stored on disk: never reorder them.
 typedef enum {
@@ -46,9 +47,29 @@ typedef struct {
 } log_auth;
 
 typedef struct {
+  u8 atype;
+  u8 reserved;
+  u16 port;
+  union {
+    u8 ip[IPV6_LEN];
+    char fqdn[LOG_FQDN_CAPACITY];
+  };
+} log_target;
+
+typedef struct {
+  u8 status;
+  u8 reserved[3];
+  log_endpoint client;
+  char username[LOG_USERNAME_CAPACITY];
+  log_target target;
+  log_endpoint connected;
+} log_connect;
+
+typedef struct {
   log_header header;
   union {
     log_auth auth;
+    log_connect connect;
     u8 payload[LOG_RECORD_SIZE - sizeof(log_header)];
   };
 } log_record;
@@ -62,4 +83,18 @@ void log_record_build_auth(
   const socks_address *client,
   const char *username,
   log_auth_result result
+);
+
+log_target log_target_from_address(const socks_address *addr);
+log_target log_target_from_fqdn(const char *fqdn, u16 port);
+
+void log_record_build_connect(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const char *username,
+  const log_target *target,
+  const socks_address *connected,
+  socks_status status
 );

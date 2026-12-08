@@ -58,3 +58,47 @@ void log_record_build_auth(
     username
   );
 }
+
+log_target log_target_from_address(const socks_address *addr) {
+  log_target target;
+  memset(&target, 0, sizeof target);
+
+  log_endpoint ep = {0};
+  _copy_address_to_endpoint(&ep, addr);
+  target.atype = ep.atype;
+  target.port = ep.port;
+  memcpy(target.ip, ep.addr, IPV6_LEN);
+  return target;
+}
+
+log_target log_target_from_fqdn(const char *fqdn, u16 port) {
+  log_target target;
+  memset(&target, 0, sizeof target);
+
+  target.atype = S5ADDR_DNAME;
+  target.port = port;
+  _copy_string_truncated(target.fqdn, sizeof target.fqdn, fqdn);
+  return target;
+}
+
+void log_record_build_connect(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const char *username,
+  const log_target *target,
+  const socks_address *connected,
+  socks_status status
+) {
+  _zero_record_and_set_header(rec, LOG_TYPE_CONNECT, session_id, timestamp_ms);
+  rec->connect.status = status;
+  _copy_address_to_endpoint(&rec->connect.client, client);
+  _copy_string_truncated(
+    rec->connect.username,
+    sizeof rec->connect.username,
+    username
+  );
+  if (target) rec->connect.target = *target;
+  _copy_address_to_endpoint(&rec->connect.connected, connected);
+}
