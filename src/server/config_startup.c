@@ -85,7 +85,8 @@ static config_startup_status _merge_users(
     const auth_user *user = &overrides->users[i];
     if (
       !_valid_credential(user->username, sizeof(user->username)) ||
-      !_valid_credential(user->password, sizeof(user->password))
+      !_valid_credential(user->data.password, sizeof(user->data.password)) ||
+      !auth_role_is_valid(user->data.role)
     ) {
       if (error) *error = (config_startup_error){.user_index = i + 1};
       free(cli);
@@ -122,9 +123,8 @@ static config_startup_status _merge_users(
       );
       if (order == 0) {
         if (error) {
-          *error = (config_startup_error){
-            .user_index = cli[cli_index].index + 1
-          };
+          *error =
+            (config_startup_error){.user_index = cli[cli_index].index + 1};
         }
         free(merged);
         free(cli);
@@ -209,7 +209,10 @@ config_startup_status config_startup_initialize(
   if (config_update(&candidate.settings) != CONFIG_SUCCESS) abort();
   for (usize i = 0; i < candidate.users.count; i++) {
     const auth_user *user = &candidate.users.users[i];
-    if (auth_add_user(user->username, user->password) != AUTH_SUCCESS)
+    if (
+      auth_add_user(user->username, user->data.password, user->data.role) !=
+      AUTH_SUCCESS
+    )
       abort();
   }
   config_file_free(&candidate);

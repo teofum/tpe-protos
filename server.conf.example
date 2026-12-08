@@ -23,5 +23,8 @@ log_enabled=true
 log_path=access.log
 
 # No users are installed by this sample. Edit and uncomment records to add them.
+# Format: user=username:password[:role]. Roles are USER (default), MONITOR or
+# ADMIN. Colons inside usernames and passwords must be escaped as \:.
 # user=alice:replace-this-password
-# user=ops\:east:replace-this-password-too
+# user=ops\:east:replace-this-password-too:MONITOR
+# user=admin:replace-this-password:ADMIN

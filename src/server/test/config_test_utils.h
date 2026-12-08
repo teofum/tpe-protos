@@ -30,7 +30,11 @@ _assert_data_eq(const config_file_data *a, const config_file_data *b) {
   ck_assert_uint_eq(a->users.count, b->users.count);
   for (usize i = 0; i < a->users.count; i++) {
     ck_assert_str_eq(a->users.users[i].username, b->users.users[i].username);
-    ck_assert_str_eq(a->users.users[i].password, b->users.users[i].password);
+    ck_assert_str_eq(
+      a->users.users[i].data.password,
+      b->users.users[i].data.password
+    );
+    ck_assert_int_eq(a->users.users[i].data.role, b->users.users[i].data.role);
   }
 }
 
