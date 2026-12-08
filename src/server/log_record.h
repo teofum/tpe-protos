@@ -7,6 +7,7 @@
 #define LOG_FORMAT_VERSION 1u
 #define LOG_USERNAME_CAPACITY 256u
 
+// Enum values are stored on disk: never reorder them.
 typedef enum {
   LOG_TYPE_AUTH = 1,
   LOG_TYPE_CONNECT = 2,
@@ -53,3 +54,12 @@ typedef struct {
 } log_record;
 
 _Static_assert(sizeof(log_record) == LOG_RECORD_SIZE, "log record size");
+
+void log_record_build_auth(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const char *username,
+  log_auth_result result
+);
