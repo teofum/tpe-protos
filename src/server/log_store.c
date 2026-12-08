@@ -17,6 +17,8 @@ struct log_store {
   u64 record_count;
   u32 run_id;
   u64 last_timestamp_ms;
+  u32 pending_count;
+  log_record pending[LOG_STORE_BUFFER_RECORDS];
 };
 
 static bool _write_all(i32 fd, const void *data, usize size) {
@@ -139,24 +141,56 @@ log_store *log_store_open(const char *path, log_store_status *status) {
 
 void log_store_close(log_store *store) {
   if (!store) return;
+  log_store_flush(store);
   close(store->fd);
   free(store);
 }
 
+static u64 _records_on_disk(const log_store *store) {
+  return store->record_count - store->pending_count;
+}
+
+static bool _is_buffer_full(const log_store *store) {
+  return store->pending_count == LOG_STORE_BUFFER_RECORDS;
+}
+
+log_store_status log_store_flush(log_store *store) {
+  if (store->pending_count == 0) return LOG_STORE_OK;
+
+  usize bytes = store->pending_count * sizeof(log_record);
+  if (!_write_all(store->fd, store->pending, bytes)) {
+    ftruncate(store->fd, _record_offset(_records_on_disk(store)));
+    return LOG_STORE_IO_ERROR;
+  }
+  store->pending_count = 0;
+  return LOG_STORE_OK;
+}
+
 log_store_status log_store_append(log_store *store, log_record *rec) {
+  if (_is_buffer_full(store)) {
+    log_store_status status = log_store_flush(store);
+    if (status != LOG_STORE_OK) return status;
+  }
+
   rec->header.run_id = store->run_id;
   rec->header.timestamp_ms =
     max(rec->header.timestamp_ms, store->last_timestamp_ms);
-
-  if (!_write_all(store->fd, rec, sizeof *rec)) return LOG_STORE_IO_ERROR;
+  store->pending[store->pending_count++] = *rec;
   store->record_count++;
   store->last_timestamp_ms = rec->header.timestamp_ms;
-  return LOG_STORE_OK;
+
+  return _is_buffer_full(store) ? log_store_flush(store) : LOG_STORE_OK;
 }
 
 log_store_status
 log_store_read(const log_store *store, u64 index, log_record *out) {
   if (index >= store->record_count) return LOG_STORE_NOT_FOUND;
+
+  u64 on_disk = _records_on_disk(store);
+  if (index >= on_disk) {
+    *out = store->pending[index - on_disk];
+    return LOG_STORE_OK;
+  }
   return _read_record_at(store->fd, index, out) ? LOG_STORE_OK
                                                 : LOG_STORE_IO_ERROR;
 }
@@ -167,8 +201,4 @@ u64 log_store_record_count(const log_store *store) {
 
 u32 log_store_run_id(const log_store *store) {
   return store->run_id;
-}
-
-log_store_status log_store_flush(log_store *store) {
-  return LOG_STORE_OK;
 }
