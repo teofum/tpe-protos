@@ -122,7 +122,8 @@ static socks_state _next_state(const sd_auth *sd) {
 /* -- Authentication -------------------------------------------------------- */
 
 static bool _authenticate(const sd_auth *sd) {
-  auth_result res = auth_authenticate((char *) sd->uname, (char *) sd->passwd);
+  auth_result res =
+    auth_authenticate((char *) sd->uname, (char *) sd->passwd, ROLE_USER, NULL);
   return res == AUTH_SUCCESS;
 }
 

@@ -45,7 +45,7 @@ _load_text(const char *text, config_file_data *out, config_file_error *error) {
 
 START_TEST(test_all_settings_and_sorted_users) {
   server_config before = config_get();
-  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged", ROLE_USER), AUTH_SUCCESS);
   config_file_data out = {0};
   config_file_error error =
     {.line = 99, .system_errno = EINVAL, .key = "stale"};
@@ -62,8 +62,8 @@ START_TEST(test_all_settings_and_sorted_users) {
     "relay_timeout_seconds=300\n"
     "log_enabled=false\n"
     "log_path=logs/custom.log\n"
-    "user=bob:second\n"
-    "user=alice:first\n",
+    "user=bob:second:ADMIN\n"
+    "user=alice:first:MONITOR\n",
     &out,
     &error
   );
@@ -84,17 +84,25 @@ START_TEST(test_all_settings_and_sorted_users) {
   _assert_config_eq(&expected, &out.settings);
   ck_assert_uint_eq(out.users.count, 2);
   ck_assert_str_eq(out.users.users[0].username, "alice");
-  ck_assert_str_eq(out.users.users[0].password, "first");
+  ck_assert_str_eq(out.users.users[0].data.password, "first");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_MONITOR);
   ck_assert_str_eq(out.users.users[1].username, "bob");
-  ck_assert_str_eq(out.users.users[1].password, "second");
+  ck_assert_str_eq(out.users.users[1].data.password, "second");
+  ck_assert_int_eq(out.users.users[1].data.role, ROLE_ADMIN);
   ck_assert_uint_eq(error.line, 0);
   ck_assert_int_eq(error.system_errno, 0);
   ck_assert_str_eq(error.key, "");
 
   server_config after = config_get();
   _assert_config_eq(&before, &after);
-  ck_assert_int_eq(auth_authenticate("live", "unchanged"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("alice", "first"), AUTH_USER_NOT_FOUND);
+  ck_assert_int_eq(
+    auth_authenticate("live", "unchanged", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(
+    auth_authenticate("alice", "first", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
   config_file_free(&out);
 }
 END_TEST
@@ -105,7 +113,7 @@ START_TEST(test_empty_files_preserve_base) {
   base.socks_port = 1085;
   base.relay_timeout_seconds = 200;
   strcpy(base.log_path, "base.log");
-  ck_assert_int_eq(auth_add_user("live", "secret"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "secret", ROLE_USER), AUTH_SUCCESS);
   _write_text(files[_i]);
   config_file_data out = {0};
 
@@ -144,7 +152,8 @@ START_TEST(test_line_endings_and_whitespace) {
   ck_assert_uint_eq(out.settings.socks_port, 1081);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_str_eq(out.users.users[0].username, "alice");
-  ck_assert_str_eq(out.users.users[0].password, "secret");
+  ck_assert_str_eq(out.users.users[0].data.password, "secret");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_USER);
   config_file_free(&out);
 }
 END_TEST
@@ -153,8 +162,8 @@ START_TEST(test_escapes_and_literal_characters) {
   config_file_data out = {0};
   config_file_status actual_status = _load_text(
     "log_path=\\x20logs/\"quoted\" #1=latest\\\\file.log\\x20\n"
-    "user=\\x20ali\\:ce\\x20:\\x20p\\\\a\\nss\\r\\t#=\"\\x20\n"
-    "user=bob:p:a=s#word\n",
+    "user=\\x20ali\\:ce\\x20:\\x20p\\\\a\\nss\\r\\t#=\"\\x20:MONITOR\n"
+    "user=bob:p\\:a=s#word\n",
     &out,
     NULL
   );
@@ -165,8 +174,34 @@ START_TEST(test_escapes_and_literal_characters) {
   );
   ck_assert_uint_eq(out.users.count, 2);
   ck_assert_str_eq(out.users.users[0].username, " ali:ce ");
-  ck_assert_str_eq(out.users.users[0].password, " p\\a\nss\r\t#=\" ");
-  ck_assert_str_eq(out.users.users[1].password, "p:a=s#word");
+  ck_assert_str_eq(out.users.users[0].data.password, " p\\a\nss\r\t#=\" ");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_MONITOR);
+  ck_assert_str_eq(out.users.users[1].data.password, "p:a=s#word");
+  ck_assert_int_eq(out.users.users[1].data.role, ROLE_USER);
+  config_file_free(&out);
+}
+END_TEST
+
+START_TEST(test_user_roles) {
+  config_file_data out = {0};
+  config_file_status actual_status = _load_text(
+    "user=alice:secret\n"
+    "user=bob:secret:MONITOR\n"
+    "user=carol:secret:\\x41DMIN\n"
+    "user=dave:secret: ADMIN \n",
+    &out,
+    NULL
+  );
+  ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
+  ck_assert_uint_eq(out.users.count, 4);
+  ck_assert_str_eq(out.users.users[0].username, "alice");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_USER);
+  ck_assert_str_eq(out.users.users[1].username, "bob");
+  ck_assert_int_eq(out.users.users[1].data.role, ROLE_MONITOR);
+  ck_assert_str_eq(out.users.users[2].username, "carol");
+  ck_assert_int_eq(out.users.users[2].data.role, ROLE_ADMIN);
+  ck_assert_str_eq(out.users.users[3].username, "dave");
+  ck_assert_int_eq(out.users.users[3].data.role, ROLE_ADMIN);
   config_file_free(&out);
 }
 END_TEST
@@ -177,7 +212,8 @@ START_TEST(test_escaped_backslash_before_user_separator) {
     _load_text("user=alice\\\\:secret\n", &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
   ck_assert_str_eq(out.users.users[0].username, "alice\\");
-  ck_assert_str_eq(out.users.users[0].password, "secret");
+  ck_assert_str_eq(out.users.users[0].data.password, "secret");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_USER);
   config_file_free(&out);
 }
 END_TEST
@@ -186,8 +222,9 @@ START_TEST(test_all_credential_bytes) {
   char text[CONFIG_FILE_MAX_LINE_LENGTH + 1] = "user=";
   usize n = strlen(text);
   auth_user expected = {0};
+  expected.data.role = ROLE_USER;
   for (unsigned field = 0; field < 2; field++) {
-    char *credential = field == 0 ? expected.username : expected.password;
+    char *credential = field == 0 ? expected.username : expected.data.password;
     if (field) text[n++] = ':';
     for (unsigned i = 1; i <= AUTH_MAX_CREDENTIAL_LENGTH; i++) {
       n += (usize) snprintf(text + n, sizeof(text) - n, "\\x%02X", i);
@@ -203,9 +240,9 @@ START_TEST(test_all_credential_bytes) {
     sizeof(expected.username)
   );
   ck_assert_mem_eq(
-    out.users.users[0].password,
-    expected.password,
-    sizeof(expected.password)
+    out.users.users[0].data.password,
+    expected.data.password,
+    sizeof(expected.data.password)
   );
   config_file_free(&out);
 }
@@ -260,8 +297,14 @@ static const invalid_record invalid_records[] = {
   {"log_path=\\x00", "log_path", CONFIG_FILE_INVALID_VALUE},
   {"user=alice", "user", CONFIG_FILE_SYNTAX_ERROR},
   {"user=alice\\:secret", "user", CONFIG_FILE_SYNTAX_ERROR},
+  {"user=alice:sec:ret:USER", "user", CONFIG_FILE_SYNTAX_ERROR},
+  {"user=alice:secret:USER:ADMIN", "user", CONFIG_FILE_SYNTAX_ERROR},
   {"user=:secret", "user", CONFIG_FILE_INVALID_VALUE},
   {"user=alice:", "user", CONFIG_FILE_INVALID_VALUE},
+  {"user=alice:secret:", "user", CONFIG_FILE_INVALID_VALUE},
+  {"user=alice:secret:admin", "user", CONFIG_FILE_INVALID_VALUE},
+  {"user=alice:secret:SUPER", "user", CONFIG_FILE_INVALID_VALUE},
+  {"user=alice:secret:\\x41DMIN! ", "user", CONFIG_FILE_INVALID_VALUE},
   {"user=alice:secret\\q", "user", CONFIG_FILE_INVALID_VALUE},
   {"user=alice:secret\\x00", "user", CONFIG_FILE_INVALID_VALUE},
   {"socks_port", "", CONFIG_FILE_SYNTAX_ERROR},
@@ -270,7 +313,7 @@ static const invalid_record invalid_records[] = {
 };
 
 START_TEST(test_load_failure_is_atomic) {
-  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged", ROLE_USER), AUTH_SUCCESS);
   server_config before = config_get();
   config_file_data out = {0};
   config_file_status actual_status =
@@ -294,11 +337,17 @@ START_TEST(test_load_failure_is_atomic) {
   ck_assert_ptr_eq(out.users.users, saved_users);
   ck_assert_uint_eq(out.users.count, 1);
   ck_assert_str_eq(out.users.users[0].username, "saved");
-  ck_assert_str_eq(out.users.users[0].password, "original");
+  ck_assert_str_eq(out.users.users[0].data.password, "original");
   server_config after = config_get();
   _assert_config_eq(&before, &after);
-  ck_assert_int_eq(auth_authenticate("live", "unchanged"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
+  ck_assert_int_eq(
+    auth_authenticate("live", "unchanged", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(
+    auth_authenticate("pending", "secret", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
   config_file_free(&out);
 }
 END_TEST
@@ -495,7 +544,10 @@ START_TEST(test_load_preserves_live_state) {
   ck_assert_int_eq(config_update(&out.settings), CONFIG_STARTUP_ONLY);
   server_config actual = config_get();
   ck_assert_uint_eq(actual.socks_port, CONFIG_DEFAULT_SOCKS_PORT);
-  ck_assert_int_eq(auth_authenticate("alice", "secret"), AUTH_USER_NOT_FOUND);
+  ck_assert_int_eq(
+    auth_authenticate("alice", "secret", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
   config_file_free(&out);
 }
 END_TEST
@@ -509,6 +561,7 @@ static Suite *_config_file_suite() {
   tcase_add_test(tc, test_partial_files_overlay_base);
   tcase_add_loop_test(tc, test_line_endings_and_whitespace, 0, 3);
   tcase_add_test(tc, test_escapes_and_literal_characters);
+  tcase_add_test(tc, test_user_roles);
   tcase_add_test(tc, test_escaped_backslash_before_user_separator);
   tcase_add_test(tc, test_all_credential_bytes);
   tcase_add_loop_test(tc, test_load_failure_is_atomic, 0, N(invalid_records));

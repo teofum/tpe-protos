@@ -38,7 +38,7 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 
 - Blank lines and lines whose first non-space/tab character is `#` are ignored.
 - Spaces and tabs around keys and values are trimmed. For user records, they
-  are also trimmed around each username and password.
+  are also trimmed around the username, password and role.
 - Comments must occupy a whole line. A `#` after `=` is part of the value.
 - Values are unquoted. Quote characters and additional `=` characters are
   literal parts of a value.
@@ -67,7 +67,7 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 | `relay_timeout_seconds` | `120` | Seconds of relay inactivity, 1–3600. Enforcement pending; intended to refresh on I/O progress in either direction. |
 | `log_enabled` | `true` | `true` or `false`. Access logger integration pending. |
 | `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. Logger integration pending. |
-| `user` | None | Repeatable `username:password` record. Each credential must contain 1–255 decoded bytes. |
+| `user` | None | Repeatable `username:password[:role]` record. Each credential must contain 1–255 decoded bytes. `role` is `USER` (default), `MONITOR` or `ADMIN`. |
 
 Use plain IPv4 or unbracketed IPv6 literals, for example `127.0.0.1` or `::1`.
 Address validation uses the platform's `inet_pton()`; it performs no hostname
@@ -77,10 +77,14 @@ validation does not open the path or create directories.
 
 ### Escaping and users
 
-The first unescaped colon separates a username from its password. Further
-colons may appear literally in the password. Escape a colon inside a username.
-Usernames are case-sensitive.
-These escapes are supported in values and both credentials:
+A user record contains one or two unescaped colons:
+`username:password[:role]`. The first separates the username from the password;
+the second separates the password from the role. A record with no colon, or with
+more than two unescaped colons, is a syntax error. Because a colon inside a
+password would be parsed as a separator, **all passwords containing a colon must
+escape it as `\:`**. Escape a colon inside a username the same way. Usernames are
+case-sensitive.
+These escapes are supported in values, both credentials, and the role:
 
 | File text | Decoded byte |
 | --- | --- |
@@ -99,15 +103,32 @@ For example:
 
 ```conf
 user=alice:replace-this-password
-user=ops\:east:pass:with\\backslashes
-user=\x20service\x20:\x20secret\x20
+user=ops\:east:pass\:with\\backslashes:MONITOR
+user=\x20service\x20:\x20secret\x20:ADMIN
+user=bob:regular-password
 log_path=logs/proxy\x20access.log
 ```
 
-The second username is `ops:east`; its password contains a colon and a literal
-backslash. The third username and password each begin and end with a space.
-The path contains an interior space. These records are examples, not built-in
-accounts.
+The second username is `ops:east`; its password contains a colon (escaped as
+`\:`) and a literal backslash, and its role is `MONITOR`. The third username and
+password each begin and end with a space, and its role is `ADMIN`. The fourth
+record omits the role and therefore uses `USER`. The path contains an interior
+space. These records are examples, not built-in accounts.
+
+### Roles
+
+Roles are ordered by increasing access level and stored as the admin protocol's
+`ROLE` field values:
+
+| Role name | Value | Access |
+| --- | --- | --- |
+| `USER` | `0x00` | SOCKS5 user/password authentication only. This is the default when a record omits the role. |
+| `MONITOR` | `0x01` | SOCKS5 plus read-only admin requests whose access level is `MONITOR`. |
+| `ADMIN` | `0x02` | SOCKS5 plus every admin request. |
+
+Role names are case-sensitive. The SOCKS5 server ignores the role: every user,
+including `USER`, can authenticate. The admin server, when implemented, will use
+`auth_authenticate()` with the minimum role required by each request.
 
 ## Startup API and precedence
 
@@ -164,8 +185,9 @@ if (status != CONFIG_STARTUP_SUCCESS) {
 This loads the sample through the API and overrides only its SOCKS port. All
 unmarked fields in `overrides.values` are ignored. To supply users, populate
 `overrides.users` with an `auth_user` array and set `overrides.user_count`;
-keep that array alive until the call returns. The initializer copies it into
-the live auth store.
+keep that array alive until the call returns. Each element holds the username
+plus a `user_data` value with the password and an `auth_role`. The initializer
+copies it into the live auth store.
 
 Initialize the stores explicitly with `config_init()` and `auth_init()` before
 calling the initializer. Call it once, with an empty auth store, before creating
@@ -202,15 +224,16 @@ live settings unchanged.
 | Handshake and relay buffer sizes | Allocations use the current global settings. Existing buffers keep their size and queued data. Relay buffers allocated after an update use the new size, including for sessions accepted earlier. |
 | Timeout settings | Stored in the global configuration. Connecting the timeout service remains pending. |
 | Log settings | Stored immediately. The future logger should read current settings for subsequent entries. |
-| Users/passwords | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
+| Users, passwords and roles | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
 
 Manage users directly through [auth_store.h](../src/server/auth_store.h):
-`auth_add_user()`, `auth_update_password()`, and `auth_delete_user()` return an
-`auth_result` that callers must check. `auth_get_users()` returns an owned,
-sorted snapshot; release it with `auth_free_users_snapshot()`. These operations
-remain available after `config_finish_startup()`. `config_init()` only resets
-server settings; initialize and shut down the auth store separately. Neither
-store automatically saves changes to disk.
+`auth_add_user()`, `auth_update_password()`, `auth_update_role()`, and
+`auth_delete_user()` return an `auth_result` that callers must check.
+`auth_get_users()` returns an owned, sorted snapshot; release it with
+`auth_free_users_snapshot()`. These operations remain available after
+`config_finish_startup()`. `config_init()` only resets server settings;
+initialize and shut down the auth store separately. Neither store automatically
+saves changes to disk.
 
 Editing the file does not automatically reload it. Runtime changes do not save
 automatically either. Use the runtime APIs for changes and an explicit save
@@ -248,11 +271,13 @@ client. A later live update is not part of an earlier captured snapshot.
 
 Saving writes the captured settings and users, including any CLI overrides or
 runtime changes present at capture time. It writes all scalar keys and the
-existing user array directly, escaping values for the loader. Users must already
-be valid, unique, and sorted by username, as they are in captured and loaded
-snapshots. The saver relies on those guarantees and leaves the snapshot
-unchanged. Original comments and layout are not preserved. Passwords are stored
-as plaintext; escaping is reversible.
+existing user array directly, escaping values for the loader. User records are
+written as `username:password:role`; colons in usernames and passwords are
+always escaped and the role name is written explicitly. Users must already be
+valid, unique, and sorted by username with a valid role, as they are in captured
+and loaded snapshots. The saver relies on those guarantees and leaves the
+snapshot unchanged. Original comments and layout are not preserved. Passwords
+are stored as plaintext; escaping is reversible.
 
 The saver checks arguments and server settings before creating a temporary file
 in the target directory. It writes the file with owner read/write permissions
