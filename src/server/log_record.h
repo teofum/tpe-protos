@@ -21,6 +21,7 @@ typedef enum {
   LOG_AUTH_OK = 0,
   LOG_AUTH_UNKNOWN_USER = 1,
   LOG_AUTH_BAD_PASSWORD = 2,
+  LOG_AUTH_INVALID_CREDENTIAL = 3,
 } log_auth_result;
 
 typedef enum {
