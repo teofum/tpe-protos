@@ -1,6 +1,7 @@
 #ifndef ADMIN_HEADER
 #define ADMIN_HEADER
 
+#include <server/auth_store.h>
 #include <shared/buffer.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
@@ -65,6 +66,10 @@ typedef struct asd_handshake asd_handshake;
 struct admin_session {
   i32 client_fd;
   buffer in, out;
+
+  // USER is invalid for an admin session, so 0x00 here effectively means "not
+  // authenticated"
+  auth_role authenticated_role;
 
   state_machine stm;
 
