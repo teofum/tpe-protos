@@ -1,6 +1,10 @@
 #include <string.h>
+#include <time.h>
 
 #include <server/config.h>
+
+#define MS_PER_SECOND 1000ull
+#define NS_PER_MS 1000000ull
 
 #include "access_log.h"
 
@@ -43,4 +47,62 @@ log_store_status access_log_flush() {
 
 void access_log_shutdown() {
   _close_store();
+}
+
+static u64 _wall_clock_ms() {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (u64) ts.tv_sec * MS_PER_SECOND + (u64) ts.tv_nsec / NS_PER_MS;
+}
+
+static log_auth_result _to_log_auth_result(auth_result result) {
+  switch (result) {
+  case AUTH_SUCCESS:
+    return LOG_AUTH_OK;
+  case AUTH_USER_NOT_FOUND:
+    return LOG_AUTH_UNKNOWN_USER;
+  case AUTH_PASSWD_INCORRECT:
+    return LOG_AUTH_BAD_PASSWORD;
+  default:
+    return LOG_AUTH_INVALID_CREDENTIAL;
+  }
+}
+
+log_store_status access_log_auth(const socks_access_info *access) {
+  log_record rec;
+  log_record_build_auth(
+    &rec,
+    access->session_id,
+    _wall_clock_ms(),
+    &access->client,
+    access->username,
+    _to_log_auth_result(access->auth_result)
+  );
+  return access_log_append(&rec);
+}
+
+static log_target _requested_target(const socks_access_info *access) {
+  if (access->requested_addr.type == S5ADDR_DNAME)
+    return log_target_from_fqdn(access->requested_fqdn, access->requested_port);
+  return log_target_from_address(&access->requested_addr);
+}
+
+log_store_status access_log_connect(
+  const socks_access_info *access,
+  const socks_address *connected,
+  socks_status status
+) {
+  log_target target = _requested_target(access);
+  log_record rec;
+  log_record_build_connect(
+    &rec,
+    access->session_id,
+    _wall_clock_ms(),
+    &access->client,
+    access->username,
+    &target,
+    connected,
+    status
+  );
+  return access_log_append(&rec);
 }
