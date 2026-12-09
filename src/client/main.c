@@ -22,6 +22,7 @@ int main(int argc, char *const *argv) {
     printf("user: ");
     in_len = getline(&input, &in_cap, stdin);
     assert(in_len != -1);
+    input[in_len - 1] = 0; // Remove newline
     valid_user = auth_credential_is_valid(input);
   }
   char *uname = safe_strdup(input);
@@ -30,6 +31,7 @@ int main(int argc, char *const *argv) {
     printf("password: ");
     in_len = getline(&input, &in_cap, stdin);
     assert(in_len != -1);
+    input[in_len - 1] = 0; // Remove newline
     valid_pass = auth_credential_is_valid(input);
   }
   char *passwd = safe_strdup(input);
