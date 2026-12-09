@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <sys/socket.h>
 
+#include <server/access_log.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -27,6 +28,7 @@ static socks_state _next_state(bool authenticated) {
 
 void sh_auth_reply_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
+  access_log_auth(&session->access);
 
   // Reset the output buffer
   buffer_reset(&session->hs_out);

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/socket.h>
 
+#include <server/access_log.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -51,10 +52,19 @@ static usize _build_reply(socks_session *session, u8 *write_ptr) {
   }
 }
 
+static const socks_address *_connected_address(const socks_session *session) {
+  return session->request_status == S5R_SUCCESS ? &session->addrs[0] : NULL;
+}
+
 /* -- Handlers -------------------------------------------------------------- */
 
 void sh_reply_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
+  access_log_connect(
+    &session->access,
+    _connected_address(session),
+    session->request_status
+  );
 
   // Reset the output buffer
   buffer_reset(&session->hs_out);

@@ -16,10 +16,17 @@
 static socks_session first, second;
 static int sockets[2];
 
+static void _disable_access_log() {
+  server_config cfg = config_get();
+  cfg.log_enabled = false;
+  ck_assert_int_eq(config_update(&cfg), CONFIG_SUCCESS);
+}
+
 static void _fixture_init() {
   first = second = (socks_session){.client_fd = -1, .remote_fd = -1};
   sockets[0] = sockets[1] = -1;
   config_init();
+  _disable_access_log();
   auth_init();
 }
 
