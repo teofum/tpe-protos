@@ -5,6 +5,8 @@
 #include <shared/netutils.h>
 
 #include "admin.h"
+#include "admin_handshake.h"
+#include "admin_handshake_reply.h"
 
 const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
 
@@ -70,9 +72,15 @@ static fd_handler session_handler = {
 static const state_def session_states[N_ADMIN_STATES] = {
   [AS_HANDSHAKE] = {
     .state = AS_HANDSHAKE,
+    .on_arrival = ash_handshake_begin,
+    .on_departure = ash_handshake_end,
+    .on_read_ready = ash_handshake_read,
   },
   [AS_HANDSHAKE_REPLY] = {
     .state = AS_HANDSHAKE_REPLY,
+    .on_arrival = ash_handshake_reply_begin,
+    .on_departure = ash_handshake_reply_end,
+    .on_write_ready = ash_handshake_reply_write,
   },
   [AS_REQUEST] = {
     .state = AS_REQUEST,
