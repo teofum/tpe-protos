@@ -64,6 +64,7 @@ typedef struct asd_handshake asd_handshake;
 
 struct admin_session {
   i32 client_fd;
+  buffer in, out;
 
   state_machine stm;
 

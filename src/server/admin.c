@@ -90,6 +90,11 @@ static const state_def session_states[N_ADMIN_STATES] = {
 static void session_destroy(admin_session *ses) {
   if (ses->client_fd != -1) close(ses->client_fd);
 
+  if (ses->in.data) free(ses->in.data);
+  ses->in = (buffer){0};
+  if (ses->out.data) free(ses->out.data);
+  ses->out = (buffer){0};
+
   free(ses);
 }
 
@@ -109,6 +114,10 @@ static admin_session *session_new(i32 client_fd, fd_selector s) {
     },
   };
   stm_init(&session->stm);
+
+  usize buf_size = config_get().handshake_buffer_size;
+  buffer_inita(&session->in, buf_size);
+  buffer_inita(&session->out, buf_size);
 
   // Register session with the selector
   selector_status ss =
