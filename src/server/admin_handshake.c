@@ -56,7 +56,7 @@ static bp_result _parse(buffer *input_buf, asd_handshake *sd) {
     usize left = ADMIN_MAGIC_LEN - sd->magic_read;
     res = bp_read_u8_array(input_buf, left, &read, sd->magic + sd->magic_read);
     sd->magic_read += read;
-    if (res == BP_NEED_MORE) break;
+    if (res == BP_NEED_MORE) return res;
     if (res != BP_OK) {
       sd->state = ERROR;
       break;
@@ -71,11 +71,13 @@ static bp_result _parse(buffer *input_buf, asd_handshake *sd) {
   case READ_ULEN: {
     res = bp_read_u8(input_buf, &sd->uname_len);
     if (res == BP_NEED_MORE) return res;
-    if (res != BP_OK || sd->uname_len == 0) {
+    if (res != BP_OK) {
+      sd->state = ERROR;
+    } else if (sd->uname_len == 0) {
       sd->state = REJECT;
-      break;
+    } else {
+      sd->state = READ_UNAME;
     }
-    sd->state = READ_UNAME;
     break;
   }
   case READ_UNAME: {
@@ -83,7 +85,7 @@ static bp_result _parse(buffer *input_buf, asd_handshake *sd) {
     usize left = sd->uname_len - sd->uname_read;
     res = bp_read_u8_array(input_buf, left, &read, sd->uname + sd->uname_read);
     sd->uname_read += read;
-    if (res == BP_NEED_MORE) break;
+    if (res == BP_NEED_MORE) return res;
     if (res != BP_OK) {
       sd->state = ERROR;
       break;
@@ -95,11 +97,13 @@ static bp_result _parse(buffer *input_buf, asd_handshake *sd) {
   case READ_PLEN: {
     res = bp_read_u8(input_buf, &sd->passwd_len);
     if (res == BP_NEED_MORE) return res;
-    if (res != BP_OK || sd->passwd_len == 0) {
+    if (res != BP_OK) {
+      sd->state = ERROR;
+    } else if (sd->passwd_len == 0) {
       sd->state = REJECT;
-      break;
+    } else {
+      sd->state = READ_PASSWD;
     }
-    sd->state = READ_PASSWD;
     break;
   }
   case READ_PASSWD: {
@@ -108,7 +112,7 @@ static bp_result _parse(buffer *input_buf, asd_handshake *sd) {
     res =
       bp_read_u8_array(input_buf, left, &read, sd->passwd + sd->passwd_read);
     sd->passwd_read += read;
-    if (res == BP_NEED_MORE) break;
+    if (res == BP_NEED_MORE) return res;
     if (res != BP_OK) {
       sd->state = ERROR;
       break;
@@ -190,7 +194,7 @@ admin_state ash_handshake_read(selector_key *key) {
   if (recvd <= 0) {
     // A cut request after a valid magic is malformed input. Before that, the
     // client is not speaking the admin protocol, so just close.
-    if (!sd->magic_valid) return AS_ERROR;
+    if (sd->state == READ_MAGIC) return AS_ERROR;
     session->request_status = AR_BAD_REQUEST;
     return AS_HANDSHAKE_REPLY;
   }
