@@ -27,7 +27,6 @@ typedef enum {
 
 struct asd_handshake {
   handshake_state state;
-  bool magic_valid;
   u8 magic[ADMIN_MAGIC_LEN], magic_read;
   u8 uname_len, uname_read;
   u8 passwd_len, passwd_read;
@@ -65,7 +64,6 @@ static bp_result _parse(buffer *input_buf, asd_handshake *sd) {
     if (memcmp(sd->magic, admin_magic, ADMIN_MAGIC_LEN) != 0) {
       sd->state = ERROR;
     } else {
-      sd->magic_valid = true;
       sd->state = READ_ULEN;
     }
     break;
