@@ -5,53 +5,19 @@
 
 #include "auth_store.h"
 
-static const char *const _role_names[] = {
-  [ROLE_USER] = "USER",
-  [ROLE_MONITOR] = "MONITOR",
-  [ROLE_ADMIN] = "ADMIN",
-};
-
 static map(char, user_data) _store;
-
-static bool _valid_credential(const char *value) {
-  usize length = strnlen(value, AUTH_MAX_CREDENTIAL_LENGTH + 1);
-  return length > 0 && length <= AUTH_MAX_CREDENTIAL_LENGTH;
-}
 
 // TODO: Consider migrating to asserts once all callers validate credentials.
 #define VALIDATE_CREDENTIALS(username, password)                               \
   do {                                                                         \
     if (!(username) || !(password)) return AUTH_INVALID_ARGUMENT;              \
-    if (!_valid_credential(username) || !_valid_credential(password)) {        \
+    if (                                                                       \
+      !auth_credential_is_valid(username) ||                                   \
+      !auth_credential_is_valid(password)                                      \
+    ) {                                                                        \
       return AUTH_INVALID_CREDENTIAL;                                          \
     }                                                                          \
   } while (0)
-
-bool auth_role_is_valid(auth_role role) {
-  return role >= ROLE_USER && role <= ROLE_ADMIN;
-}
-
-bool auth_role_parse(const char *name, auth_role *out_role) {
-  if (!name || !out_role) return false;
-  for (auth_role role = ROLE_USER; role <= ROLE_ADMIN; role++) {
-    if (strcmp(name, _role_names[role]) == 0) {
-      *out_role = role;
-      return true;
-    }
-  }
-  return false;
-}
-
-const char *auth_role_name(auth_role role) {
-  return auth_role_is_valid(role) ? _role_names[role] : NULL;
-}
-
-bool auth_role_allows(auth_role granted, auth_role required) {
-  if (!auth_role_is_valid(granted) || !auth_role_is_valid(required)) {
-    return false;
-  }
-  return granted >= required;
-}
 
 void auth_init() {
   map_init(&_store, hash_cstring, compare_cstring);
@@ -116,7 +82,7 @@ auth_result auth_update_password(const char *username, const char *password) {
 
 auth_result auth_update_role(const char *username, auth_role role) {
   if (!username) return AUTH_INVALID_ARGUMENT;
-  if (!_valid_credential(username)) return AUTH_INVALID_CREDENTIAL;
+  if (!auth_credential_is_valid(username)) return AUTH_INVALID_CREDENTIAL;
   if (!auth_role_is_valid(role)) return AUTH_INVALID_ARGUMENT;
 
   user_data *data = map_get(&_store, username);
@@ -130,7 +96,7 @@ auth_result auth_delete_user(const char *username) {
   // TODO: Consider asserts for NULL or usernames longer than 255 bytes;
   // these indicate bugs in the caller.
   if (!username) return AUTH_INVALID_ARGUMENT;
-  if (!_valid_credential(username)) return AUTH_INVALID_CREDENTIAL;
+  if (!auth_credential_is_valid(username)) return AUTH_INVALID_CREDENTIAL;
 
   return map_delete(&_store, username) ? AUTH_SUCCESS : AUTH_USER_NOT_FOUND;
 }
