@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/session_access.h>
 #include <server/session_buffers.h>
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
@@ -173,7 +174,8 @@ static void session_destroy(socks_session *ses) {
   free(ses);
 }
 
-static socks_session *session_new(i32 client_fd, fd_selector s) {
+static socks_session *
+session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
   // Set the client socket to nonblocking
   if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
@@ -189,6 +191,7 @@ static socks_session *session_new(i32 client_fd, fd_selector s) {
       .states = session_states,
     },
   };
+  session_access_init(&session->access, session_access_next_id(), client_addr);
   socks_session_init_buffers(session);
   stm_init(&session->stm);
 
@@ -234,7 +237,7 @@ static void passive_accept(selector_key *key) {
   if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
   // session_new takes ownership of client_fd, including registration failure.
-  session_new(client_fd, key->s);
+  session_new(client_fd, (struct sockaddr *) &client_addr, key->s);
   return;
 
 on_error:

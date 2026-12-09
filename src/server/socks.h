@@ -91,6 +91,8 @@ typedef struct sd_connect sd_connect;
 typedef struct sd_relay sd_relay;
 
 typedef struct {
+  u64 session_id;
+  socks_address client;
   char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
   auth_result auth_result;
   socks_address requested_addr;
