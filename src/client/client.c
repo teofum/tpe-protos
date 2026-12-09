@@ -76,12 +76,12 @@ admin_status cl_connect(client *cli, const char *uname, const char *passwd) {
   cur += ADMIN_MAGIC_LEN;
 
   u8 ulen = strlen(uname);
-  write_ptr[cur] = ulen;
+  write_ptr[cur++] = ulen;
   strncpy((char *) write_ptr + cur, uname, ulen);
   cur += ulen;
 
   u8 plen = strlen(passwd);
-  write_ptr[cur] = plen;
+  write_ptr[cur++] = plen;
   strncpy((char *) write_ptr + cur, passwd, plen);
   cur += plen;
 
@@ -99,6 +99,7 @@ admin_status cl_connect(client *cli, const char *uname, const char *passwd) {
     isize recvd = bp_recv(&cli->in, cli->fd);
     if (recvd == -1) assert(false);
     if (recvd == 0) assert(false);
+    total_recvd += recvd;
   }
 
   u8 *read_ptr = buffer_read_ptr(&cli->in, &avail);
