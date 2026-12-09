@@ -91,7 +91,7 @@ i32 main(i32 argc, char *const *argv) {
 
   // Admin server
   admin_server *asrv = admin_init(s);
-  if (!srv) {
+  if (!asrv) {
     perror("could not start admin listener");
     socks_shutdown(srv);
     selector_destroy(s);
