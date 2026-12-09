@@ -1,3 +1,4 @@
+#include "server/admin.h"
 #include <stdio.h>
 #include <string.h>
 #include <sys/signal.h>
@@ -85,7 +86,19 @@ i32 main(i32 argc, char *const *argv) {
     auth_shutdown();
     return 1;
   }
+
   config_finish_startup();
+
+  // Admin server
+  admin_server *asrv = admin_init(s);
+  if (!srv) {
+    perror("could not start admin listener");
+    socks_shutdown(srv);
+    selector_destroy(s);
+    selector_close();
+    auth_shutdown();
+    return 1;
+  }
 
   // Run the server
   while (!exit_requested) {
@@ -97,6 +110,7 @@ i32 main(i32 argc, char *const *argv) {
   }
 
   // Shutdown
+  admin_shutdown(asrv);
   socks_shutdown(srv);
   selector_destroy(s);
   selector_close();
