@@ -43,6 +43,7 @@ static void report_startup_error(
 
 i32 main(i32 argc, char *const *argv) {
   i32 ret = 0;
+  server_signals_install();
 
   // CLI handoff once args.c/args.h are integrated: call parse_args
   // before initialization and adapt its result to options below. The parser
