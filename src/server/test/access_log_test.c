@@ -1,8 +1,10 @@
+#include <arpa/inet.h>
 #include <check.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "../access_log.c"
@@ -20,6 +22,14 @@
 #define HEADER_SIZE ((off_t) sizeof(log_file_header))
 #define ONE_RECORD 1u
 #define NO_RECORDS 0u
+#define FIRST_INDEX 0u
+#define FIRST_CASE 0
+#define INET_PTON_SUCCESS 1
+#define CLIENT_IPV4 "10.0.0.7"
+#define CLIENT_PORT 51000u
+#define TARGET_FQDN "example.com"
+#define TARGET_IPV4 "93.184.216.34"
+#define TARGET_PORT 443u
 
 typedef struct {
   char dir[sizeof TEMP_DIR_TEMPLATE];
@@ -195,6 +205,185 @@ START_TEST(test_shutdown_flushes_pending_records) {
 }
 END_TEST
 
+static socks_address _make_ipv4_address(const char *ip, u16 port) {
+  socks_address a = {.type = S5ADDR_IPV4};
+  a.ipv4.sin_family = AF_INET;
+  a.ipv4.sin_port = htons(port);
+  ck_assert_int_eq(inet_pton(AF_INET, ip, &a.ipv4.sin_addr), INET_PTON_SUCCESS);
+  return a;
+}
+
+static socks_access_info _make_access(auth_result result) {
+  socks_access_info access;
+  memset(&access, 0, sizeof access);
+  access.session_id = SESSION_ID;
+  access.client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  snprintf(access.username, sizeof access.username, "%s", USERNAME);
+  access.auth_result = result;
+  return access;
+}
+
+static log_record _read_single_record(const char *path) {
+  log_store *store = log_store_open(path, NULL);
+  ck_assert_ptr_nonnull(store);
+  ck_assert_uint_eq(log_store_record_count(store), ONE_RECORD);
+  log_record rec;
+  ck_assert_int_eq(log_store_read(store, FIRST_INDEX, &rec), LOG_STORE_OK);
+  log_store_close(store);
+  return rec;
+}
+
+START_TEST(test_auth_event_records_session_user_and_client) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_access(AUTH_SUCCESS);
+
+  ck_assert_int_eq(access_log_auth(&access), LOG_STORE_OK);
+  access_log_shutdown();
+
+  log_record rec = _read_single_record(t.first);
+  ck_assert_uint_eq(rec.header.type, LOG_TYPE_AUTH);
+  ck_assert_uint_eq(rec.header.session_id, SESSION_ID);
+  ck_assert_str_eq(rec.auth.username, USERNAME);
+  ck_assert_uint_eq(rec.auth.client.atype, S5ADDR_IPV4);
+  ck_assert_uint_eq(rec.auth.client.port, CLIENT_PORT);
+  ck_assert_uint_eq(rec.auth.result, LOG_AUTH_OK);
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
+static const auth_result AUTH_RESULTS[] = {
+  AUTH_SUCCESS,
+  AUTH_USER_NOT_FOUND,
+  AUTH_PASSWD_INCORRECT,
+  AUTH_INVALID_CREDENTIAL,
+};
+
+static const log_auth_result EXPECTED_LOG_RESULTS[] = {
+  LOG_AUTH_OK,
+  LOG_AUTH_UNKNOWN_USER,
+  LOG_AUTH_BAD_PASSWORD,
+  LOG_AUTH_INVALID_CREDENTIAL,
+};
+
+#define AUTH_RESULT_CASES (sizeof AUTH_RESULTS / sizeof *AUTH_RESULTS)
+
+START_TEST(test_auth_event_maps_auth_result) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_access(AUTH_RESULTS[_i]);
+
+  access_log_auth(&access);
+  access_log_shutdown();
+
+  ck_assert_uint_eq(
+    _read_single_record(t.first).auth.result,
+    EXPECTED_LOG_RESULTS[_i]
+  );
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
+START_TEST(test_auth_event_uses_current_time) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_access(AUTH_SUCCESS);
+
+  u64 before = _wall_clock_ms();
+  access_log_auth(&access);
+  u64 after = _wall_clock_ms();
+  access_log_shutdown();
+
+  u64 logged = _read_single_record(t.first).header.timestamp_ms;
+  ck_assert_uint_ge(logged, before);
+  ck_assert_uint_le(logged, after);
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
+static socks_access_info _make_fqdn_request_access(void) {
+  socks_access_info access = _make_access(AUTH_SUCCESS);
+  access.requested_addr.type = S5ADDR_DNAME;
+  snprintf(
+    access.requested_fqdn,
+    sizeof access.requested_fqdn,
+    "%s",
+    TARGET_FQDN
+  );
+  access.requested_port = TARGET_PORT;
+  return access;
+}
+
+START_TEST(test_connect_event_records_requested_fqdn_and_connected_ip) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_fqdn_request_access();
+  socks_address connected = _make_ipv4_address(TARGET_IPV4, TARGET_PORT);
+
+  ck_assert_int_eq(
+    access_log_connect(&access, &connected, S5R_SUCCESS),
+    LOG_STORE_OK
+  );
+  access_log_shutdown();
+
+  log_record rec = _read_single_record(t.first);
+  ck_assert_uint_eq(rec.header.type, LOG_TYPE_CONNECT);
+  ck_assert_uint_eq(rec.header.session_id, SESSION_ID);
+  ck_assert_str_eq(rec.connect.username, USERNAME);
+  ck_assert_uint_eq(rec.connect.status, S5R_SUCCESS);
+  ck_assert_uint_eq(rec.connect.target.atype, S5ADDR_DNAME);
+  ck_assert_str_eq(rec.connect.target.fqdn, TARGET_FQDN);
+  ck_assert_uint_eq(rec.connect.target.port, TARGET_PORT);
+  ck_assert_uint_eq(rec.connect.connected.atype, S5ADDR_IPV4);
+  ck_assert_mem_eq(
+    rec.connect.connected.addr,
+    &connected.ipv4.sin_addr,
+    IPV4_LEN
+  );
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
+START_TEST(test_connect_event_records_requested_ip_target) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_access(AUTH_SUCCESS);
+  access.requested_addr = _make_ipv4_address(TARGET_IPV4, TARGET_PORT);
+  access.requested_port = TARGET_PORT;
+
+  access_log_connect(&access, &access.requested_addr, S5R_SUCCESS);
+  access_log_shutdown();
+
+  log_record rec = _read_single_record(t.first);
+  ck_assert_uint_eq(rec.connect.target.atype, S5ADDR_IPV4);
+  ck_assert_uint_eq(rec.connect.target.port, TARGET_PORT);
+  ck_assert_mem_eq(
+    rec.connect.target.ip,
+    &access.requested_addr.ipv4.sin_addr,
+    IPV4_LEN
+  );
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
+START_TEST(test_connect_event_failure_has_no_connected_address) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_fqdn_request_access();
+
+  access_log_connect(&access, NULL, S5R_UNREACHABLE_HOST);
+  access_log_shutdown();
+
+  log_record rec = _read_single_record(t.first);
+  ck_assert_uint_eq(rec.connect.status, S5R_UNREACHABLE_HOST);
+  ck_assert_str_eq(rec.connect.target.fqdn, TARGET_FQDN);
+  log_endpoint empty;
+  memset(&empty, 0, sizeof empty);
+  ck_assert_mem_eq(&rec.connect.connected, &empty, sizeof empty);
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
 Suite *access_log_suite(void) {
   Suite *s = suite_create("access_log");
   TCase *tc = tcase_create("core");
@@ -207,6 +396,20 @@ Suite *access_log_suite(void) {
   tcase_add_test(tc, test_path_change_sends_new_records_to_new_file);
   tcase_add_test(tc, test_path_change_to_unusable_path_reports_error);
   tcase_add_test(tc, test_shutdown_flushes_pending_records);
+  tcase_add_test(tc, test_auth_event_records_session_user_and_client);
+  tcase_add_loop_test(
+    tc,
+    test_auth_event_maps_auth_result,
+    0,
+    AUTH_RESULT_CASES
+  );
+  tcase_add_test(tc, test_auth_event_uses_current_time);
+  tcase_add_test(
+    tc,
+    test_connect_event_records_requested_fqdn_and_connected_ip
+  );
+  tcase_add_test(tc, test_connect_event_records_requested_ip_target);
+  tcase_add_test(tc, test_connect_event_failure_has_no_connected_address);
   suite_add_tcase(s, tc);
   return s;
 }
