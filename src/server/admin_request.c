@@ -194,8 +194,24 @@ void ash_request_begin(u32 state, selector_key *key) {
   // Reset request status
   session->request_status = AR_SUCCESS;
 
-  // Notify read interest
-  selector_set_interest_key(key, OP_READ);
+  // Parse any data that might already be in the buffer from a pipelined request
+  asd_request *sd = session->state_data.request;
+
+  // Parse available data. Stop after reading DLEN bytes and leave buffer intact
+  // as it might have other pipelined requests
+  while (buffer_can_read(&session->in) && sd->data_read < sd->data_len) {
+    bp_result res = _parse(&session->in, session);
+    if (res == BP_NEED_MORE) break;
+    if (sd->state >= HANDLE_METHOD) break;
+  }
+
+  if (sd->state >= HANDLE_METHOD) {
+    // Notify write interest; we use the write handler to dispatch request
+    selector_set_interest_key(key, OP_WRITE);
+  } else {
+    // Notify read interest
+    selector_set_interest_key(key, OP_READ);
+  }
 }
 
 void ash_request_end(u32 state, selector_key *key) {
@@ -227,6 +243,19 @@ admin_state ash_request_read(selector_key *key) {
     if (sd->state >= HANDLE_METHOD) break;
   }
 
+  if (sd->state >= HANDLE_METHOD) {
+    // Notify write interest; we use the write handler to dispatch request
+    selector_set_interest_key(key, OP_WRITE);
+  }
+  return AS_REQUEST;
+}
+
+admin_state ash_request_write(selector_key *key) {
+  admin_session *session = get_admin_session(key);
+  asd_request *sd = session->state_data.request;
+
+  selector_set_interest_key(key, OP_NOOP);
+
   switch (sd->state) {
   case HANDLE_METHOD:
     if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
@@ -240,13 +269,8 @@ admin_state ash_request_read(selector_key *key) {
     session->request_status = AR_SERVFAIL;
     return AS_RESPONSE;
   default:
-    return AS_REQUEST;
+    assert(false); // We shouldn't be here
   }
-}
-
-admin_state ash_request_write(selector_key *key) {
-  // TODO
-  return AS_ERROR;
 }
 
 admin_state ash_request_block(selector_key *key) {

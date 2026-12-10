@@ -64,8 +64,8 @@ void ash_response_begin(u32 state, selector_key *key) {
   memcpy(write_ptr + 2, &dlen_net, sizeof(u32));
   buffer_write_adv(&session->out, 2 + sizeof(u32));
 
-  // Notify read interest
-  selector_set_interest_key(key, OP_READ);
+  // Notify write interest
+  selector_set_interest_key(key, OP_WRITE);
 }
 
 void ash_response_end(u32 state, selector_key *key) {
