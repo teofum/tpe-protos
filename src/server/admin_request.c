@@ -121,6 +121,8 @@ static admin_state _handle_method(admin_session *session, fd_selector s) {
       session->request_status = AR_SERVFAIL;
       return AS_RESPONSE;
     }
+
+    pthread_detach(thread);
     return AS_REQUEST;
   }
   }
@@ -152,6 +154,8 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
     if (res == BP_NEED_MORE) return res;
     if (res != BP_OK || sd->data_len > DLEN_MAX) {
       sd->state = ERROR;
+    } else if (sd->data_len == 0) {
+      sd->state = HANDLE_METHOD;
     } else {
       // If allocation fails, respond AR_SERVFAIL
       sd->data = calloc(1, sd->data_len);
@@ -229,10 +233,7 @@ admin_state ash_request_read(selector_key *key) {
   if (recvd < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
     return AS_REQUEST;
   }
-  if (recvd <= 0) {
-    session->request_status = AR_BAD_REQUEST;
-    return AS_RESPONSE;
-  }
+  if (recvd <= 0) return AS_ERROR;
 
   // Parse available data. Stop after reading DLEN bytes and leave buffer intact
   // as it might have other pipelined requests

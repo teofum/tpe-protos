@@ -93,9 +93,11 @@ admin_state ash_response_write(selector_key *key) {
     u8 *write_ptr = buffer_write_ptr(&session->out, &avail);
     usize write_size = min(avail, left);
 
-    memcpy(write_ptr, session->response_data.data, write_size);
+    u8 *read_ptr = session->response_data.data + sd->response_bytes_buffered;
+    memcpy(write_ptr, read_ptr, write_size);
     buffer_write_adv(&session->out, write_size);
 
+    sd->response_bytes_buffered += write_size;
     res_buffered = write_size == left;
   }
 
