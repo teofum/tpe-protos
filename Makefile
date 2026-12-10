@@ -87,6 +87,7 @@ CONFIG_TEST_HEADERS = $(wildcard $(SRC_DIR)/server/test/*.h)
 
 CONFIG_TEST_DEPS = $(CONFIG_TEST_HEADERS) $(SRC_DIR)/server/config.c $(SRC_DIR)/server/config.h \
 	$(SRC_DIR)/server/auth_store.c $(SRC_DIR)/server/auth_store.h \
+	$(SRC_DIR)/shared/auth.c $(SRC_DIR)/shared/auth.h \
 	$(SRC_DIR)/shared/hash_map.c $(SRC_DIR)/shared/hash_map.h \
 	$(SRC_DIR)/shared/mem.c $(SRC_DIR)/shared/mem.h
 

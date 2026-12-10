@@ -36,6 +36,7 @@ typedef struct admin_server admin_server;
  * corresponding state.
  */
 typedef struct asd_handshake asd_handshake;
+typedef struct asd_request asd_request;
 
 struct admin_session {
   i32 client_fd;
@@ -49,17 +50,14 @@ struct admin_session {
 
   admin_method request_method;
   admin_status request_status;
+  usize response_dlen;
   union {
-    union {
-      void *dummy; // TODO replace with actual data struct pointers
-    } request_data;
-    union {
-      void *dummy; // TODO replace with actual data struct pointers
-    } response_data;
-  };
+    void *dummy; // TODO replace with actual data struct pointers
+  } response_data;
 
   union {
     asd_handshake *handshake;
+    asd_request *request;
   } state_data;
 };
 
