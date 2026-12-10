@@ -1,6 +1,7 @@
 #ifndef ADMIN_HEADER
 #define ADMIN_HEADER
 
+#include "server/metrics_store.h"
 #include <server/auth_store.h>
 #include <shared/admin_types.h>
 #include <shared/buffer.h>
@@ -52,7 +53,7 @@ struct admin_session {
   admin_status request_status;
   usize response_dlen;
   union {
-    void *dummy; // TODO replace with actual data struct pointers
+    metrics_snapshot *stats;
   } response_data;
 
   union {

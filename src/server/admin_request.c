@@ -1,10 +1,12 @@
 #include <assert.h>
 #include <errno.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <server/admin.h>
 #include <server/auth_store.h>
+#include <server/metrics_store.h>
 #include <shared/admin_types.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -29,6 +31,12 @@ typedef struct {
   ar_method_handler_type type;
   ar_method_handler_fn fn;
 } ar_method_handler;
+
+typedef struct {
+  ar_method_handler_fn fn;
+  admin_session *session;
+  fd_selector s;
+} ar_thread_data;
 
 /* -- Internal state -------------------------------------------------------- */
 
@@ -63,7 +71,8 @@ static void _sd_destroy(asd_request *sd) {
 /* -- Method handlers ------------------------------------------------------- */
 
 static admin_status _mh_stats(admin_session *session) {
-  // TODO
+  session->response_data.stats = new(metrics_snapshot);
+  *session->response_data.stats = met_get();
   return AR_SUCCESS;
 }
 
@@ -76,7 +85,19 @@ static bool _is_handled(admin_method method) {
   return _method_dispatch[method].fn != NULL;
 }
 
-static admin_state _handle_method(admin_session *session) {
+static void *_thread_handler(void *data) {
+  ar_thread_data *td = (ar_thread_data *) data;
+  ar_method_handler_fn handler_fn = td->fn;
+  admin_session *session = td->session;
+  fd_selector s = td->s;
+  free(data);
+
+  session->request_status = handler_fn(session);
+  selector_notify_block(s, session->client_fd);
+  return NULL;
+}
+
+static admin_state _handle_method(admin_session *session, fd_selector s) {
   ar_method_handler handler = _method_dispatch[session->request_method];
   assert(handler.fn);
 
@@ -84,10 +105,23 @@ static admin_state _handle_method(admin_session *session) {
   case MH_BLOCKING:
     session->request_status = handler.fn(session);
     return AS_RESPONSE;
-  case MH_THREADED:
-    // TODO
-    session->request_status = AR_SERVFAIL; // Not implemented
-    return AS_RESPONSE;
+  case MH_THREADED: {
+    ar_thread_data *thread_data = new(ar_thread_data);
+    *thread_data = (ar_thread_data){
+      .fn = handler.fn,
+      .session = session,
+      .s = s,
+    };
+
+    pthread_t thread;
+    i32 res = pthread_create(&thread, NULL, _thread_handler, thread_data);
+    if (res != 0) {
+      free(thread_data);
+      session->request_status = AR_SERVFAIL;
+      return AS_RESPONSE;
+    }
+    return AS_REQUEST;
+  }
   }
   assert(false); // Unreachable
 }
@@ -192,7 +226,7 @@ admin_state ash_request_read(selector_key *key) {
   switch (sd->state) {
   case HANDLE_METHOD:
     if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
-    return _handle_method(session);
+    return _handle_method(session, key->s);
   case DONE:
     return AS_RESPONSE;
   case REJECT:
@@ -204,4 +238,8 @@ admin_state ash_request_read(selector_key *key) {
   default:
     return AS_REQUEST;
   }
+}
+
+admin_state ash_request_block(selector_key *key) {
+  return AS_RESPONSE;
 }
