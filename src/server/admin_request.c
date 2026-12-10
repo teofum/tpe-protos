@@ -14,6 +14,8 @@
 
 #include "admin_request.h"
 
+#define DLEN_MAX 1024 * 1024 // 1MB
+
 /* -- Types ----------------------------------------------------------------- */
 
 typedef enum {
@@ -21,9 +23,11 @@ typedef enum {
   MH_THREADED, // Handler runs in a thread, useful for potentially slow ops
 } ar_method_handler_type;
 
+typedef admin_status (*ar_method_handler_fn)(admin_session *);
+
 typedef struct {
   ar_method_handler_type type;
-  admin_status (*fn)(admin_session *);
+  ar_method_handler_fn fn;
 } ar_method_handler;
 
 /* -- Internal state -------------------------------------------------------- */
@@ -52,6 +56,7 @@ static asd_request *_sd_init() {
 
 static void _sd_destroy(asd_request *sd) {
   if (!sd) return;
+  if (sd->data) free(sd->data);
   free(sd);
 }
 
@@ -110,10 +115,9 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
   case READ_DLEN: {
     res = bp_read_u32(input_buf, &sd->data_len);
     if (res == BP_NEED_MORE) return res;
-    if (res != BP_OK) {
+    if (res != BP_OK || sd->data_len > DLEN_MAX) {
       sd->state = ERROR;
     } else {
-      // TODO max value on DLEN
       // If allocation fails, respond AR_SERVFAIL
       sd->data = calloc(1, sd->data_len);
       sd->state = sd->data != NULL ? READ_DATA : ERROR;
