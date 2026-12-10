@@ -94,6 +94,8 @@ static void *_thread_handler(void *data) {
   free(data);
 
   session->request_status = handler_fn(session);
+  // TODO: Handle selector_notify_block failure; the session would otherwise be
+  // left with no interest and never resume.
   selector_notify_block(s, session->client_fd);
   return NULL;
 }
