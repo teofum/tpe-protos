@@ -71,6 +71,7 @@ static void _sd_destroy(asd_request *sd) {
 /* -- Method handlers ------------------------------------------------------- */
 
 static admin_status _mh_stats(admin_session *session) {
+  session->response_dlen = sizeof(metrics_snapshot);
   session->response_data.stats = new(metrics_snapshot);
   *session->response_data.stats = met_get();
   return AR_SUCCESS;
@@ -190,6 +191,9 @@ void ash_request_begin(u32 state, selector_key *key) {
   assert(session->state_data.request == NULL);
   session->state_data.request = _sd_init();
 
+  // Reset request status
+  session->request_status = AR_SUCCESS;
+
   // Notify read interest
   selector_set_interest_key(key, OP_READ);
 }
@@ -238,6 +242,11 @@ admin_state ash_request_read(selector_key *key) {
   default:
     return AS_REQUEST;
   }
+}
+
+admin_state ash_request_write(selector_key *key) {
+  // TODO
+  return AS_ERROR;
 }
 
 admin_state ash_request_block(selector_key *key) {

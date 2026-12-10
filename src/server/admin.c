@@ -1,12 +1,14 @@
 #include <errno.h>
 
+#include <server/admin_handshake.h>
+#include <server/admin_handshake_reply.h>
+#include <server/admin_request.h>
+#include <server/admin_response.h>
 #include <server/config.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
 
 #include "admin.h"
-#include "admin_handshake.h"
-#include "admin_handshake_reply.h"
 
 const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
 
@@ -84,9 +86,17 @@ static const state_def session_states[N_ADMIN_STATES] = {
   },
   [AS_REQUEST] = {
     .state = AS_REQUEST,
+    .on_arrival = ash_request_begin,
+    .on_departure = ash_request_end,
+    .on_read_ready = ash_request_read,
+    .on_write_ready = ash_request_write,
+    .on_block_ready = ash_request_block,
   },
   [AS_RESPONSE] = {
     .state = AS_RESPONSE,
+    .on_arrival = ash_response_begin,
+    .on_departure = ash_response_end,
+    .on_write_ready = ash_response_write,
   },
   [AS_ERROR] = { .state = AS_ERROR },
   [AS_DONE] = { .state = AS_DONE },
