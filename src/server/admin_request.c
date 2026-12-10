@@ -199,10 +199,9 @@ void ash_request_begin(u32 state, selector_key *key) {
 
   // Parse available data. Stop after reading DLEN bytes and leave buffer intact
   // as it might have other pipelined requests
-  while (buffer_can_read(&session->in) && sd->data_read < sd->data_len) {
+  while (buffer_can_read(&session->in) && sd->state < HANDLE_METHOD) {
     bp_result res = _parse(&session->in, session);
     if (res == BP_NEED_MORE) break;
-    if (sd->state >= HANDLE_METHOD) break;
   }
 
   if (sd->state >= HANDLE_METHOD) {
@@ -237,10 +236,9 @@ admin_state ash_request_read(selector_key *key) {
 
   // Parse available data. Stop after reading DLEN bytes and leave buffer intact
   // as it might have other pipelined requests
-  while (buffer_can_read(&session->in) && sd->data_read < sd->data_len) {
+  while (buffer_can_read(&session->in) && sd->state < HANDLE_METHOD) {
     bp_result res = _parse(&session->in, session);
     if (res == BP_NEED_MORE) return AS_REQUEST;
-    if (sd->state >= HANDLE_METHOD) break;
   }
 
   if (sd->state >= HANDLE_METHOD) {
