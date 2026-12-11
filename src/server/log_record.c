@@ -126,3 +126,12 @@ void log_record_build_close(
   if (target) rec->close.target = *target;
   if (transfer) rec->close.transfer = *transfer;
 }
+
+const char *log_record_username(const log_record *rec) {
+  switch (rec->header.type) {
+  case LOG_TYPE_AUTH:
+    return rec->auth.username;
+  default:
+    return NULL;
+  }
+}

@@ -22,6 +22,8 @@
 #define WHOLE_LOG_FROM_MS 0u
 #define WHOLE_LOG_BEFORE_MS UINT64_MAX
 #define NO_RECORDS 0u
+#define FIRST_USERNAME "alice"
+#define SECOND_USERNAME "bob"
 #define TYPE_MASK_WIDTH_BITS                                                   \
   (sizeof(((log_query_filter *) NULL)->type_mask) * CHAR_BIT)
 #define TYPE_ALIASING_CONNECT_BIT (TYPE_MASK_WIDTH_BITS + LOG_TYPE_CONNECT)
@@ -70,6 +72,21 @@ static void _write_auth_and_connect_records(const char *path) {
   log_store *store = log_store_open(path, NULL);
   _append_record_of_type(store, LOG_TYPE_AUTH);
   _append_record_of_type(store, LOG_TYPE_CONNECT);
+  log_store_close(store);
+}
+
+static void _append_auth_for_user(log_store *store, const char *username) {
+  log_record rec;
+  memset(&rec, 0, sizeof rec);
+  rec.header.type = LOG_TYPE_AUTH;
+  snprintf(rec.auth.username, sizeof rec.auth.username, "%s", username);
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+}
+
+static void _write_auth_for_two_users(const char *path) {
+  log_store *store = log_store_open(path, NULL);
+  _append_auth_for_user(store, FIRST_USERNAME);
+  _append_auth_for_user(store, SECOND_USERNAME);
   log_store_close(store);
 }
 
@@ -148,12 +165,37 @@ START_TEST(test_query_type_filter_rejects_type_beyond_mask_width) {
 }
 END_TEST
 
+START_TEST(test_query_filters_by_username) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_for_two_users(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_query_filter filter = {
+    .from_ms = WHOLE_LOG_FROM_MS,
+    .before_ms = WHOLE_LOG_BEFORE_MS,
+    .username = SECOND_USERNAME,
+  };
+  log_record results[RESULT_CAPACITY];
+  log_query_page page;
+
+  ck_assert_int_eq(
+    log_query_run(reader, &filter, results, RESULT_CAPACITY, &page),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(page.count, ONE_RECORD);
+  ck_assert_str_eq(results[FIRST_RESULT].auth.username, SECOND_USERNAME);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_query");
   TCase *tc = tcase_create("log_query");
   tcase_add_test(tc, test_query_returns_records_inside_time_range);
   tcase_add_test(tc, test_query_filters_by_record_type);
   tcase_add_test(tc, test_query_type_filter_rejects_type_beyond_mask_width);
+  tcase_add_test(tc, test_query_filters_by_username);
   suite_add_tcase(s, tc);
   return s;
 }

@@ -1,4 +1,5 @@
 #include <limits.h>
+#include <string.h>
 
 #include "log_query.h"
 
@@ -14,6 +15,24 @@ u32 log_query_type_bit(log_type type) {
 static bool _matches_type(const log_query_filter *filter, u8 type) {
   return filter->type_mask == LOG_QUERY_ALL_TYPES ||
          (filter->type_mask & log_query_type_bit(type));
+}
+
+static bool _has_username_filter(const log_query_filter *filter) {
+  return filter->username[0] != '\0';
+}
+
+static bool
+_matches_username(const log_query_filter *filter, const log_record *rec) {
+  if (!_has_username_filter(filter)) return true;
+  const char *username = log_record_username(rec);
+  return username &&
+         strncmp(username, filter->username, LOG_USERNAME_CAPACITY) == 0;
+}
+
+static bool
+_matches_filter(const log_query_filter *filter, const log_record *rec) {
+  return _matches_type(filter, rec->header.type) &&
+         _matches_username(filter, rec);
 }
 
 log_store_status log_query_run(
@@ -35,7 +54,7 @@ log_store_status log_query_run(
     status = log_reader_read(reader, index, &rec);
     if (status != LOG_STORE_OK) return status;
     if (rec.header.timestamp_ms >= filter->before_ms) break;
-    if (_matches_type(filter, rec.header.type)) out[page->count++] = rec;
+    if (_matches_filter(filter, &rec)) out[page->count++] = rec;
   }
   return LOG_STORE_OK;
 }

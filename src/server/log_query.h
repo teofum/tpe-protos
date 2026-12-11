@@ -10,6 +10,7 @@ typedef struct {
   u64 from_ms;
   u64 before_ms;
   u32 type_mask;
+  char username[LOG_USERNAME_CAPACITY];
 } log_query_filter;
 
 typedef struct {
