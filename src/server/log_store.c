@@ -215,6 +215,13 @@ log_reader *log_reader_open(const char *path, log_store_status *status) {
     return NULL;
   }
 
+  log_file_header expected = _make_file_header();
+  if (!_file_starts_with(fd, &expected, sizeof expected)) {
+    close(fd);
+    *status = LOG_STORE_BAD_HEADER;
+    return NULL;
+  }
+
   struct stat st;
   fstat(fd, &st);
 
