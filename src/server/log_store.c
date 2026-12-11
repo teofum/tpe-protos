@@ -210,6 +210,11 @@ struct log_reader {
 
 log_reader *log_reader_open(const char *path, log_store_status *status) {
   i32 fd = open(path, O_RDONLY);
+  if (fd == -1) {
+    *status = LOG_STORE_IO_ERROR;
+    return NULL;
+  }
+
   struct stat st;
   fstat(fd, &st);
 

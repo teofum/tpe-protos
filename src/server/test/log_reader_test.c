@@ -58,10 +58,24 @@ START_TEST(test_reader_counts_only_flushed_records) {
 }
 END_TEST
 
+START_TEST(test_reader_open_fails_when_file_is_missing) {
+  temp_log_path t = _make_temp_log_path();
+
+  log_store_status status;
+  log_reader *reader = log_reader_open(t.path, &status);
+
+  ck_assert_ptr_null(reader);
+  ck_assert_int_eq(status, LOG_STORE_IO_ERROR);
+
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
   tcase_add_test(tc, test_reader_counts_only_flushed_records);
+  tcase_add_test(tc, test_reader_open_fails_when_file_is_missing);
   suite_add_tcase(s, tc);
   return s;
 }
