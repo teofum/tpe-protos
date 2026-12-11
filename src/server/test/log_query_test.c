@@ -18,6 +18,8 @@
 #define RESULT_CAPACITY 8u
 #define ONE_RECORD 1u
 #define FIRST_RESULT 0u
+#define WHOLE_LOG_FROM_MS 0u
+#define WHOLE_LOG_BEFORE_MS UINT64_MAX
 
 typedef struct {
   char dir[sizeof TEMP_DIR_TEMPLATE];
@@ -52,6 +54,20 @@ static void _write_records_at_three_times(const char *path) {
   log_store_close(store);
 }
 
+static void _append_record_of_type(log_store *store, log_type type) {
+  log_record rec;
+  memset(&rec, 0, sizeof rec);
+  rec.header.type = type;
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+}
+
+static void _write_auth_and_connect_records(const char *path) {
+  log_store *store = log_store_open(path, NULL);
+  _append_record_of_type(store, LOG_TYPE_AUTH);
+  _append_record_of_type(store, LOG_TYPE_CONNECT);
+  log_store_close(store);
+}
+
 START_TEST(test_query_returns_records_inside_time_range) {
   temp_log_path t = _make_temp_log_path();
   _write_records_at_three_times(t.path);
@@ -78,10 +94,35 @@ START_TEST(test_query_returns_records_inside_time_range) {
 }
 END_TEST
 
+START_TEST(test_query_filters_by_record_type) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_and_connect_records(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_query_filter filter = {
+    .from_ms = WHOLE_LOG_FROM_MS,
+    .before_ms = WHOLE_LOG_BEFORE_MS,
+    .type_mask = log_query_type_bit(LOG_TYPE_CONNECT),
+  };
+  log_record results[RESULT_CAPACITY];
+  log_query_page page;
+
+  ck_assert_int_eq(
+    log_query_run(reader, &filter, results, RESULT_CAPACITY, &page),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(page.count, ONE_RECORD);
+  ck_assert_uint_eq(results[FIRST_RESULT].header.type, LOG_TYPE_CONNECT);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_query");
   TCase *tc = tcase_create("log_query");
   tcase_add_test(tc, test_query_returns_records_inside_time_range);
+  tcase_add_test(tc, test_query_filters_by_record_type);
   suite_add_tcase(s, tc);
   return s;
 }

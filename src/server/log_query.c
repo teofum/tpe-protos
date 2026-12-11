@@ -1,5 +1,16 @@
 #include "log_query.h"
 
+#define FIRST_BIT 1u
+
+u32 log_query_type_bit(log_type type) {
+  return FIRST_BIT << type;
+}
+
+static bool _matches_type(const log_query_filter *filter, u8 type) {
+  return filter->type_mask == LOG_QUERY_ALL_TYPES ||
+         (filter->type_mask & log_query_type_bit(type));
+}
+
 log_store_status log_query_run(
   const log_reader *reader,
   const log_query_filter *filter,
@@ -19,7 +30,7 @@ log_store_status log_query_run(
     status = log_reader_read(reader, index, &rec);
     if (status != LOG_STORE_OK) return status;
     if (rec.header.timestamp_ms >= filter->before_ms) break;
-    out[page->count++] = rec;
+    if (_matches_type(filter, rec.header.type)) out[page->count++] = rec;
   }
   return LOG_STORE_OK;
 }
