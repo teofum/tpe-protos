@@ -209,6 +209,9 @@ struct log_reader {
 };
 
 log_reader *log_reader_open(const char *path, log_store_status *status) {
+  log_store_status ignored;
+  if (!status) status = &ignored;
+
   i32 fd = open(path, O_RDONLY);
   if (fd == -1) {
     *status = LOG_STORE_IO_ERROR;

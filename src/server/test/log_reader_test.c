@@ -12,6 +12,7 @@
 #define FLUSHED_RECORDS 2u
 #define PENDING_RECORDS 1u
 #define FOREIGN_FILE_CONTENT "not a socks log"
+#define PARTIAL_RECORD_BYTES (LOG_RECORD_SIZE / 2)
 
 typedef struct {
   char dir[sizeof TEMP_DIR_TEMPLATE];
@@ -35,6 +36,15 @@ static void _write_file(const char *path, const void *data, usize size) {
   i32 fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, LOG_FILE_PERMISSIONS);
   ck_assert_int_ne(fd, -1);
   ck_assert_int_eq(write(fd, data, size), size);
+  close(fd);
+}
+
+static void _append_zeroed_bytes(const char *path, usize size) {
+  u8 bytes[LOG_RECORD_SIZE];
+  memset(bytes, 0, sizeof bytes);
+  i32 fd = open(path, O_WRONLY | O_APPEND);
+  ck_assert_int_ne(fd, -1);
+  ck_assert_int_eq(write(fd, bytes, size), size);
   close(fd);
 }
 
@@ -93,12 +103,40 @@ START_TEST(test_reader_open_rejects_foreign_file) {
 }
 END_TEST
 
+START_TEST(test_reader_open_accepts_null_status) {
+  temp_log_path t = _make_temp_log_path();
+
+  ck_assert_ptr_null(log_reader_open(t.path, NULL));
+
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_reader_ignores_trailing_partial_record) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = log_store_open(t.path, NULL);
+  _append_empty_records(store, FLUSHED_RECORDS);
+  log_store_close(store);
+  _append_zeroed_bytes(t.path, PARTIAL_RECORD_BYTES);
+
+  log_reader *reader = log_reader_open(t.path, NULL);
+
+  ck_assert_ptr_nonnull(reader);
+  ck_assert_uint_eq(log_reader_record_count(reader), FLUSHED_RECORDS);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
   tcase_add_test(tc, test_reader_counts_only_flushed_records);
   tcase_add_test(tc, test_reader_open_fails_when_file_is_missing);
   tcase_add_test(tc, test_reader_open_rejects_foreign_file);
+  tcase_add_test(tc, test_reader_open_accepts_null_status);
+  tcase_add_test(tc, test_reader_ignores_trailing_partial_record);
   suite_add_tcase(s, tc);
   return s;
 }
