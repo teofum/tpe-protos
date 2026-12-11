@@ -56,7 +56,15 @@ typedef enum {
   S5R_TTL_EXPIRED = 0x06,
   S5R_BAD_COMMAND = 0x07,
   S5R_BAD_ATYPE = 0x08,
+  N_SOCKS_STATUSES,
 } socks_status;
+
+typedef enum {
+  SES_ABORTED,    // Unexpected failure or closed by client before reply
+  SES_NO_METHODS, // Handshake fail (no acceptable methods)
+  SES_AUTH_FAIL,  // Auth failure sent to client
+  SES_REPLIED,    // Reached the reply state and reply sent to client
+} socks_session_outcome;
 
 typedef enum {
   ST_HELLO,
@@ -112,7 +120,14 @@ struct socks_session {
   bool authenticated;
   socks_access_info access;
 
-  socks_status request_status;
+  socks_status request_status;   // Status code returned to client
+  socks_session_outcome outcome; // Outcome used for metrics/logging
+
+  struct timespec accepted_at;        // Session created
+  struct timespec resolve_started_at; // DNS resolve attempt started
+  struct timespec connect_started_at; // Connection attempt started
+  struct timespec replied_at;         // Client reply sent
+  bool did_resolve;                   // Connection involved DNS resolve
 
   // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
   // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT

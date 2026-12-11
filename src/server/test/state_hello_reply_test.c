@@ -148,6 +148,43 @@ START_TEST(test_write_peer_closed) {
 }
 END_TEST
 
+/* -- Metrics reporting ----------------------------------------------------- */
+
+START_TEST(test_reports_outcome_after_complete_reply) {
+  reply_fixture accepted;
+  fixture_init(&accepted, S5A_USER_PASS);
+  ck_assert_int_eq(sh_hello_reply_write(&accepted.key), ST_AUTH);
+  ck_assert_int_eq(accepted.session.outcome, SES_ABORTED);
+  fixture_destroy(&accepted);
+
+  reply_fixture rejected;
+  fixture_init(&rejected, S5A_NO_ACCEPTABLE_METHODS);
+  ck_assert_int_eq(sh_hello_reply_write(&rejected.key), ST_DONE);
+  ck_assert_int_eq(rejected.session.outcome, SES_NO_METHODS);
+  fixture_destroy(&rejected);
+}
+END_TEST
+
+START_TEST(test_reports_aborted_before_reply_completes) {
+  reply_fixture queued;
+  fixture_init(&queued, S5A_USER_PASS);
+  assert(selector_fd_set_nio(queued.key.fd) == 0);
+  fill_send_buffer(queued.key.fd);
+  ck_assert_int_eq(sh_hello_reply_write(&queued.key), ST_HELLO_REPLY);
+  ck_assert_int_eq(queued.session.outcome, SES_ABORTED);
+  fixture_destroy(&queued);
+
+  reply_fixture closed;
+  fixture_init(&closed, S5A_USER_PASS);
+  assert(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
+  close(closed.peer_fd);
+  closed.peer_fd = -1;
+  ck_assert_int_eq(sh_hello_reply_write(&closed.key), ST_ERROR);
+  ck_assert_int_eq(closed.session.outcome, SES_ABORTED);
+  fixture_destroy(&closed);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 Suite *suite() {
@@ -158,6 +195,8 @@ Suite *suite() {
   tcase_add_test(tc, test_write_no_acceptable_methods_closes);
   tcase_add_test(tc, test_write_eagain_then_retry);
   tcase_add_test(tc, test_write_peer_closed);
+  tcase_add_test(tc, test_reports_outcome_after_complete_reply);
+  tcase_add_test(tc, test_reports_aborted_before_reply_completes);
   suite_add_tcase(s, tc);
 
   return s;

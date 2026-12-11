@@ -338,6 +338,46 @@ START_TEST(test_write_peer_closed) {
 }
 END_TEST
 
+/* -- Metrics reporting ----------------------------------------------------- */
+
+START_TEST(test_reports_replied_after_complete_reply) {
+  const u8 addr[IPV4_LEN] = {127, 0, 0, 1};
+
+  reply_fixture success;
+  fixture_init(&success, S5R_SUCCESS, S5ADDR_IPV4, addr, TEST_PORT);
+  ck_assert_int_eq(sh_reply_write(&success.key), ST_RELAY);
+  ck_assert_int_eq(success.session.outcome, SES_REPLIED);
+  fixture_destroy(&success);
+
+  reply_fixture error;
+  fixture_init(&error, S5R_CONN_REFUSED, S5ADDR_IPV4, NULL, 0);
+  ck_assert_int_eq(sh_reply_write(&error.key), ST_ERROR);
+  ck_assert_int_eq(error.session.outcome, SES_REPLIED);
+  fixture_destroy(&error);
+}
+END_TEST
+
+START_TEST(test_reports_aborted_before_reply_completes) {
+  const u8 addr[IPV4_LEN] = {127, 0, 0, 1};
+
+  reply_fixture queued;
+  fixture_init(&queued, S5R_SUCCESS, S5ADDR_IPV4, addr, TEST_PORT);
+  assert(selector_fd_set_nio(queued.key.fd) == 0);
+  fill_send_buffer(queued.key.fd);
+  ck_assert_int_eq(sh_reply_write(&queued.key), ST_SOCKS_REPLY);
+  ck_assert_int_eq(queued.session.outcome, SES_ABORTED);
+  fixture_destroy(&queued);
+
+  reply_fixture closed;
+  fixture_init(&closed, S5R_SUCCESS, S5ADDR_IPV4, addr, TEST_PORT);
+  close(closed.peer_fd);
+  closed.peer_fd = -1;
+  ck_assert_int_eq(sh_reply_write(&closed.key), ST_ERROR);
+  ck_assert_int_eq(closed.session.outcome, SES_ABORTED);
+  fixture_destroy(&closed);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 typedef struct {
@@ -447,6 +487,8 @@ Suite *suite(void) {
   tcase_add_test(tc, test_write_peer_closed);
   tcase_add_test(tc, test_begin_logs_successful_connect);
   tcase_add_test(tc, test_begin_logs_failed_connect_without_connected_address);
+  tcase_add_test(tc, test_reports_replied_after_complete_reply);
+  tcase_add_test(tc, test_reports_aborted_before_reply_completes);
   suite_add_tcase(s, tc);
 
   return s;

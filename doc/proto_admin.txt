@@ -81,8 +81,11 @@ Los requests siguen un modelo genérico:
 
 |= REQUEST METHODS ============================================================|
 
-// TODO a definir
-Algunas ideas:
+La siguiente tabla enumera los métodos disponibles. A continuación se detalla
+el formato de DATA para el request/response de cada uno.
+
+Para REQUEST, RESPONSE, o ambos, un método PUEDE indicar "no lleva datos", lo
+cual especifica DLEN = 0 y DATA vacío.
 
 METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
 --------------------------------------------------------------------------------
@@ -97,3 +100,50 @@ METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
 0x14    SUSPEND USER  ADMIN         Deshabilita (o rehabilita) un usuario
 0x20    LIST SESSION  MONITOR       Trae la lista de sesiones activas
 0x21    KILL SESSION  ADMIN         Termina una sesión activa
+
+|- 0x00 STATS -----------------------------------------------------------------|
+
+REQUEST DATA
+No lleva datos.
+
+RESPONSE DATA
+
++---------+---------+---------+----------+----------/
+| SES_ALL | SES_CUR | SES_MAX | SENT_C2R | SENT_R2C /
++---------+---------+---------+----------+----------/
+| 8       | 8       | 8       | 8        | 8        /
++---------+---------+---------+----------+----------/
+/---------+---------+-----------+----------+
+/ REPLIES | ABORTED | NO_METHOD | AUTHFAIL |
+/---------+---------+-----------+----------+
+/ 72      | 8       | 8         | 8        |
+/---------+---------+-----------+----------+
+
+- SES_ALL: total de conexiones socks5 aceptadas desde el inicio.
+- SES_CUR: cantidad de conexiones socks5 activas actualmente.
+- SES_MAX: máxima cantidad de conexiones socks5 concurrentes desde el inicio.
+- SENT_C2R: total de bytes transmitidos en estado RELAY de client a remote,
+  a través de todas las conexiones.
+- SENT_R2C: total de bytes transmitidos en estado RELAY de remote a client,
+  a través de todas las conexiones.
+- REPLIES: array de valores de 8 bytes, contando la cantidad de sesiones
+  terminadas con una respuesta socks5 en cada estado, en orden:
+  - 0x00 SUCCESS
+  - 0x01 SERVFAIL
+  - 0x02 CONN_NOT_ALLOWED
+  - 0x03 UNREACHABLE_NETWORK
+  - 0x04 UNREACHABLE_HOST
+  - 0x05 CONN_REFUSED
+  - 0x06 TTL_EXPIRED
+  - 0x07 BAD_COMMAND
+  - 0x08 BAD_ATYPE
+- ABORTED: cantidad de sesiones abortadas (cerradas por handshake mal formado,
+  conexión terminada por el cliente, falla no recuperable del servidor).
+- NO_METHOD: cantidad de sesiones terminadas en el handshake con respuesta
+  0xFF NO_ACCEPTABLE_METHODS.
+- AUTHFAIL: cantidad de sesiones terminadas en el handshake por error de
+  autenticación.
+
+Todas las cantidades de sesiones por estado cuentan sesiones totales desde el
+inicio y sesiones terminadas. Por lo tanto, la suma de todos los valores de
+REPLIES + ABORTED + NO_METHOD + AUTHFAIL es igual a SES_ALL - SES_CUR.

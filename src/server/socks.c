@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/metrics_store.h>
 #include <server/session_access.h>
 #include <server/session_buffers.h>
 #include <server/state_auth.h>
@@ -20,6 +21,7 @@
 #include <shared/mem.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 
 #include "socks.h"
@@ -162,6 +164,8 @@ static const state_def session_states[N_SOCKS_STATES] = {
 /* -- Session lifecycle ----------------------------------------------------- */
 
 static void session_destroy(socks_session *ses) {
+  met_session_destroyed(ses);
+
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
   socks_session_free_buffers(ses);
@@ -185,6 +189,9 @@ session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
     .client_fd = client_fd,
     .remote_fd = -1,
     .registered_fds = 1,
+    .request_status = S5R_SUCCESS,
+    .outcome = SES_ABORTED,
+    .accepted_at = get_monotonic_time(),
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
       .initial = ST_HELLO,
@@ -194,6 +201,7 @@ session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
   session_access_init(&session->access, session_access_next_id(), client_addr);
   socks_session_init_buffers(session);
   stm_init(&session->stm);
+  met_session_created();
 
   // Register session with the selector
   selector_status ss =

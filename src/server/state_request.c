@@ -6,6 +6,7 @@
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/selector.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 #include <shared/utils.h>
 #include <string.h>
@@ -252,6 +253,7 @@ void sh_request_end(u32 state, selector_key *key) {
   sd_request *sd = session->state_data.request;
   if (sd->state == DONE) {
     session->request_status = sd->status;
+    session->connect_started_at = get_monotonic_time();
 
     if (sd->status == S5R_SUCCESS) {
       switch (sd->address_type) {

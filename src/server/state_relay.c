@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include <server/metrics_store.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -119,7 +120,8 @@ static socks_state _write(
   i32 from_fd,
   buffer *buffer,
   socks_session *session,
-  fd_selector s
+  fd_selector s,
+  isize *out_sent
 ) {
   sd_relay *sd = session->state_data.relay;
   bool source_eof =
@@ -131,6 +133,7 @@ static socks_state _write(
   assert(buffer_can_read(buffer));
 
   isize sent = bp_send(buffer, to_fd);
+  if (out_sent) *out_sent = sent;
   if (sent <= 0) return (sent < 0 && errno == EAGAIN) ? ST_RELAY : ST_ERROR;
   _count_delivered_bytes(session, to_fd, sent);
 
@@ -151,11 +154,19 @@ static socks_state _write(
 }
 
 static socks_state _write_to_client(socks_session *ses, fd_selector s) {
-  return _write(ses->client_fd, ses->remote_fd, &ses->r2c, ses, s);
+  isize sent = 0;
+  socks_state state =
+    _write(ses->client_fd, ses->remote_fd, &ses->r2c, ses, s, &sent);
+  if (sent > 0) met_data_relayed_r2c(sent);
+  return state;
 }
 
 static socks_state _write_to_remote(socks_session *ses, fd_selector s) {
-  return _write(ses->remote_fd, ses->client_fd, &ses->c2r, ses, s);
+  isize sent = 0;
+  socks_state state =
+    _write(ses->remote_fd, ses->client_fd, &ses->c2r, ses, s, &sent);
+  if (sent > 0) met_data_relayed_c2r(sent);
+  return state;
 }
 
 /* -- Handlers -------------------------------------------------------------- */

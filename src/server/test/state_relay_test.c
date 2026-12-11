@@ -12,6 +12,18 @@
 // its own (server state tests only link the shared sources).
 #include "../state_relay.c"
 
+// Test doubles for the metrics functions called by the relay state. They let
+// each test assert what the relay reported without linking the metrics store.
+static u64 relayed_c2r, relayed_r2c;
+
+void met_data_relayed_c2r(usize bytes) {
+  relayed_c2r += bytes;
+}
+
+void met_data_relayed_r2c(usize bytes) {
+  relayed_r2c += bytes;
+}
+
 /* -- Test doubles ---------------------------------------------------------- */
 
 static fd_handler dummy_handler = {0};
@@ -29,6 +41,9 @@ typedef struct {
 } relay_fixture;
 
 static void fixture_init(relay_fixture *f) {
+  relayed_c2r = 0;
+  relayed_r2c = 0;
+
   i32 client[2], remote[2];
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, client) == 0);
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, remote) == 0);
@@ -379,6 +394,39 @@ START_TEST(test_relay_remote_eof_flushes_pending_data) {
 }
 END_TEST
 
+/* -- Metrics reporting ----------------------------------------------------- */
+
+START_TEST(test_reports_sent_bytes_per_direction) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  fixture_send(f.client_peer, "hello", 5);
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f.remote_key), ST_RELAY);
+  expect_bytes(f.remote_peer, "hello", 5);
+  ck_assert_uint_eq(relayed_c2r, 5);
+  ck_assert_uint_eq(relayed_r2c, 0);
+
+  fixture_send(f.remote_peer, "world", 5);
+  ck_assert_int_eq(sh_relay_read(&f.remote_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f.client_key), ST_RELAY);
+  expect_bytes(f.client_peer, "world", 5);
+  ck_assert_uint_eq(relayed_c2r, 5);
+  ck_assert_uint_eq(relayed_r2c, 5);
+
+  fixture_send(f.client_peer, "!", 1);
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+  ck_assert_int_eq(sh_relay_write(&f.remote_key), ST_RELAY);
+  expect_bytes(f.remote_peer, "!", 1);
+  ck_assert_uint_eq(relayed_c2r, 6);
+  ck_assert_uint_eq(relayed_r2c, 5);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 #define CLIENT_PAYLOAD "from-client"
@@ -485,6 +533,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_client_eof_propagates_immediately);
   tcase_add_test(tc, test_relay_client_eof_flushes_pending_data);
   tcase_add_test(tc, test_relay_remote_eof_flushes_pending_data);
+  tcase_add_test(tc, test_reports_sent_bytes_per_direction);
   suite_add_tcase(s, tc);
 
   return s;
