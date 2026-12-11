@@ -1,8 +1,13 @@
+#include <limits.h>
+
 #include "log_query.h"
 
 #define FIRST_BIT 1u
+#define NO_TYPE_BITS 0u
+#define TYPE_BITS_IN_MASK (sizeof(u32) * CHAR_BIT)
 
 u32 log_query_type_bit(log_type type) {
+  if (type >= TYPE_BITS_IN_MASK) return NO_TYPE_BITS;
   return FIRST_BIT << type;
 }
 

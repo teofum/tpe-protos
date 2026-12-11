@@ -1,4 +1,5 @@
 #include <check.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,10 @@
 #define FIRST_RESULT 0u
 #define WHOLE_LOG_FROM_MS 0u
 #define WHOLE_LOG_BEFORE_MS UINT64_MAX
+#define NO_RECORDS 0u
+#define TYPE_MASK_WIDTH_BITS                                                   \
+  (sizeof(((log_query_filter *) NULL)->type_mask) * CHAR_BIT)
+#define TYPE_ALIASING_CONNECT_BIT (TYPE_MASK_WIDTH_BITS + LOG_TYPE_CONNECT)
 
 typedef struct {
   char dir[sizeof TEMP_DIR_TEMPLATE];
@@ -118,11 +123,37 @@ START_TEST(test_query_filters_by_record_type) {
 }
 END_TEST
 
+START_TEST(test_query_type_filter_rejects_type_beyond_mask_width) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = log_store_open(t.path, NULL);
+  _append_record_of_type(store, TYPE_ALIASING_CONNECT_BIT);
+  log_store_close(store);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_query_filter filter = {
+    .from_ms = WHOLE_LOG_FROM_MS,
+    .before_ms = WHOLE_LOG_BEFORE_MS,
+    .type_mask = log_query_type_bit(LOG_TYPE_CONNECT),
+  };
+  log_record results[RESULT_CAPACITY];
+  log_query_page page;
+
+  ck_assert_int_eq(
+    log_query_run(reader, &filter, results, RESULT_CAPACITY, &page),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(page.count, NO_RECORDS);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_query");
   TCase *tc = tcase_create("log_query");
   tcase_add_test(tc, test_query_returns_records_inside_time_range);
   tcase_add_test(tc, test_query_filters_by_record_type);
+  tcase_add_test(tc, test_query_type_filter_rejects_type_beyond_mask_width);
   suite_add_tcase(s, tc);
   return s;
 }
