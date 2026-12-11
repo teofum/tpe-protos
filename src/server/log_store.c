@@ -243,3 +243,9 @@ void log_reader_close(log_reader *reader) {
 u64 log_reader_record_count(const log_reader *reader) {
   return reader->record_count;
 }
+
+log_store_status
+log_reader_read(const log_reader *reader, u64 index, log_record *out) {
+  return _read_record_at(reader->fd, index, out) ? LOG_STORE_OK
+                                                 : LOG_STORE_IO_ERROR;
+}

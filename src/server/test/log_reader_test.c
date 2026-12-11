@@ -13,6 +13,9 @@
 #define PENDING_RECORDS 1u
 #define FOREIGN_FILE_CONTENT "not a socks log"
 #define PARTIAL_RECORD_BYTES (LOG_RECORD_SIZE / 2)
+#define FIRST_SESSION_ID 10u
+#define SECOND_SESSION_ID 20u
+#define SECOND_INDEX 1u
 
 typedef struct {
   char dir[sizeof TEMP_DIR_TEMPLATE];
@@ -54,6 +57,13 @@ static void _append_empty_records(log_store *store, u32 count) {
     memset(&rec, 0, sizeof rec);
     ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
   }
+}
+
+static void _append_record_for_session(log_store *store, u64 session_id) {
+  log_record rec;
+  memset(&rec, 0, sizeof rec);
+  rec.header.session_id = session_id;
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
 }
 
 START_TEST(test_reader_counts_only_flushed_records) {
@@ -129,6 +139,24 @@ START_TEST(test_reader_ignores_trailing_partial_record) {
 }
 END_TEST
 
+START_TEST(test_reader_reads_record_by_index) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = log_store_open(t.path, NULL);
+  _append_record_for_session(store, FIRST_SESSION_ID);
+  _append_record_for_session(store, SECOND_SESSION_ID);
+  log_store_close(store);
+
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_record rec;
+
+  ck_assert_int_eq(log_reader_read(reader, SECOND_INDEX, &rec), LOG_STORE_OK);
+  ck_assert_uint_eq(rec.header.session_id, SECOND_SESSION_ID);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
@@ -137,6 +165,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_reader_open_rejects_foreign_file);
   tcase_add_test(tc, test_reader_open_accepts_null_status);
   tcase_add_test(tc, test_reader_ignores_trailing_partial_record);
+  tcase_add_test(tc, test_reader_reads_record_by_index);
   suite_add_tcase(s, tc);
   return s;
 }
