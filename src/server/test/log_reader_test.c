@@ -233,6 +233,23 @@ START_TEST(test_first_at_or_after_returns_count_when_all_are_earlier) {
 }
 END_TEST
 
+START_TEST(test_first_at_or_after_includes_exact_timestamp) {
+  temp_log_path t = _make_temp_log_path();
+  _write_records_at_three_times(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  u64 index;
+
+  ck_assert_int_eq(
+    log_reader_first_at_or_after(reader, SECOND_TIMESTAMP_MS, &index),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(index, SECOND_INDEX);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
@@ -245,6 +262,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_reader_does_not_see_records_flushed_after_open);
   tcase_add_test(tc, test_first_at_or_after_finds_next_record_in_time);
   tcase_add_test(tc, test_first_at_or_after_returns_count_when_all_are_earlier);
+  tcase_add_test(tc, test_first_at_or_after_includes_exact_timestamp);
   suite_add_tcase(s, tc);
   return s;
 }
