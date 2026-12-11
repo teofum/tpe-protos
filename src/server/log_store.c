@@ -202,3 +202,29 @@ u64 log_store_record_count(const log_store *store) {
 u32 log_store_run_id(const log_store *store) {
   return store->run_id;
 }
+
+struct log_reader {
+  i32 fd;
+  u64 record_count;
+};
+
+log_reader *log_reader_open(const char *path, log_store_status *status) {
+  i32 fd = open(path, O_RDONLY);
+  struct stat st;
+  fstat(fd, &st);
+
+  log_reader *reader = new(log_reader);
+  reader->fd = fd;
+  reader->record_count = st.st_size / LOG_RECORD_SIZE - HEADER_SLOTS;
+  *status = LOG_STORE_OK;
+  return reader;
+}
+
+void log_reader_close(log_reader *reader) {
+  close(reader->fd);
+  free(reader);
+}
+
+u64 log_reader_record_count(const log_reader *reader) {
+  return reader->record_count;
+}
