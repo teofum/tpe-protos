@@ -157,6 +157,28 @@ START_TEST(test_reader_reads_record_by_index) {
 }
 END_TEST
 
+START_TEST(test_reader_does_not_see_records_flushed_after_open) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = log_store_open(t.path, NULL);
+  _append_empty_records(store, FLUSHED_RECORDS);
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+
+  log_reader *reader = log_reader_open(t.path, NULL);
+  _append_empty_records(store, PENDING_RECORDS);
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+  log_record rec;
+
+  ck_assert_int_eq(
+    log_reader_read(reader, FLUSHED_RECORDS, &rec),
+    LOG_STORE_NOT_FOUND
+  );
+
+  log_reader_close(reader);
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
@@ -166,6 +188,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_reader_open_accepts_null_status);
   tcase_add_test(tc, test_reader_ignores_trailing_partial_record);
   tcase_add_test(tc, test_reader_reads_record_by_index);
+  tcase_add_test(tc, test_reader_does_not_see_records_flushed_after_open);
   suite_add_tcase(s, tc);
   return s;
 }

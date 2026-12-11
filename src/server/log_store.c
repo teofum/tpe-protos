@@ -246,6 +246,7 @@ u64 log_reader_record_count(const log_reader *reader) {
 
 log_store_status
 log_reader_read(const log_reader *reader, u64 index, log_record *out) {
+  if (index >= reader->record_count) return LOG_STORE_NOT_FOUND;
   return _read_record_at(reader->fd, index, out) ? LOG_STORE_OK
                                                  : LOG_STORE_IO_ERROR;
 }
