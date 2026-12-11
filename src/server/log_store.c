@@ -278,7 +278,7 @@ log_store_status log_reader_first_at_or_after(
   u64 *index
 ) {
   u64 low = 0;
-  u64 high = reader->record_count - 1;
+  u64 high = reader->record_count;
   while (low < high) {
     u64 middle = _midpoint(low, high);
     log_record rec;

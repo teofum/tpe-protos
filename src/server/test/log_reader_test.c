@@ -20,6 +20,7 @@
 #define SECOND_TIMESTAMP_MS 200u
 #define THIRD_TIMESTAMP_MS 300u
 #define BETWEEN_FIRST_AND_SECOND_MS 150u
+#define AFTER_LAST_TIMESTAMP_MS 400u
 
 typedef struct {
   char dir[sizeof TEMP_DIR_TEMPLATE];
@@ -215,6 +216,23 @@ START_TEST(test_first_at_or_after_finds_next_record_in_time) {
 }
 END_TEST
 
+START_TEST(test_first_at_or_after_returns_count_when_all_are_earlier) {
+  temp_log_path t = _make_temp_log_path();
+  _write_records_at_three_times(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  u64 index;
+
+  ck_assert_int_eq(
+    log_reader_first_at_or_after(reader, AFTER_LAST_TIMESTAMP_MS, &index),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(index, log_reader_record_count(reader));
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
@@ -226,6 +244,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_reader_reads_record_by_index);
   tcase_add_test(tc, test_reader_does_not_see_records_flushed_after_open);
   tcase_add_test(tc, test_first_at_or_after_finds_next_record_in_time);
+  tcase_add_test(tc, test_first_at_or_after_returns_count_when_all_are_earlier);
   suite_add_tcase(s, tc);
   return s;
 }
