@@ -1,0 +1,75 @@
+#include <check.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "../log_record.c"
+#include "../log_store.c"
+
+#define TEMP_DIR_TEMPLATE "/tmp/log_reader_test_XXXXXX"
+#define LOG_FILE_NAME "access.log"
+#define FLUSHED_RECORDS 2u
+#define PENDING_RECORDS 1u
+
+typedef struct {
+  char dir[sizeof TEMP_DIR_TEMPLATE];
+  char path[sizeof TEMP_DIR_TEMPLATE + sizeof "/" LOG_FILE_NAME];
+} temp_log_path;
+
+static temp_log_path _make_temp_log_path(void) {
+  temp_log_path t;
+  strcpy(t.dir, TEMP_DIR_TEMPLATE);
+  ck_assert_ptr_nonnull(mkdtemp(t.dir));
+  snprintf(t.path, sizeof t.path, "%s/%s", t.dir, LOG_FILE_NAME);
+  return t;
+}
+
+static void _remove_temp_log_path(const temp_log_path *t) {
+  unlink(t->path);
+  rmdir(t->dir);
+}
+
+static void _append_empty_records(log_store *store, u32 count) {
+  for (u32 i = 0; i < count; i++) {
+    log_record rec;
+    memset(&rec, 0, sizeof rec);
+    ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+  }
+}
+
+START_TEST(test_reader_counts_only_flushed_records) {
+  temp_log_path t = _make_temp_log_path();
+  log_store *store = log_store_open(t.path, NULL);
+  _append_empty_records(store, FLUSHED_RECORDS);
+  ck_assert_int_eq(log_store_flush(store), LOG_STORE_OK);
+  _append_empty_records(store, PENDING_RECORDS);
+
+  log_store_status status;
+  log_reader *reader = log_reader_open(t.path, &status);
+
+  ck_assert_int_eq(status, LOG_STORE_OK);
+  ck_assert_ptr_nonnull(reader);
+  ck_assert_uint_eq(log_reader_record_count(reader), FLUSHED_RECORDS);
+
+  log_reader_close(reader);
+  log_store_close(store);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+Suite *suite(void) {
+  Suite *s = suite_create("server_log_reader");
+  TCase *tc = tcase_create("log_reader");
+  tcase_add_test(tc, test_reader_counts_only_flushed_records);
+  suite_add_tcase(s, tc);
+  return s;
+}
+
+int main(void) {
+  SRunner *sr = srunner_create(suite());
+  srunner_run_all(sr, CK_NORMAL);
+  int failed = srunner_ntests_failed(sr);
+  srunner_free(sr);
+  return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
