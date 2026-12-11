@@ -1,0 +1,95 @@
+#include <check.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "../log_query.c"
+#include "../log_record.c"
+#include "../log_store.c"
+
+#define TEMP_DIR_TEMPLATE "/tmp/log_query_test_XXXXXX"
+#define LOG_FILE_NAME "access.log"
+#define FIRST_TIMESTAMP_MS 100u
+#define SECOND_TIMESTAMP_MS 200u
+#define THIRD_TIMESTAMP_MS 300u
+#define BETWEEN_FIRST_AND_SECOND_MS 150u
+#define BETWEEN_SECOND_AND_THIRD_MS 250u
+#define RESULT_CAPACITY 8u
+#define ONE_RECORD 1u
+#define FIRST_RESULT 0u
+
+typedef struct {
+  char dir[sizeof TEMP_DIR_TEMPLATE];
+  char path[sizeof TEMP_DIR_TEMPLATE + sizeof "/" LOG_FILE_NAME];
+} temp_log_path;
+
+static temp_log_path _make_temp_log_path(void) {
+  temp_log_path t;
+  strcpy(t.dir, TEMP_DIR_TEMPLATE);
+  ck_assert_ptr_nonnull(mkdtemp(t.dir));
+  snprintf(t.path, sizeof t.path, "%s/%s", t.dir, LOG_FILE_NAME);
+  return t;
+}
+
+static void _remove_temp_log_path(const temp_log_path *t) {
+  unlink(t->path);
+  rmdir(t->dir);
+}
+
+static void _append_record_at(log_store *store, u64 timestamp_ms) {
+  log_record rec;
+  memset(&rec, 0, sizeof rec);
+  rec.header.timestamp_ms = timestamp_ms;
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+}
+
+static void _write_records_at_three_times(const char *path) {
+  log_store *store = log_store_open(path, NULL);
+  _append_record_at(store, FIRST_TIMESTAMP_MS);
+  _append_record_at(store, SECOND_TIMESTAMP_MS);
+  _append_record_at(store, THIRD_TIMESTAMP_MS);
+  log_store_close(store);
+}
+
+START_TEST(test_query_returns_records_inside_time_range) {
+  temp_log_path t = _make_temp_log_path();
+  _write_records_at_three_times(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_query_filter filter = {
+    .from_ms = BETWEEN_FIRST_AND_SECOND_MS,
+    .before_ms = BETWEEN_SECOND_AND_THIRD_MS,
+  };
+  log_record results[RESULT_CAPACITY];
+  log_query_page page;
+
+  ck_assert_int_eq(
+    log_query_run(reader, &filter, results, RESULT_CAPACITY, &page),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(page.count, ONE_RECORD);
+  ck_assert_uint_eq(
+    results[FIRST_RESULT].header.timestamp_ms,
+    SECOND_TIMESTAMP_MS
+  );
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+Suite *suite(void) {
+  Suite *s = suite_create("server_log_query");
+  TCase *tc = tcase_create("log_query");
+  tcase_add_test(tc, test_query_returns_records_inside_time_range);
+  suite_add_tcase(s, tc);
+  return s;
+}
+
+int main(void) {
+  SRunner *sr = srunner_create(suite());
+  srunner_run_all(sr, CK_NORMAL);
+  int failed = srunner_ntests_failed(sr);
+  srunner_free(sr);
+  return failed == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
