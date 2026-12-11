@@ -267,3 +267,27 @@ log_reader_read(const log_reader *reader, u64 index, log_record *out) {
   return _read_record_at(reader->fd, index, out) ? LOG_STORE_OK
                                                  : LOG_STORE_IO_ERROR;
 }
+
+static u64 _midpoint(u64 low, u64 high) {
+  return low + (high - low) / 2;
+}
+
+log_store_status log_reader_first_at_or_after(
+  const log_reader *reader,
+  u64 timestamp_ms,
+  u64 *index
+) {
+  u64 low = 0;
+  u64 high = reader->record_count - 1;
+  while (low < high) {
+    u64 middle = _midpoint(low, high);
+    log_record rec;
+    if (!_read_record_at(reader->fd, middle, &rec)) return LOG_STORE_IO_ERROR;
+    if (rec.header.timestamp_ms < timestamp_ms)
+      low = middle + 1;
+    else
+      high = middle;
+  }
+  *index = low;
+  return LOG_STORE_OK;
+}

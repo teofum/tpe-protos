@@ -48,3 +48,8 @@ void log_reader_close(log_reader *reader);
 u64 log_reader_record_count(const log_reader *reader);
 log_store_status
 log_reader_read(const log_reader *reader, u64 index, log_record *out);
+log_store_status log_reader_first_at_or_after(
+  const log_reader *reader,
+  u64 timestamp_ms,
+  u64 *index
+);
