@@ -202,3 +202,17 @@ u64 log_store_record_count(const log_store *store) {
 u32 log_store_run_id(const log_store *store) {
   return store->run_id;
 }
+
+const char *log_store_status_message(log_store_status status) {
+  switch (status) {
+  case LOG_STORE_OK:
+    return "ok";
+  case LOG_STORE_IO_ERROR:
+    return "file could not be opened or written";
+  case LOG_STORE_BAD_HEADER:
+    return "file exists but is not an access log";
+  case LOG_STORE_NOT_FOUND:
+    return "record not found";
+  }
+  return "unknown error";
+}
