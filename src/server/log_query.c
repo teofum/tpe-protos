@@ -1,6 +1,8 @@
 #include <limits.h>
 #include <string.h>
 
+#include <shared/utils.h>
+
 #include "log_query.h"
 
 #define FIRST_BIT 1u
@@ -49,23 +51,32 @@ _matches_filter(const log_query_filter *filter, const log_record *rec) {
 log_store_status log_query_run(
   const log_reader *reader,
   const log_query_filter *filter,
+  u64 cursor,
   log_record *out,
   u32 capacity,
   log_query_page *page
 ) {
   page->count = 0;
+  page->reached_end = false;
   u64 index;
   log_store_status status =
     log_reader_first_at_or_after(reader, filter->from_ms, &index);
   if (status != LOG_STORE_OK) return status;
+  index = max(index, cursor);
 
   u64 total = log_reader_record_count(reader);
-  for (; index < total && page->count < capacity; index++) {
+  while (index < total && page->count < capacity) {
     log_record rec;
     status = log_reader_read(reader, index, &rec);
     if (status != LOG_STORE_OK) return status;
-    if (rec.header.timestamp_ms >= filter->before_ms) break;
+    if (rec.header.timestamp_ms >= filter->before_ms) {
+      page->reached_end = true;
+      break;
+    }
     if (_matches_filter(filter, &rec)) out[page->count++] = rec;
+    index++;
   }
+  page->reached_end = page->reached_end || index >= total;
+  page->next_cursor = index;
   return LOG_STORE_OK;
 }
