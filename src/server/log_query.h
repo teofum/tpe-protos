@@ -5,12 +5,16 @@
 #include <shared/types.h>
 
 #define LOG_QUERY_ALL_TYPES 0u
+#define LOG_QUERY_ANY_RUN 0u
+#define LOG_QUERY_ANY_SESSION 0u
 
 typedef struct {
   u64 from_ms;
   u64 before_ms;
   u32 type_mask;
   char username[LOG_USERNAME_CAPACITY];
+  u32 run_id;
+  u64 session_id;
 } log_query_filter;
 
 typedef struct {

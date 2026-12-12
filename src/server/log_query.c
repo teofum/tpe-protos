@@ -29,10 +29,21 @@ _matches_username(const log_query_filter *filter, const log_record *rec) {
          strncmp(username, filter->username, LOG_USERNAME_CAPACITY) == 0;
 }
 
+static bool _matches_run(const log_query_filter *filter, u32 run_id) {
+  return filter->run_id == LOG_QUERY_ANY_RUN || filter->run_id == run_id;
+}
+
+static bool _matches_session(const log_query_filter *filter, u64 session_id) {
+  return filter->session_id == LOG_QUERY_ANY_SESSION ||
+         filter->session_id == session_id;
+}
+
 static bool
 _matches_filter(const log_query_filter *filter, const log_record *rec) {
   return _matches_type(filter, rec->header.type) &&
-         _matches_username(filter, rec);
+         _matches_username(filter, rec) &&
+         _matches_run(filter, rec->header.run_id) &&
+         _matches_session(filter, rec->header.session_id);
 }
 
 log_store_status log_query_run(

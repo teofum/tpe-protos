@@ -22,6 +22,9 @@
 #define WHOLE_LOG_FROM_MS 0u
 #define WHOLE_LOG_BEFORE_MS UINT64_MAX
 #define NO_RECORDS 0u
+#define REPEATED_SESSION_ID 7u
+#define OTHER_SESSION_ID 8u
+#define SECOND_RUN_ID (LOG_FIRST_RUN_ID + 1)
 #define FIRST_USERNAME "alice"
 #define SECOND_USERNAME "bob"
 #define TYPE_MASK_WIDTH_BITS                                                   \
@@ -88,6 +91,24 @@ static void _write_auth_for_two_users(const char *path) {
   _append_auth_for_user(store, FIRST_USERNAME);
   _append_auth_for_user(store, SECOND_USERNAME);
   log_store_close(store);
+}
+
+static void _append_record_for_session(log_store *store, u64 session_id) {
+  log_record rec;
+  memset(&rec, 0, sizeof rec);
+  rec.header.session_id = session_id;
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+}
+
+static void _write_same_session_id_in_two_runs(const char *path) {
+  log_store *first_run = log_store_open(path, NULL);
+  _append_record_for_session(first_run, REPEATED_SESSION_ID);
+  log_store_close(first_run);
+
+  log_store *second_run = log_store_open(path, NULL);
+  _append_record_for_session(second_run, REPEATED_SESSION_ID);
+  _append_record_for_session(second_run, OTHER_SESSION_ID);
+  log_store_close(second_run);
 }
 
 START_TEST(test_query_returns_records_inside_time_range) {
@@ -189,6 +210,35 @@ START_TEST(test_query_filters_by_username) {
 }
 END_TEST
 
+START_TEST(test_query_filters_by_session_of_one_run) {
+  temp_log_path t = _make_temp_log_path();
+  _write_same_session_id_in_two_runs(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_query_filter filter = {
+    .from_ms = WHOLE_LOG_FROM_MS,
+    .before_ms = WHOLE_LOG_BEFORE_MS,
+    .run_id = SECOND_RUN_ID,
+    .session_id = REPEATED_SESSION_ID,
+  };
+  log_record results[RESULT_CAPACITY];
+  log_query_page page;
+
+  ck_assert_int_eq(
+    log_query_run(reader, &filter, results, RESULT_CAPACITY, &page),
+    LOG_STORE_OK
+  );
+  ck_assert_uint_eq(page.count, ONE_RECORD);
+  ck_assert_uint_eq(results[FIRST_RESULT].header.run_id, SECOND_RUN_ID);
+  ck_assert_uint_eq(
+    results[FIRST_RESULT].header.session_id,
+    REPEATED_SESSION_ID
+  );
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_query");
   TCase *tc = tcase_create("log_query");
@@ -196,6 +246,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_query_filters_by_record_type);
   tcase_add_test(tc, test_query_type_filter_rejects_type_beyond_mask_width);
   tcase_add_test(tc, test_query_filters_by_username);
+  tcase_add_test(tc, test_query_filters_by_session_of_one_run);
   suite_add_tcase(s, tc);
   return s;
 }
