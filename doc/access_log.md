@@ -15,7 +15,8 @@ Every slot is `LOG_RECORD_SIZE` (1024) bytes, so record `i` starts at byte
 
 A file whose header does not match is never modified. A trailing partial
 record is truncated when the server opens the file and ignored by readers.
-Fields are stored in host byte order.
+Integers and ports are stored in host byte order; IP addresses are stored as
+the socket API returns them, in network byte order.
 
 ## Record
 
