@@ -65,8 +65,8 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 | `handshake_timeout_seconds` | `30` | Seconds per greeting/authentication/request phase, 1–3600. Enforcement pending. |
 | `connect_timeout_seconds` | `30` | Seconds per outbound connection attempt, 1–3600. Enforcement pending. |
 | `relay_timeout_seconds` | `120` | Seconds of relay inactivity, 1–3600. Enforcement pending; intended to refresh on I/O progress in either direction. |
-| `log_enabled` | `true` | `true` or `false`. Access logger integration pending. |
-| `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. Logger integration pending. |
+| `log_enabled` | `true` | `true` or `false`. See [access_log.md](access_log.md). |
+| `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. |
 | `user` | None | Repeatable `username:password` record. Each credential must contain 1–255 decoded bytes. |
 
 Use plain IPv4 or unbracketed IPv6 literals, for example `127.0.0.1` or `::1`.
@@ -201,7 +201,7 @@ live settings unchanged.
 | Listening addresses and ports | After `config_finish_startup()`, changing either endpoint returns `CONFIG_STARTUP_ONLY`. Restart with the desired startup settings. |
 | Handshake and relay buffer sizes | Allocations use the current global settings. Existing buffers keep their size and queued data. Relay buffers allocated after an update use the new size, including for sessions accepted earlier. |
 | Timeout settings | Stored in the global configuration. Connecting the timeout service remains pending. |
-| Log settings | Stored immediately. The future logger should read current settings for subsequent entries. |
+| Log settings | Stored immediately. The access logger reads current settings on every append and reopens the file when the path changes. |
 | Users/passwords | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
 
 Manage users directly through [auth_store.h](../src/server/auth_store.h):
