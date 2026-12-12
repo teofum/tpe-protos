@@ -8,6 +8,7 @@ RUN apt update && apt install -y --no-install-recommends \
   git \
   check \
   pkg-config \
+  python3 \
   netcat-openbsd \
   valgrind \
   && rm -rf /var/lib/apt/lists/*

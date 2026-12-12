@@ -82,6 +82,6 @@ const struct parser_event *parser_feed(struct parser *p, const uint8_t c);
  * En caso de la aplicacion no necesite clases caracteres, se
  * provee dicho arreglo para ser usando en `parser_init'
  */
-const unsigned *parser_no_classes(void);
+const unsigned *parser_no_classes();
 
 #endif

@@ -28,7 +28,9 @@ void buffer_inita(buffer *b, const size_t n) {
   b->limit = b->data + n;
 }
 
-inline bool buffer_can_write(buffer *b) { return b->limit - b->write > 0; }
+inline bool buffer_can_write(buffer *b) {
+  return b->limit - b->write > 0;
+}
 
 inline uint8_t *buffer_write_ptr(buffer *b, size_t *nbyte) {
   assert(b->write <= b->limit);
@@ -36,7 +38,9 @@ inline uint8_t *buffer_write_ptr(buffer *b, size_t *nbyte) {
   return b->write;
 }
 
-inline bool buffer_can_read(buffer *b) { return b->write - b->read > 0; }
+inline bool buffer_can_read(buffer *b) {
+  return b->write - b->read > 0;
+}
 
 inline uint8_t *buffer_read_ptr(buffer *b, size_t *nbyte) {
   assert(b->read <= b->write);

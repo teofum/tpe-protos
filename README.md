@@ -2,10 +2,15 @@
 
 Proxy SOCKSv5 (RFC 1928) con autenticación usuario/contraseña (RFC 1929).
 
+El código del servidor está en `src/server`, el del cliente de administración
+en `src/client` y las utilidades compartidas en `src/shared`.
+
 ## Compilación
 
 ```
-make all
+make all     # compila localmente
+make         # compila dentro del contenedor Docker de desarrollo
+make test    # compila y corre los tests en el contenedor
 ```
 
 Genera `out/server` (proxy SOCKS) y `out/client` (cliente de administración).
@@ -35,3 +40,22 @@ Ejemplo:
 out/server -p 1081 -u user1:pass -u user2:password
 curl --socks5 user1:pass@127.0.0.1:1081 http://example.com
 ```
+SOCKS5 proxy project for the 2026/2 course. Server code is in `src/server`,
+the administration client stub is in `src/client`, and shared utilities are in
+`src/shared`.
+
+## Configuration
+
+## Configuración
+
+La [guía de configuración](doc/configuration.md) describe las claves soportadas y sus defaults,
+el escapado, la precedencia al arrancar, los cambios en tiempo de ejecución, el guardado explícito
+y la API de arranque. [server.conf.example](server.conf.example) tiene todos los valores por defecto
+y ejemplos de usuarios comentados.
+
+**Estado actual:** las APIs de configuración están implementadas, pero el ejecutable todavía arranca
+con opciones vacías: usa los defaults, no carga ningún archivo y **no aplica las opciones de línea de comandos**
+de la tabla de arriba. La integración con la línea de comandos está pendiente.
+
+La guía también describe las integraciones que faltan ([CLI, administración y consumidores](doc/configuration.md#next-steps))
+y las [limitaciones actuales](doc/configuration.md#current-integration-status).

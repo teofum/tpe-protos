@@ -1,0 +1,27 @@
+# All default settings. See doc/configuration.md for the format and APIs.
+# This file is not loaded automatically by the current executable.
+# The startup integration must supply its path in options.file_path.
+
+# Listening endpoints: numeric IPv4/IPv6 addresses, without IPv6 brackets.
+# These settings become startup-only after config_finish_startup().
+socks_address=127.0.0.1
+socks_port=1080
+admin_address=127.0.0.1
+admin_port=1081
+
+# Bytes per buffer. Updated sizes apply when buffers are allocated.
+handshake_buffer_size=512
+relay_buffer_size=8192
+
+# Seconds. These settings are stored; timeout enforcement is not connected yet.
+handshake_timeout_seconds=30
+connect_timeout_seconds=30
+relay_timeout_seconds=120
+
+# Access-log settings. The logging service is not connected yet.
+log_enabled=true
+log_path=access.log
+
+# No users are installed by this sample. Edit and uncomment records to add them.
+# user=alice:replace-this-password
+# user=ops\:east:replace-this-password-too

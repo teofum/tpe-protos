@@ -1,8 +1,11 @@
+#include <assert.h>
 #include <check.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+#include <server/config.h>
 
 // Include the implementation to access its private parser and state data.
 #include "../state_hello.c"
@@ -14,7 +17,7 @@
 static void buf_put(buffer *b, const u8 *bytes, usize n) {
   usize avail;
   u8 *write_ptr = buffer_write_ptr(b, &avail);
-  ck_assert(avail >= n);
+  assert(avail >= n);
 
   memcpy(write_ptr, bytes, n);
   buffer_write_adv(b, n);
@@ -30,11 +33,12 @@ typedef struct {
   socks_session session;
   selector_key key;
   i32 peer_fd;
+  u8 input_storage[CONFIG_DEFAULT_HANDSHAKE_BUFFER_SIZE];
 } hello_fixture;
 
 static void fixture_init(hello_fixture *f) {
   i32 sv[2];
-  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
 
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
@@ -42,12 +46,13 @@ static void fixture_init(hello_fixture *f) {
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
+  buffer_init(&f->session.hs_in, sizeof f->input_storage, f->input_storage);
   sh_hello_begin(0, &f->key);
 }
 
 static void fixture_send(hello_fixture *f, const u8 *bytes, usize n) {
   isize written = write(f->peer_fd, bytes, n);
-  ck_assert(written == (isize) n);
+  assert(written == (isize) n);
 }
 
 static void fixture_destroy(hello_fixture *f) {
@@ -291,7 +296,7 @@ START_TEST(test_read_eof) {
   hello_fixture f;
   fixture_init(&f);
 
-  ck_assert_int_eq(shutdown(f.peer_fd, SHUT_WR), 0);
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
   ck_assert_int_eq(sh_hello_read(&f.key), ST_ERROR);
 
   fixture_destroy(&f);
@@ -300,7 +305,7 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-Suite *suite(void) {
+Suite *suite() {
   Suite *s = suite_create("server_state_hello");
   TCase *tc = tcase_create("state_hello");
 
@@ -321,7 +326,7 @@ Suite *suite(void) {
   return s;
 }
 
-int main(void) {
+int main() {
   SRunner *sr = srunner_create(suite());
   int number_failed;
 
