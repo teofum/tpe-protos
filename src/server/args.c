@@ -1,0 +1,181 @@
+/*
+ * Basado en args.c provisto por la catedra
+ */
+
+#include <getopt.h>
+#include <stdio.h>  /* for printf */
+#include <stdlib.h> /* for exit */
+#include <string.h> /* memset */
+
+#include "args.h"
+
+static u16 port(const char *s) {
+  char *end = 0;
+  const long sl = strtol(s, &end, 10);
+
+  if (end == s || '\0' != *end || sl < 1 || sl > UINT16_MAX) {
+    fprintf(stderr, "port should be in the range of 1-65535: %s\n", s);
+    exit(1);
+    return 1;
+  }
+  return (u16) sl;
+}
+
+static void address(const char *s, char *dst, usize capacity) {
+  if (strlen(s) >= capacity) {
+    fprintf(stderr, "invalid address: %s\n", s);
+    exit(1);
+  }
+  strcpy(dst, s);
+}
+
+static void user(char *s, auth_user *user) {
+  char *p = strchr(s, ':');
+  if (p == NULL) {
+    fprintf(stderr, "password not found\n");
+    exit(1);
+  }
+  *p = 0;
+  p++;
+  const usize name_len = strlen(s);
+  const usize pass_len = strlen(p);
+  if (
+    name_len < 1 || name_len > AUTH_MAX_CREDENTIAL_LENGTH || pass_len < 1 ||
+    pass_len > AUTH_MAX_CREDENTIAL_LENGTH
+  ) {
+    fprintf(
+      stderr,
+      "username and password must be 1-%u bytes long\n",
+      AUTH_MAX_CREDENTIAL_LENGTH
+    );
+    exit(1);
+  }
+  strcpy(user->username, s);
+  strcpy(user->password, p);
+}
+
+static void version(void) {
+  printf(
+    "socks5v version 1.0\n"
+    "ITBA Protocolos de Comunicación 2026/2 -- Grupo 8\n"
+  );
+}
+
+static void usage(const char *progname, i32 status) {
+  fprintf(
+    status == 0 ? stdout : stderr,
+    "Usage: %s [OPTION]...\n"
+    "\n"
+    "   -f, --config <file>             Archivo de configuración.\n"
+    "   -h, --help                      Imprime la ayuda y termina.\n"
+    "   -l, --socks-addr <SOCKS addr>   Dirección donde servirá el proxy "
+    "SOCKS.\n"
+    "   -L, --mng-addr <conf  addr>     Dirección donde servirá el servicio de "
+    "management.\n"
+    "   -N, --no-dissectors             Deshabilita los disectores de "
+    "credenciales.\n"
+    "   -p, --socks-port <SOCKS port>   Puerto entrante conexiones SOCKS.\n"
+    "   -P, --mng-port <conf port>      Puerto entrante conexiones "
+    "configuracion\n"
+    "   -u, --user <name>:<pass>        Usuario y contraseña de usuario que "
+    "puede usar el "
+    "proxy. Hasta 10.\n"
+    "   -v, --version                   Imprime información sobre la versión y "
+    "termina.\n"
+
+    "\n",
+    progname
+  );
+  exit(status);
+}
+
+void parse_args(
+  const i32 argc,
+  char **argv,
+  config_startup_options *options,
+  auth_user users[MAX_USERS]
+) {
+  *options = (config_startup_options){0};
+  config_startup_overrides *ov = &options->overrides;
+  ov->users = users;
+
+  i32 c;
+
+  static const struct option long_options[] = {
+    {"config", required_argument, NULL, 'f'},
+    {"help", no_argument, NULL, 'h'},
+    {"socks-addr", required_argument, NULL, 'l'},
+    {"mng-addr", required_argument, NULL, 'L'},
+    {"no-dissectors", no_argument, NULL, 'N'},
+    {"socks-port", required_argument, NULL, 'p'},
+    {"mng-port", required_argument, NULL, 'P'},
+    {"user", required_argument, NULL, 'u'},
+    {"version", no_argument, NULL, 'v'},
+    {NULL, 0, NULL, 0},
+  };
+
+  while (true) {
+    i32 option_index = 0;
+    c = getopt_long(argc, argv, "f:hl:L:Np:P:u:v", long_options, &option_index);
+
+    if (c == -1) break;
+
+    switch (c) {
+    case 'f':
+      options->file_path = optarg;
+      break;
+    case 'h':
+      usage(argv[0], 0);
+      break;
+    case 'l':
+      address(
+        optarg,
+        ov->values.socks_address,
+        sizeof ov->values.socks_address
+      );
+      ov->fields |= CONFIG_OVERRIDE_SOCKS_ADDRESS;
+      break;
+    case 'L':
+      address(
+        optarg,
+        ov->values.admin_address,
+        sizeof ov->values.admin_address
+      );
+      ov->fields |= CONFIG_OVERRIDE_ADMIN_ADDRESS;
+      break;
+    case 'N':
+      // TODO
+      break;
+    case 'p':
+      ov->values.socks_port = port(optarg);
+      ov->fields |= CONFIG_OVERRIDE_SOCKS_PORT;
+      break;
+    case 'P':
+      ov->values.admin_port = port(optarg);
+      ov->fields |= CONFIG_OVERRIDE_ADMIN_PORT;
+      break;
+    case 'u':
+      if (ov->user_count >= MAX_USERS) {
+        fprintf(
+          stderr,
+          "maximum number of command line users reached: %d.\n",
+          MAX_USERS
+        );
+        exit(1);
+      }
+      user(optarg, &users[ov->user_count++]);
+      break;
+    case 'v':
+      version();
+      exit(0);
+    default:
+      usage(argv[0], 1);
+    }
+  }
+  if (optind < argc) {
+    fprintf(stderr, "argument not accepted: ");
+    while (optind < argc) { fprintf(stderr, "%s ", argv[optind++]); }
+    fprintf(stderr, "\n");
+    exit(1);
+  }
+}

@@ -1,7 +1,9 @@
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/signal.h>
 
+#include <server/args.h>
 #include <server/auth_store.h>
 #include <server/config.h>
 #include <server/config_startup.h>
@@ -32,22 +34,15 @@ static void report_startup_error(
   }
 }
 
-i32 main(i32 argc, char *const *argv) {
+
+i32 main(i32 argc, char **argv) {
   i32 ret = 0;
 
-  // CLI handoff once args.c/args.h are integrated: call parse_args
-  // before initialization and adapt its result to options below. The parser
-  // needs a config-file option (options.file_path) and explicit flag presence.
-  // Map socks_addr/socks_port to overrides.values.socks_address/socks_port and
-  // mng_addr/mng_port to overrides.values.admin_address/admin_port. Copy
-  // strings within the config arrays' bounds; set the matching
-  // CONFIG_OVERRIDE_* bits only for supplied flags, leaving parser defaults
-  // unmarked. Copy args.users into auth_user storage and pass it via
-  // overrides.users/user_count; keep that storage alive until
-  // config_startup_initialize returns. This preserves defaults -> file ->
-  // explicit CLI precedence and merges users in startup; the adapter must not
-  // register CLI users separately. Initialize both stores explicitly below.
-  config_startup_options options = {0};
+  // Configuration: defaults -> config file (-f) -> command line overrides
+  config_startup_options options;
+  auth_user cli_users[MAX_USERS];
+  parse_args(argc, argv, &options, cli_users);
+
   config_init();
   auth_init();
   config_startup_error error;

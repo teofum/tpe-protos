@@ -1,26 +1,60 @@
-# TPE Protocolos de Comunicación
+# TPE Protocolos de Comunicación — Grupo 8
 
-SOCKS5 proxy project for the 2026/2 course. Server code is in `src/server`,
-the administration client stub is in `src/client`, and shared utilities are in
-`src/shared`.
+Proxy SOCKSv5 (RFC 1928) con autenticación usuario/contraseña (RFC 1929).
 
-Build locally with `make all`, or use `make` to build in the Docker development
-container. Executables are written to `out/server` and `out/client`. `make test`
-builds and runs the tests in that container.
+El código del servidor está en `src/server`, el del cliente de administración
+en `src/client` y las utilidades compartidas en `src/shared`.
 
-## Configuration
+## Compilación
 
-See the [configuration guide](doc/configuration.md) for supported keys and
-defaults, escaping, startup precedence, runtime updates, explicit saving, and
-the startup API. [server.conf.example](server.conf.example) contains all default
-settings and commented user examples.
+```
+make all     # compila localmente
+make         # compila dentro del contenedor Docker de desarrollo
+make test    # compila y corre los tests en el contenedor
+```
 
-The configuration APIs are implemented. The executable currently calls the
-startup API with empty options, so it uses defaults and does **not** load a file
-or apply command-line settings. Copying the sample to `server.conf` alone does
-not make the executable load it. CLI integration is deferred; no configuration
-file flag is connected yet.
+Genera `out/server` (proxy SOCKS) y `out/client` (cliente de administración).
 
-The guide also describes the remaining [CLI, admin, and consumer
-integrations](doc/configuration.md#next-steps) and the current
-[runtime limitations](doc/configuration.md#current-integration-status).
+## Ejecución del servidor
+
+```
+out/server [OPCIONES]
+```
+
+| Opción | Descripción | Default |
+|---|---|---|
+| `-h`, `--help` | Imprime la ayuda y termina. | |
+| `-v`, `--version` | Imprime la versión y termina. | |
+| `-f`, `--config <file>` | Archivo de configuración. | |
+| `-l`, `--socks-addr <addr>` | Dirección IPv4 o IPv6 donde escucha el proxy SOCKS. | `127.0.0.1` |
+| `-p`, `--socks-port <port>` | Puerto del proxy SOCKS. | `1080` |
+| `-L`, `--mng-addr <addr>` | Dirección del servicio de administración. | `127.0.0.1` |
+| `-P`, `--mng-port <port>` | Puerto del servicio de administración. | `1081` |
+| `-u`, `--user <user>:<pass>` | Usuario habilitado para usar el proxy. Se puede repetir hasta 10 veces. | |
+| `-N`, `--no-dissectors` | Deshabilita los disectores de credenciales. | |
+
+Las opciones largas también aceptan `--opcion=valor` (por ejemplo `--socks-port=1080`).
+Usuario y contraseña deben tener entre 1 y 255 bytes. La contraseña puede contener `:`; el usuario no.
+No se puede repetir un usuario, ni entre varios `-u` ni entre `-u` y el archivo de configuración.
+
+Ejemplo (el servidor queda corriendo; el `curl` va en otra terminal):
+
+```
+out/server -p 1095 -u user1:pass -u user2:password
+curl --socks5 user1:pass@127.0.0.1:1095 http://example.com
+```
+
+## Configuración
+
+Cada valor se toma, en orden de prioridad creciente, de:
+
+1. los defaults del servidor (columna "Default" de la tabla),
+2. el archivo pasado con `-f`,
+3. las opciones de línea de comandos.
+
+Los usuarios del archivo y los de `-u` se suman.
+
+La [guía de configuración](doc/configuration.md) describe las claves soportadas y sus defaults,
+el escapado, la precedencia al arrancar, los cambios en tiempo de ejecución, el guardado explícito
+y la API de arranque. [server.conf.example](server.conf.example) tiene todos los valores por defecto
+y ejemplos de usuarios comentados.
