@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdio.h>
 
 #include <server/socks.h>
 #include <shared/bparse.h>
@@ -229,6 +230,23 @@ void sh_request_begin(u32 state, selector_key *key) {
   selector_set_interest_key(key, OP_READ);
 }
 
+static void
+_record_requested_target(socks_session *session, const sd_request *sd) {
+  socks_access_info *access = &session->access;
+  access->requested_port = sd->port;
+  if (sd->address_type == S5ADDR_DNAME) {
+    access->requested_addr.type = S5ADDR_DNAME;
+    snprintf(
+      access->requested_fqdn,
+      sizeof access->requested_fqdn,
+      "%s",
+      (const char *) sd->addr
+    );
+  } else {
+    access->requested_addr = session->addrs[0];
+  }
+}
+
 void sh_request_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
 
@@ -261,6 +279,7 @@ void sh_request_end(u32 state, selector_key *key) {
       }
 
       session->port = sd->port;
+      _record_requested_target(session, sd);
     }
   }
 

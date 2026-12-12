@@ -12,6 +12,8 @@
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
 #define TEST_PORT 8080
+#define REQUEST_BUFFER_SIZE 512
+#define TEST_ADDR_LAST_BYTE 7
 
 /* -- Helpers --------------------------------------------------------------- */
 
@@ -741,6 +743,97 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
+#define REQUESTED_FQDN "example.com"
+
+static void
+_send_ip_request(request_fixture *f, socks_address_type atyp, const u8 *addr) {
+  u8 req[REQUEST_BUFFER_SIZE];
+  usize n = build_request(req, S5CMD_CONNECT, atyp, addr, 0, TEST_PORT);
+  fixture_send(f, req, n);
+  sh_request_read(&f->key);
+  fixture_end(f);
+}
+
+static void _send_fqdn_request(request_fixture *f, const char *fqdn) {
+  u8 req[REQUEST_BUFFER_SIZE];
+  usize n = build_request(
+    req,
+    S5CMD_CONNECT,
+    S5ADDR_DNAME,
+    (const u8 *) fqdn,
+    (u8) strlen(fqdn),
+    TEST_PORT
+  );
+  fixture_send(f, req, n);
+  sh_request_read(&f->key);
+  fixture_end(f);
+}
+
+START_TEST(test_end_records_requested_ipv4_target) {
+  request_fixture f;
+  fixture_init(&f);
+  const u8 addr[IPV4_LEN] = {[IPV4_LEN - 1] = TEST_ADDR_LAST_BYTE};
+
+  _send_ip_request(&f, S5ADDR_IPV4, addr);
+
+  ck_assert_int_eq(f.session.access.requested_addr.type, S5ADDR_IPV4);
+  ck_assert_mem_eq(
+    &f.session.access.requested_addr.ipv4.sin_addr,
+    addr,
+    IPV4_LEN
+  );
+  ck_assert_uint_eq(f.session.access.requested_port, TEST_PORT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_end_records_requested_ipv6_target) {
+  request_fixture f;
+  fixture_init(&f);
+  const u8 addr[IPV6_LEN] = {[IPV6_LEN - 1] = TEST_ADDR_LAST_BYTE};
+
+  _send_ip_request(&f, S5ADDR_IPV6, addr);
+
+  ck_assert_int_eq(f.session.access.requested_addr.type, S5ADDR_IPV6);
+  ck_assert_mem_eq(
+    &f.session.access.requested_addr.ipv6.sin6_addr,
+    addr,
+    IPV6_LEN
+  );
+  ck_assert_uint_eq(f.session.access.requested_port, TEST_PORT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_end_records_requested_fqdn_target) {
+  request_fixture f;
+  fixture_init(&f);
+
+  _send_fqdn_request(&f, REQUESTED_FQDN);
+
+  ck_assert_int_eq(f.session.access.requested_addr.type, S5ADDR_DNAME);
+  ck_assert_str_eq(f.session.access.requested_fqdn, REQUESTED_FQDN);
+  ck_assert_uint_eq(f.session.access.requested_port, TEST_PORT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_requested_fqdn_survives_resolve_freeing_it) {
+  request_fixture f;
+  fixture_init(&f);
+  _send_fqdn_request(&f, REQUESTED_FQDN);
+
+  free(f.session.fqdn);
+  f.session.fqdn = NULL;
+
+  ck_assert_str_eq(f.session.access.requested_fqdn, REQUESTED_FQDN);
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_state_request");
   TCase *tc = tcase_create("state_request");
@@ -760,6 +853,10 @@ Suite *suite(void) {
   tcase_add_test(tc, test_read_valid_ipv4);
   tcase_add_test(tc, test_read_valid_ipv6);
   tcase_add_test(tc, test_read_valid_domain);
+  tcase_add_test(tc, test_end_records_requested_ipv4_target);
+  tcase_add_test(tc, test_end_records_requested_ipv6_target);
+  tcase_add_test(tc, test_end_records_requested_fqdn_target);
+  tcase_add_test(tc, test_requested_fqdn_survives_resolve_freeing_it);
   tcase_add_test(tc, test_read_partial_then_complete);
   tcase_add_test(tc, test_read_byte_by_byte);
   tcase_add_test(tc, test_read_bad_command_replies);

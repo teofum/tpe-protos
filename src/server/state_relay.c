@@ -106,6 +106,15 @@ static socks_state _read_from_remote(socks_session *ses, fd_selector s) {
   return _read(ses->remote_fd, ses->client_fd, &ses->r2c, ses, s);
 }
 
+static void
+_count_delivered_bytes(socks_session *session, i32 to_fd, usize bytes) {
+  if (to_fd == session->remote_fd) {
+    session->access.bytes_client_to_remote += bytes;
+  } else {
+    session->access.bytes_remote_to_client += bytes;
+  }
+}
+
 static socks_state _write(
   i32 to_fd,
   i32 from_fd,
@@ -126,6 +135,7 @@ static socks_state _write(
   isize sent = bp_send(buffer, to_fd);
   if (out_sent) *out_sent = sent;
   if (sent <= 0) return (sent < 0 && errno == EAGAIN) ? ST_RELAY : ST_ERROR;
+  _count_delivered_bytes(session, to_fd, sent);
 
   if (!buffer_can_read(buffer)) {
     selector_clear_interest(s, to_fd, OP_WRITE);

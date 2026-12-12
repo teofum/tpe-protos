@@ -3,6 +3,7 @@
 
 #include <arpa/inet.h>
 
+#include <server/auth_store.h>
 #include <shared/buffer.h>
 #include <shared/selector.h>
 #include <shared/stm.h>
@@ -15,6 +16,7 @@
 
 #define IPV4_LEN 4
 #define IPV6_LEN 16
+#define SOCKS_FQDN_CAPACITY 256u
 
 typedef enum {
   S5A_NONE = 0x00,
@@ -96,6 +98,19 @@ typedef struct sd_request sd_request;
 typedef struct sd_connect sd_connect;
 typedef struct sd_relay sd_relay;
 
+typedef struct {
+  u64 session_id;
+  socks_address client;
+  char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_result auth_result;
+  socks_address requested_addr;
+  char requested_fqdn[SOCKS_FQDN_CAPACITY];
+  u16 requested_port;
+  socks_address connected_addr;
+  u64 bytes_client_to_remote;
+  u64 bytes_remote_to_client;
+} socks_access_info;
+
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   u8 registered_fds;        // Registered with the selector; teardown at zero
@@ -104,6 +119,7 @@ struct socks_session {
 
   socks_auth_method auth_method;
   bool authenticated;
+  socks_access_info access;
 
   socks_status request_status;   // Status code returned to client
   socks_session_outcome outcome; // Outcome used for metrics/logging

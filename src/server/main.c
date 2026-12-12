@@ -2,13 +2,23 @@
 #include <string.h>
 #include <sys/signal.h>
 
+#include <server/access_log.h>
 #include <server/auth_store.h>
 #include <server/config.h>
 #include <server/config_startup.h>
+#include <server/server_signals.h>
 #include <server/socks.h>
 #include <shared/selector.h>
 
-static bool exit_requested = false;
+static void report_access_log_error(log_store_status status) {
+  if (status == LOG_STORE_OK) return;
+  fprintf(
+    stderr,
+    "access log %s: %s, events will not be recorded\n",
+    config_get().log_path,
+    log_store_status_message(status)
+  );
+}
 
 static void report_startup_error(
   config_startup_status status,
@@ -34,6 +44,7 @@ static void report_startup_error(
 
 i32 main(i32 argc, char *const *argv) {
   i32 ret = 0;
+  server_signals_install();
 
   // CLI handoff once args.c/args.h are integrated: call parse_args
   // before initialization and adapt its result to options below. The parser
@@ -86,10 +97,12 @@ i32 main(i32 argc, char *const *argv) {
     return 1;
   }
   config_finish_startup();
+  report_access_log_error(access_log_init());
 
   // Run the server
-  while (!exit_requested) {
+  while (!server_signals_exit_requested()) {
     ss = selector_select(s);
+    access_log_flush();
     if (ss != SELECTOR_SUCCESS) {
       ret = 1;
       break;
@@ -98,6 +111,7 @@ i32 main(i32 argc, char *const *argv) {
 
   // Shutdown
   socks_shutdown(srv);
+  access_log_shutdown();
   selector_destroy(s);
   selector_close();
   auth_shutdown();
