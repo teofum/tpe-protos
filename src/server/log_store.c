@@ -267,6 +267,7 @@ log_reader *log_reader_open(const char *path, log_store_status *status) {
 }
 
 void log_reader_close(log_reader *reader) {
+  if (!reader) return;
   close(reader->fd);
   free(reader);
 }

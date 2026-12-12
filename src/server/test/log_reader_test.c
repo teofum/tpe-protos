@@ -240,10 +240,16 @@ START_TEST(test_first_at_or_after_returns_first_of_repeated_timestamps) {
 }
 END_TEST
 
+START_TEST(test_reader_close_accepts_null) {
+  log_reader_close(NULL);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_reader");
   TCase *tc = tcase_create("log_reader");
   tcase_add_test(tc, test_reader_counts_only_flushed_records);
+  tcase_add_test(tc, test_reader_close_accepts_null);
   tcase_add_test(tc, test_reader_open_fails_when_file_is_missing);
   tcase_add_test(tc, test_reader_open_rejects_foreign_file);
   tcase_add_test(tc, test_reader_open_accepts_null_status);
