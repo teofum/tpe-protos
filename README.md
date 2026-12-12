@@ -23,16 +23,17 @@ out/server [OPCIONES]
 
 | Opción | Descripción | Default |
 |---|---|---|
-| `-h` | Imprime la ayuda y termina. | |
-| `-v` | Imprime la versión y termina. | |
-| `-f <archivo>` | Archivo de configuración (ver [Configuración](#configuración)). | ninguno |
-| `-l <addr>` | Dirección IPv4 o IPv6 donde escucha el proxy SOCKS. | `127.0.0.1` |
-| `-p <port>` | Puerto del proxy SOCKS. | `1080` |
-| `-L <addr>` | Dirección del servicio de administración. | `127.0.0.1` |
-| `-P <port>` | Puerto del servicio de administración. | `1081` |
-| `-u <user>:<pass>` | Usuario habilitado para usar el proxy. Se puede repetir hasta 10 veces. | |
-| `-N` | Deshabilita los disectores de credenciales. | |
+| `-h`, `--help` | Imprime la ayuda y termina. | |
+| `-v`, `--version` | Imprime la versión y termina. | |
+| `-f`, `--config <file>` | Archivo de configuración. | |
+| `-l`, `--socks-addr <addr>` | Dirección IPv4 o IPv6 donde escucha el proxy SOCKS. | `127.0.0.1` |
+| `-p`, `--socks-port <port>` | Puerto del proxy SOCKS. | `1080` |
+| `-L`, `--mng-addr <addr>` | Dirección del servicio de administración. | `127.0.0.1` |
+| `-P`, `--mng-port <port>` | Puerto del servicio de administración. | `1081` |
+| `-u`, `--user <user>:<pass>` | Usuario habilitado para usar el proxy. Se puede repetir hasta 10 veces. | |
+| `-N`, `--no-dissectors` | Deshabilita los disectores de credenciales. | |
 
+Las opciones largas también aceptan `--opcion=valor` (por ejemplo `--socks-port=1080`).
 Usuario y contraseña deben tener entre 1 y 255 bytes. La contraseña puede contener `:`; el usuario no.
 No se puede repetir un usuario, ni entre varios `-u` ni entre `-u` y el archivo de configuración.
 

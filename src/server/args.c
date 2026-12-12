@@ -59,16 +59,16 @@ static void usage(const char *progname, i32 status) {
     status == 0 ? stdout : stderr,
     "Usage: %s [OPTION]...\n"
     "\n"
-    "   -f <file>        Archivo de configuración.\n"
-    "   -h               Imprime la ayuda y termina.\n"
-    "   -l <SOCKS addr>  Dirección donde servirá el proxy SOCKS.\n"
-    "   -L <conf  addr>  Dirección donde servirá el servicio de management.\n"
-    "   -N               Deshabilita los disectores de credenciales.\n"
-    "   -p <SOCKS port>  Puerto entrante conexiones SOCKS.\n"
-    "   -P <conf port>   Puerto entrante conexiones configuracion\n"
-    "   -u <name>:<pass> Usuario y contraseña de usuario que puede usar el "
+    "   -f, --config <file>             Archivo de configuración.\n"
+    "   -h, --help                      Imprime la ayuda y termina.\n"
+    "   -l, --socks-addr <SOCKS addr>   Dirección donde servirá el proxy SOCKS.\n"
+    "   -L, --mng-addr <conf  addr>     Dirección donde servirá el servicio de management.\n"
+    "   -N, --no-dissectors             Deshabilita los disectores de credenciales.\n"
+    "   -p, --socks-port <SOCKS port>   Puerto entrante conexiones SOCKS.\n"
+    "   -P, --mng-port <conf port>      Puerto entrante conexiones configuracion\n"
+    "   -u, --user <name>:<pass>        Usuario y contraseña de usuario que puede usar el "
     "proxy. Hasta 10.\n"
-    "   -v               Imprime información sobre la versión y termina.\n"
+    "   -v, --version                   Imprime información sobre la versión y termina.\n"
 
     "\n",
     progname
@@ -88,11 +88,23 @@ void parse_args(const i32 argc, char **argv, struct socks5args *args) {
   i32 c;
   i32 nusers = 0;
 
+  static const struct option long_options[] = {
+    {"config", required_argument, NULL, 'f'},
+    {"help", no_argument, NULL, 'h'},
+    {"socks-addr", required_argument, NULL, 'l'},
+    {"mng-addr", required_argument, NULL, 'L'},
+    {"no-dissectors", no_argument, NULL, 'N'},
+    {"socks-port", required_argument, NULL, 'p'},
+    {"mng-port", required_argument, NULL, 'P'},
+    {"user", required_argument, NULL, 'u'},
+    {"version", no_argument, NULL, 'v'},
+    {NULL, 0, NULL, 0},
+  };
+
   while (true) {
     i32 option_index = 0;
-    static struct option long_options[] = {{0, 0, 0, 0}};
-
     c = getopt_long(argc, argv, "f:hl:L:Np:P:u:v", long_options, &option_index);
+    
     if (c == -1) break;
 
     switch (c) {
