@@ -1,38 +1,24 @@
 #ifndef ARGS_H_kFlmYm1tW9p5npzDr2opQJ9jM8
 #define ARGS_H_kFlmYm1tW9p5npzDr2opQJ9jM8
 
+#include <server/auth_store.h>
+#include <server/config_startup.h>
 #include <shared/types.h>
-#include <stdbool.h>
 
 #define MAX_USERS 10
-#define MAX_CRED_LEN 255 // RFC 1929: ULEN y PLEN van de 1 a 255
-
-struct users {
-  char *name;
-  char *pass;
-};
-
-struct socks5args {
-  // NULL / 0 means "not given on the command line": config_startup then keeps
-  // the value from the config file or its defaults.
-  char *socks_addr;
-  u16 socks_port;
-
-  char *mng_addr;
-  u16 mng_port;
-
-  char *config_path; // -f, NULL if not given
-
-  bool disectors_enabled;
-
-  struct users users[MAX_USERS];
-};
 
 /**
- * Interpreta la linea de comandos (argc, argv) llenando
- * args con las opciones recibidas (NULL/0 las que no se pasaron).
- * Puede cortar la ejecución.
+ * Interpreta la línea de comandos como overrides de config_startup: solo se
+ * marcan (overrides.fields) las opciones que se pasaron, así el archivo de
+ * configuración y los defaults conservan el resto.
+ * Los -u se guardan en users (MAX_USERS entradas), que tiene que vivir hasta
+ * config_startup_initialize. Puede cortar la ejecución (-h, -v o error).
  */
-void parse_args(const i32 argc, char **argv, struct socks5args *args);
+void parse_args(
+  i32 argc,
+  char **argv,
+  config_startup_options *options,
+  auth_user users[MAX_USERS]
+);
 
 #endif
