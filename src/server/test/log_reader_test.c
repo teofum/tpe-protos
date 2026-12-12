@@ -7,8 +7,8 @@
 #include "../log_record.c"
 #include "../log_store.c"
 
-#define TEMP_DIR_TEMPLATE "/tmp/log_reader_test_XXXXXX"
-#define LOG_FILE_NAME "access.log"
+#include "log_test_files.h"
+
 #define FLUSHED_RECORDS 2u
 #define PENDING_RECORDS 1u
 #define FOREIGN_FILE_CONTENT "not a socks log"
@@ -16,29 +16,7 @@
 #define FIRST_SESSION_ID 10u
 #define SECOND_SESSION_ID 20u
 #define SECOND_INDEX 1u
-#define FIRST_TIMESTAMP_MS 100u
-#define SECOND_TIMESTAMP_MS 200u
-#define THIRD_TIMESTAMP_MS 300u
-#define BETWEEN_FIRST_AND_SECOND_MS 150u
 #define AFTER_LAST_TIMESTAMP_MS 400u
-
-typedef struct {
-  char dir[sizeof TEMP_DIR_TEMPLATE];
-  char path[sizeof TEMP_DIR_TEMPLATE + sizeof "/" LOG_FILE_NAME];
-} temp_log_path;
-
-static temp_log_path _make_temp_log_path(void) {
-  temp_log_path t;
-  strcpy(t.dir, TEMP_DIR_TEMPLATE);
-  ck_assert_ptr_nonnull(mkdtemp(t.dir));
-  snprintf(t.path, sizeof t.path, "%s/%s", t.dir, LOG_FILE_NAME);
-  return t;
-}
-
-static void _remove_temp_log_path(const temp_log_path *t) {
-  unlink(t->path);
-  rmdir(t->dir);
-}
 
 static void _write_file(const char *path, const void *data, usize size) {
   i32 fd = open(path, O_CREAT | O_WRONLY | O_TRUNC, LOG_FILE_PERMISSIONS);
@@ -62,28 +40,6 @@ static void _append_empty_records(log_store *store, u32 count) {
     memset(&rec, 0, sizeof rec);
     ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
   }
-}
-
-static void _append_record_for_session(log_store *store, u64 session_id) {
-  log_record rec;
-  memset(&rec, 0, sizeof rec);
-  rec.header.session_id = session_id;
-  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
-}
-
-static void _append_record_at(log_store *store, u64 timestamp_ms) {
-  log_record rec;
-  memset(&rec, 0, sizeof rec);
-  rec.header.timestamp_ms = timestamp_ms;
-  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
-}
-
-static void _write_records_at_three_times(const char *path) {
-  log_store *store = log_store_open(path, NULL);
-  _append_record_at(store, FIRST_TIMESTAMP_MS);
-  _append_record_at(store, SECOND_TIMESTAMP_MS);
-  _append_record_at(store, THIRD_TIMESTAMP_MS);
-  log_store_close(store);
 }
 
 static const u64 TIMES_WITH_REPEATED_SECOND[] = {
