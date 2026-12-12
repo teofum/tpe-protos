@@ -54,7 +54,9 @@ static usize _build_reply(socks_session *session, u8 *write_ptr) {
 }
 
 static const socks_address *_connected_address(const socks_session *session) {
-  return session->request_status == S5R_SUCCESS ? &session->addrs[0] : NULL;
+  return session->request_status == S5R_SUCCESS
+           ? &session->access.connected_addr
+           : NULL;
 }
 
 /* -- Handlers -------------------------------------------------------------- */

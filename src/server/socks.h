@@ -106,6 +106,7 @@ typedef struct {
   socks_address requested_addr;
   char requested_fqdn[SOCKS_FQDN_CAPACITY];
   u16 requested_port;
+  socks_address connected_addr;
   u64 bytes_client_to_remote;
   u64 bytes_remote_to_client;
 } socks_access_info;

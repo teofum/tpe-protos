@@ -31,6 +31,8 @@ typedef enum {
 
 typedef struct log_store log_store;
 
+const char *log_store_status_message(log_store_status status);
+
 log_store *log_store_open(const char *path, log_store_status *status);
 void log_store_close(log_store *store);
 

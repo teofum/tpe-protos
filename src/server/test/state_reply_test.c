@@ -28,6 +28,8 @@
 #define ONE_RECORD 1u
 #define FIRST_INDEX 0u
 #define TEST_ADDR_LAST_BYTE 7
+#define REMOTE_ADDR_LAST_BYTE 9
+#define REMOTE_PORT 443
 
 static socks_access_info fixture_access;
 
@@ -430,10 +432,13 @@ static log_record _read_single_record(const char *path) {
 START_TEST(test_begin_logs_successful_connect) {
   temp_log t = _enable_logging_to_temp_file();
   _set_fixture_access_for_fqdn_request();
-  const u8 addr[IPV4_LEN] = {[IPV4_LEN - 1] = TEST_ADDR_LAST_BYTE};
+  const u8 bound_addr[IPV4_LEN] = {[IPV4_LEN - 1] = TEST_ADDR_LAST_BYTE};
+  const u8 remote_addr[IPV4_LEN] = {[IPV4_LEN - 1] = REMOTE_ADDR_LAST_BYTE};
+  fixture_access.connected_addr.type = S5ADDR_IPV4;
+  _sockaddr_v4(remote_addr, REMOTE_PORT, &fixture_access.connected_addr.ipv4);
 
   reply_fixture f;
-  fixture_init(&f, S5R_SUCCESS, S5ADDR_IPV4, addr, TEST_PORT);
+  fixture_init(&f, S5R_SUCCESS, S5ADDR_IPV4, bound_addr, TEST_PORT);
   access_log_shutdown();
 
   log_record rec = _read_single_record(t.path);
@@ -443,7 +448,8 @@ START_TEST(test_begin_logs_successful_connect) {
   ck_assert_uint_eq(rec.connect.status, S5R_SUCCESS);
   ck_assert_str_eq(rec.connect.target.fqdn, REQUESTED_FQDN);
   ck_assert_uint_eq(rec.connect.connected.atype, S5ADDR_IPV4);
-  ck_assert_mem_eq(rec.connect.connected.addr, addr, IPV4_LEN);
+  ck_assert_uint_eq(rec.connect.connected.port, REMOTE_PORT);
+  ck_assert_mem_eq(rec.connect.connected.addr, remote_addr, IPV4_LEN);
 
   fixture_destroy(&f);
   unlink(t.path);

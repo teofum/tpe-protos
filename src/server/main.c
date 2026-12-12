@@ -14,8 +14,9 @@ static void report_access_log_error(log_store_status status) {
   if (status == LOG_STORE_OK) return;
   fprintf(
     stderr,
-    "access log: could not open %s, events will not be recorded\n",
-    config_get().log_path
+    "access log %s: %s, events will not be recorded\n",
+    config_get().log_path,
+    log_store_status_message(status)
   );
 }
 

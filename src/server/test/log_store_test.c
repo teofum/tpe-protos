@@ -595,6 +595,24 @@ START_TEST(test_failed_flush_removes_partial_write_and_keeps_pending) {
 }
 END_TEST
 
+static const log_store_status ALL_STATUSES[] = {
+  LOG_STORE_OK,
+  LOG_STORE_IO_ERROR,
+  LOG_STORE_BAD_HEADER,
+  LOG_STORE_NOT_FOUND,
+};
+
+START_TEST(test_every_status_has_a_distinct_message) {
+  usize count = sizeof ALL_STATUSES / sizeof ALL_STATUSES[0];
+  for (usize i = 0; i < count; i++) {
+    const char *message = log_store_status_message(ALL_STATUSES[i]);
+    ck_assert_ptr_nonnull(message);
+    for (usize j = 0; j < i; j++)
+      ck_assert_str_ne(message, log_store_status_message(ALL_STATUSES[j]));
+  }
+}
+END_TEST
+
 Suite *log_store_suite(void) {
   Suite *s = suite_create("log_store");
   TCase *tc = tcase_create("core");
@@ -627,6 +645,7 @@ Suite *log_store_suite(void) {
   tcase_add_test(tc, test_read_finds_records_on_disk_and_pending);
   tcase_add_test(tc, test_close_flushes_pending_records);
   tcase_add_test(tc, test_failed_flush_removes_partial_write_and_keeps_pending);
+  tcase_add_test(tc, test_every_status_has_a_distinct_message);
   suite_add_tcase(s, tc);
   return s;
 }
