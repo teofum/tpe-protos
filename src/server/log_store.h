@@ -40,3 +40,16 @@ log_store_read(const log_store *store, u64 index, log_record *out);
 log_store_status log_store_flush(log_store *store);
 u64 log_store_record_count(const log_store *store);
 u32 log_store_run_id(const log_store *store);
+
+typedef struct log_reader log_reader;
+
+log_reader *log_reader_open(const char *path, log_store_status *status);
+void log_reader_close(log_reader *reader);
+u64 log_reader_record_count(const log_reader *reader);
+log_store_status
+log_reader_read(const log_reader *reader, u64 index, log_record *out);
+log_store_status log_reader_first_at_or_after(
+  const log_reader *reader,
+  u64 timestamp_ms,
+  u64 *index
+);

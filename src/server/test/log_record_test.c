@@ -423,6 +423,54 @@ START_TEST(test_close_record_leaves_unused_bytes_zeroed) {
 }
 END_TEST
 
+START_TEST(test_username_of_connect_record) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record rec;
+  log_record_build_connect(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    USERNAME,
+    &target,
+    NULL,
+    S5R_UNREACHABLE_HOST
+  );
+
+  ck_assert_ptr_eq(log_record_username(&rec), rec.connect.username);
+}
+END_TEST
+
+START_TEST(test_username_of_close_record) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record rec;
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    USERNAME,
+    &target,
+    ST_RELAY,
+    LOG_CLOSE_REMOTE_CLOSED,
+    &TRANSFER
+  );
+
+  ck_assert_ptr_eq(log_record_username(&rec), rec.close.username);
+}
+END_TEST
+
+START_TEST(test_username_of_record_without_user_is_null) {
+  log_record rec;
+  memset(&rec, 0, sizeof rec);
+  rec.header.type = LOG_TYPE_ADMIN;
+
+  ck_assert_ptr_null(log_record_username(&rec));
+}
+END_TEST
+
 Suite *log_record_suite(void) {
   Suite *s = suite_create("log_record");
   TCase *tc = tcase_create("core");
@@ -450,6 +498,9 @@ Suite *log_record_suite(void) {
     test_close_record_before_auth_leaves_user_and_target_empty
   );
   tcase_add_test(tc, test_close_record_leaves_unused_bytes_zeroed);
+  tcase_add_test(tc, test_username_of_connect_record);
+  tcase_add_test(tc, test_username_of_close_record);
+  tcase_add_test(tc, test_username_of_record_without_user_is_null);
   suite_add_tcase(s, tc);
   return s;
 }

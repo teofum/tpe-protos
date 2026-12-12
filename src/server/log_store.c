@@ -97,10 +97,16 @@ static bool _read_record_at(i32 fd, u64 index, log_record *out) {
   return _read_all_at(fd, out, sizeof *out, _record_offset(index));
 }
 
-static log_store_status _load_run_state(log_store *store) {
+static bool _count_complete_records(i32 fd, u64 *count) {
   struct stat st;
-  if (fstat(store->fd, &st) != 0) return LOG_STORE_IO_ERROR;
-  store->record_count = st.st_size / LOG_RECORD_SIZE - HEADER_SLOTS;
+  if (fstat(fd, &st) != 0) return false;
+  *count = st.st_size / LOG_RECORD_SIZE - HEADER_SLOTS;
+  return true;
+}
+
+static log_store_status _load_run_state(log_store *store) {
+  if (!_count_complete_records(store->fd, &store->record_count))
+    return LOG_STORE_IO_ERROR;
   store->run_id = LOG_FIRST_RUN_ID;
   store->last_timestamp_ms = 0;
   if (store->record_count == 0) return LOG_STORE_OK;
@@ -201,4 +207,87 @@ u64 log_store_record_count(const log_store *store) {
 
 u32 log_store_run_id(const log_store *store) {
   return store->run_id;
+}
+
+struct log_reader {
+  i32 fd;
+  u64 record_count;
+};
+
+static i32
+_open_validated_log_file(const char *path, log_store_status *status) {
+  i32 fd = open(path, O_RDONLY);
+  if (fd == -1) {
+    *status = LOG_STORE_IO_ERROR;
+    return -1;
+  }
+
+  log_file_header expected = _make_file_header();
+  if (!_file_starts_with(fd, &expected, sizeof expected)) {
+    close(fd);
+    *status = LOG_STORE_BAD_HEADER;
+    return -1;
+  }
+  return fd;
+}
+
+log_reader *log_reader_open(const char *path, log_store_status *status) {
+  log_store_status ignored;
+  if (!status) status = &ignored;
+
+  i32 fd = _open_validated_log_file(path, status);
+  if (fd == -1) return NULL;
+
+  u64 record_count;
+  if (!_count_complete_records(fd, &record_count)) {
+    close(fd);
+    *status = LOG_STORE_IO_ERROR;
+    return NULL;
+  }
+
+  log_reader *reader = new(log_reader);
+  reader->fd = fd;
+  reader->record_count = record_count;
+  *status = LOG_STORE_OK;
+  return reader;
+}
+
+void log_reader_close(log_reader *reader) {
+  close(reader->fd);
+  free(reader);
+}
+
+u64 log_reader_record_count(const log_reader *reader) {
+  return reader->record_count;
+}
+
+log_store_status
+log_reader_read(const log_reader *reader, u64 index, log_record *out) {
+  if (index >= reader->record_count) return LOG_STORE_NOT_FOUND;
+  return _read_record_at(reader->fd, index, out) ? LOG_STORE_OK
+                                                 : LOG_STORE_IO_ERROR;
+}
+
+static u64 _midpoint(u64 low, u64 high) {
+  return low + (high - low) / 2;
+}
+
+log_store_status log_reader_first_at_or_after(
+  const log_reader *reader,
+  u64 timestamp_ms,
+  u64 *index
+) {
+  u64 low = 0;
+  u64 high = reader->record_count;
+  while (low < high) {
+    u64 middle = _midpoint(low, high);
+    log_record rec;
+    if (!_read_record_at(reader->fd, middle, &rec)) return LOG_STORE_IO_ERROR;
+    if (rec.header.timestamp_ms < timestamp_ms)
+      low = middle + 1;
+    else
+      high = middle;
+  }
+  *index = low;
+  return LOG_STORE_OK;
 }

@@ -117,6 +117,8 @@ void log_record_build_auth(
   log_auth_result result
 );
 
+const char *log_record_username(const log_record *rec);
+
 log_target log_target_from_address(const socks_address *addr);
 log_target log_target_from_fqdn(const char *fqdn, u16 port);
 
