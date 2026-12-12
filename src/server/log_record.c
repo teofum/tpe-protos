@@ -131,6 +131,10 @@ const char *log_record_username(const log_record *rec) {
   switch (rec->header.type) {
   case LOG_TYPE_AUTH:
     return rec->auth.username;
+  case LOG_TYPE_CONNECT:
+    return rec->connect.username;
+  case LOG_TYPE_CLOSE:
+    return rec->close.username;
   default:
     return NULL;
   }
