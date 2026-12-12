@@ -59,6 +59,7 @@ static void usage(const char *progname, i32 status) {
     status == 0 ? stdout : stderr,
     "Usage: %s [OPTION]...\n"
     "\n"
+    "   -f <file>        Archivo de configuración.\n"
     "   -h               Imprime la ayuda y termina.\n"
     "   -l <SOCKS addr>  Dirección donde servirá el proxy SOCKS.\n"
     "   -L <conf  addr>  Dirección donde servirá el servicio de management.\n"
@@ -82,12 +83,6 @@ void parse_args(const i32 argc, char **argv, struct socks5args *args) {
     sizeof(*args)
   ); // sobre todo para setear en null los punteros de users
 
-  args->socks_addr = "0.0.0.0";
-  args->socks_port = 1080;
-
-  args->mng_addr = "127.0.0.1";
-  args->mng_port = 8080;
-
   args->disectors_enabled = true;
 
   i32 c;
@@ -97,10 +92,13 @@ void parse_args(const i32 argc, char **argv, struct socks5args *args) {
     i32 option_index = 0;
     static struct option long_options[] = {{0, 0, 0, 0}};
 
-    c = getopt_long(argc, argv, "hl:L:Np:P:u:v", long_options, &option_index);
+    c = getopt_long(argc, argv, "f:hl:L:Np:P:u:v", long_options, &option_index);
     if (c == -1) break;
 
     switch (c) {
+    case 'f':
+      args->config_path = optarg;
+      break;
     case 'h':
       usage(argv[0], 0);
       break;

@@ -296,13 +296,18 @@ socks_server *socks_init(fd_selector s) {
     errno = EINVAL;
     goto on_error;
   }
+  
   passive = socket(address.ss_family, SOCK_STREAM, 0);
   if (passive == -1) goto on_error;
   if (selector_fd_set_nio(passive) != 0) goto on_error;
+
+  // Allow restarting the server right away (port in TIME_WAIT)
+  i32 reuse = 1;
+  setsockopt(passive, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
   if (bind(passive, (struct sockaddr *) &address, address_length) != 0)
     goto on_error;
-  if (listen(passive, 10) != 0) goto on_error;
-  if (selector_fd_set_nio(passive) == -1) goto on_error;
+  if (listen(passive, SOMAXCONN) != 0) goto on_error;
 
   // Register the passive socket with the selector
   selector_status ss =

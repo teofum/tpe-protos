@@ -34,22 +34,88 @@ static void report_startup_error(
   }
 }
 
+// parse_args limits credentials to MAX_CRED_LEN, so they always fit auth_user.
+_Static_assert(
+  MAX_CRED_LEN <= AUTH_MAX_CREDENTIAL_LENGTH,
+  "CLI credentials must fit in auth_user"
+);
+
+// Copy src into a fixed-size config string. Returns false if it doesn't fit.
+static bool copy_config_string(char *dst, usize capacity, const char *src) {
+  usize len = strlen(src);
+  if (len >= capacity) return false;
+  memcpy(dst, src, len + 1);
+  return true;
+}
+
+/**
+ * Translate parsed command line arguments into config_startup overrides.
+ * Only options given on the command line are marked, so the config file and
+ * defaults keep the rest. users must have room for MAX_USERS entries and stay
+ * alive until config_startup_initialize returns.
+ * Returns false if an address is too long to fit in server_config.
+ */
+static bool options_from_args(
+  const struct socks5args *args,
+  auth_user *users,
+  config_startup_options *options
+) {
+  *options = (config_startup_options){.file_path = args->config_path};
+  config_startup_overrides *ov = &options->overrides;
+
+  if (args->socks_addr) {
+    if (!copy_config_string(
+          ov->values.socks_address,
+          sizeof(ov->values.socks_address),
+          args->socks_addr
+        ))
+      return false;
+    ov->fields |= CONFIG_OVERRIDE_SOCKS_ADDRESS;
+  }
+  if (args->mng_addr) {
+    if (!copy_config_string(
+          ov->values.admin_address,
+          sizeof(ov->values.admin_address),
+          args->mng_addr
+        ))
+      return false;
+    ov->fields |= CONFIG_OVERRIDE_ADMIN_ADDRESS;
+  }
+  if (args->socks_port) {
+    ov->values.socks_port = args->socks_port;
+    ov->fields |= CONFIG_OVERRIDE_SOCKS_PORT;
+  }
+  if (args->mng_port) {
+    ov->values.admin_port = args->mng_port;
+    ov->fields |= CONFIG_OVERRIDE_ADMIN_PORT;
+  }
+
+  usize n = 0;
+  while (n < MAX_USERS && args->users[n].name != NULL) {
+    strcpy(users[n].username, args->users[n].name);
+    strcpy(users[n].password, args->users[n].pass);
+    n++;
+  }
+  ov->users = users;
+  ov->user_count = n;
+  return true;
+}
+
 i32 main(i32 argc, char **argv) {
   i32 ret = 0;
 
-  // CLI handoff once args.c/args.h are integrated: call parse_args
-  // before initialization and adapt its result to options below. The parser
-  // needs a config-file option (options.file_path) and explicit flag presence.
-  // Map socks_addr/socks_port to overrides.values.socks_address/socks_port and
-  // mng_addr/mng_port to overrides.values.admin_address/admin_port. Copy
-  // strings within the config arrays' bounds; set the matching
-  // CONFIG_OVERRIDE_* bits only for supplied flags, leaving parser defaults
-  // unmarked. Copy args.users into auth_user storage and pass it via
-  // overrides.users/user_count; keep that storage alive until
-  // config_startup_initialize returns. This preserves defaults -> file ->
-  // explicit CLI precedence and merges users in startup; the adapter must not
-  // register CLI users separately. Initialize both stores explicitly below.
-  config_startup_options options = {0};
+  // Command line arguments (exits on invalid args, -h or -v)
+  struct socks5args args;
+  parse_args(argc, argv, &args);
+
+  // Configuration: defaults -> config file (-f) -> command line overrides
+  config_startup_options options;
+  auth_user cli_users[MAX_USERS];
+  if (!options_from_args(&args, cli_users, &options)) {
+    fprintf(stderr, "invalid address: too long\n");
+    return 1;
+  }
+
   config_init();
   auth_init();
   config_startup_error error;
@@ -73,7 +139,6 @@ i32 main(i32 argc, char **argv) {
 
   fd_selector s = selector_new(FD_SETSIZE);
   if (!s) {
-    auth_shutdown();
     selector_close();
     auth_shutdown();
     return 1;
