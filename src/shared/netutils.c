@@ -59,26 +59,28 @@ extern const char *sockaddr_to_human(
 bool build_sockaddr(
   const char *addr,
   u16 port,
-  struct sockaddr_storage *out_sa,
+  struct sockaddr_storage *out_ss,
   socklen_t *out_len
 ) {
-  if (strchr(addr, ':') != NULL) {
-    struct sockaddr_in6 *ipv6 = (struct sockaddr_in6 *) out_sa;
-    *ipv6 = (struct sockaddr_in6){
-      .sin6_family = AF_INET6,
-      .sin6_port = htons(port),
-    };
-    *out_len = sizeof(*ipv6);
-    return inet_pton(AF_INET6, addr, &ipv6->sin6_addr) == 1;
-  } else {
-    struct sockaddr_in *ipv4 = (struct sockaddr_in *) out_sa;
-    *ipv4 = (struct sockaddr_in){
-      .sin_family = AF_INET,
-      .sin_port = htons(port),
-    };
-    *out_len = sizeof(*ipv4);
-    return inet_pton(AF_INET, addr, &ipv4->sin_addr) == 1;
+  memset(out_ss, 0, sizeof(*out_ss));
+
+  struct sockaddr_in *sin = (struct sockaddr_in *) out_ss;
+  if (inet_pton(AF_INET, addr, &sin->sin_addr) == 1) {
+    sin->sin_family = AF_INET;
+    sin->sin_port = htons(port);
+    *out_len = sizeof(*sin);
+    return true;
   }
+
+  struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *) out_ss;
+  if (inet_pton(AF_INET6, addr, &sin6->sin6_addr) == 1) {
+    sin6->sin6_family = AF_INET6;
+    sin6->sin6_port = htons(port);
+    *out_len = sizeof(*sin6);
+    return true;
+  }
+
+  return false;
 }
 
 int sock_blocking_write(const int fd, buffer *b) {

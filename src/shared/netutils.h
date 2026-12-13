@@ -25,10 +25,15 @@ const char *sockaddr_to_human(
   const struct sockaddr *addr
 );
 
+/**
+ * Construye un sockaddr a partir de una dirección (IPv4 o IPv6) y un puerto.
+ * Escribe la dirección en ss y su tamaño real en len.
+ * Retorna false si addr no es una dirección válida.
+ */
 bool build_sockaddr(
   const char *addr,
   u16 port,
-  struct sockaddr_storage *out_sa,
+  struct sockaddr_storage *out_ss,
   socklen_t *out_len
 );
 
