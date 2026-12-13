@@ -8,6 +8,7 @@
 #include <server/auth_store.h>
 #include <server/metrics_store.h>
 #include <shared/admin_types.h>
+#include <shared/auth.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
@@ -30,6 +31,7 @@ typedef admin_status (*ar_method_handler_fn)(admin_session *);
 typedef struct {
   ar_method_handler_type type;
   ar_method_handler_fn fn;
+  auth_role min_role;
 } ar_method_handler;
 
 typedef struct {
@@ -87,12 +89,19 @@ static admin_status _mh_stats(admin_session *session) {
 }
 
 static ar_method_handler _method_dispatch[256] = {
-  [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats},
+  [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
   // TODO other methods go here...
 };
 
-static bool _is_handled(admin_method method) {
-  return _method_dispatch[method].fn != NULL;
+static admin_status _check_method(admin_method method, admin_session *session) {
+  ar_method_handler handler = _method_dispatch[method];
+  if (handler.fn == NULL) return AR_UNAVAILABLE;
+
+  auth_role role;
+  auth_result res = auth_get_role(session->user, &role);
+  if (res != AUTH_SUCCESS) return AR_SERVFAIL;
+  if (role < handler.min_role) return AR_UNAUTHORIZED;
+  return AR_SUCCESS;
 }
 
 static void *_thread_handler(void *data) {
@@ -155,7 +164,7 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
       sd->state = ERROR;
     } else {
       session->request_method = method;
-      if (!_is_handled(method)) session->request_status = AR_UNAVAILABLE;
+      session->request_status = _check_method(method, session);
       sd->state = READ_DLEN;
     }
     break;

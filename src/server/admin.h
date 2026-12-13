@@ -2,6 +2,7 @@
 #define ADMIN_HEADER
 
 #include "server/metrics_store.h"
+#include "shared/auth.h"
 #include <server/auth_store.h>
 #include <shared/admin_types.h>
 #include <shared/buffer.h>
@@ -47,6 +48,7 @@ struct admin_session {
   // USER is invalid for an admin session, so 0x00 here effectively means "not
   // authenticated"
   auth_role authenticated_role;
+  char user[AUTH_MAX_CREDENTIAL_LENGTH];
 
   state_machine stm;
 

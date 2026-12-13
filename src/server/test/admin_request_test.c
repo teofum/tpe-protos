@@ -19,6 +19,9 @@
 #include "../admin_response.c"
 #undef _sd_init
 #undef _sd_destroy
+#define _store _auth_store
+#include "../auth_store.c"
+#undef _store
 #include "../metrics_store.c"
 #include "server/admin.h"
 #include "server/admin_request.h"

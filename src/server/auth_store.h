@@ -79,6 +79,9 @@ int auth_compare_users(const void *a, const void *b);
  */
 auth_users_snapshot auth_get_users();
 
+/** Get a user's current role. */
+auth_result auth_get_role(const char *username, auth_role *out_role);
+
 /** Free and reset the snapshot. NULL/already-cleared snapshots are harmless. */
 void auth_free_users_snapshot(auth_users_snapshot *snapshot);
 
