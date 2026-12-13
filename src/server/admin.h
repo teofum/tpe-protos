@@ -1,8 +1,8 @@
 #ifndef ADMIN_HEADER
 #define ADMIN_HEADER
 
-#include "server/metrics_store.h"
 #include <server/auth_store.h>
+#include <server/metrics_store.h>
 #include <shared/admin_types.h>
 #include <shared/buffer.h>
 #include <shared/selector.h>
