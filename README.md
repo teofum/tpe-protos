@@ -30,11 +30,15 @@ out/server [OPCIONES]
 | `-p`, `--socks-port <port>` | Puerto del proxy SOCKS. | `1080` |
 | `-L`, `--mng-addr <addr>` | Dirección del servicio de administración. | `127.0.0.1` |
 | `-P`, `--mng-port <port>` | Puerto del servicio de administración. | `1081` |
-| `-u`, `--user <user>:<pass>` | Usuario habilitado para usar el proxy. Se puede repetir hasta 10 veces. | |
+| `-u`, `--user <user>:<pass>[:ROLE]` | Usuario habilitado para usar el proxy. `ROLE` puede ser `USER` (default), `MONITOR` o `ADMIN`. Se puede repetir hasta 10 veces. | |
 | `-N`, `--no-dissectors` | Deshabilita los disectores de credenciales. | |
 
 Las opciones largas también aceptan `--opcion=valor` (por ejemplo `--socks-port=1080`).
-Usuario y contraseña deben tener entre 1 y 255 bytes. La contraseña puede contener `:`; el usuario no.
+Usuario y contraseña deben tener entre 1 y 255 bytes.
+Los `-u` usan el mismo formato y escapes que los registros `user` del archivo de
+configuración ([detalle](doc/configuration.md#escaping-and-users)): un `:` dentro del
+usuario o la contraseña se escribe como `\:` (protegido del shell, por ejemplo con
+comillas simples).
 No se puede repetir un usuario, ni entre varios `-u` ni entre `-u` y el archivo de configuración.
 
 Ejemplo (el servidor queda corriendo; el `curl` va en otra terminal):
