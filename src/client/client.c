@@ -22,6 +22,15 @@
 
 const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
 
+static const char *_status_msg[] = {
+  [AR_SUCCESS] = "Success",
+  [AR_SERVFAIL] = "Server error",
+  [AR_INVALID_LOGIN] = "Incorrect username or password",
+  [AR_UNAUTHORIZED] = "Unauthorized",
+  [AR_UNAVAILABLE] = "Request method is not available",
+  [AR_BAD_REQUEST] = "Request is ill-formed or contains invalid data",
+};
+
 /* -- Types ----------------------------------------------------------------- */
 
 struct client {
@@ -91,6 +100,7 @@ static void _handshake_recv(client *cli) {
     selector_set_interest(cli->s, cli->fd, OP_READ | OP_WRITE);
     cli->state = CS_READY;
   } else {
+    cli->error = safe_strdup(_status_msg[cli->status]);
     selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
   }
 }
@@ -282,4 +292,9 @@ client_state cl_state(client *cli) {
 
 const char *cl_error(client *cli) {
   return cli->error;
+}
+
+void cl_clear_error(client *cli) {
+  if (cli->error) free(cli->error);
+  cli->error = NULL;
 }

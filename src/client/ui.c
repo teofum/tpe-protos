@@ -1,10 +1,12 @@
 #include <assert.h>
 #include <ctype.h>
 #include <curses.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include <shared/mem.h>
 #include <shared/types.h>
-#include <string.h>
+#include <shared/utils.h>
 
 #include "ui.h"
 
@@ -183,7 +185,7 @@ void ui_origin_next(ui_align halign, ui_align valign) {
   _vorigin_t = valign;
 }
 
-/* -- UI Widgets ------------------------------------------------------------ */
+/* -- Frames ---------------------------------------------------------------- */
 
 void ui_frame_begin(rect r, ui_frame_style style, vec2i padding) {
   rect frect = _align_default(r);
@@ -234,6 +236,76 @@ void ui_window(rect r, const char *title) {
     printw(" %s ", title);
   }
 }
+
+/* -- Text ------------------------------------------------------------------ */
+
+void _vtext(rect r, bool wrap, bool active, const char *fmt, va_list args) {
+  char *str = NULL;
+  i32 len = vasprintf(&str, fmt, args);
+  assert(len != -1);
+  if (!len) {
+    free(str);
+    return;
+  }
+
+  r = _align_default(r);
+  attr_set(A_NORMAL, COLOR_WHITE + (active ? 16 : 0), NULL);
+  if (wrap) {
+    // TODO
+  } else {
+    if (len > r.w) {
+      usize offset = min(r.w - 3, 0);
+      strlcpy(str + offset, "...", len - offset);
+    }
+    mvaddnstr(r.y, r.x, str, len);
+  }
+
+  free(str);
+}
+
+void ui_text(rect r, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  _vtext(r, false, false, fmt, args);
+  va_end(args);
+}
+
+void ui_text_wrap(rect r, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  _vtext(r, true, false, fmt, args);
+  va_end(args);
+}
+
+/* -- Button ---------------------------------------------------------------- */
+
+bool ui_button(rect r, const char *label, bool active) {
+  r.h = 1;
+  r = _align_default(r);
+
+  attr_set(A_NORMAL, active ? COLOR_RED + 16 : COLOR_WHITE, NULL);
+  if (active) {
+    _clear_rect(r);
+  } else {
+    mvaddch(r.y, r.x, '[');
+    mvaddch(r.y, r.x + r.w - 1, ']');
+  }
+
+  r.x += 2;
+  r.w -= 4;
+  usize len = strlen(label);
+  if (len < r.w) r.x += (r.w - len) / 2;
+  mvaddnstr(r.y, r.x, label, r.w);
+
+  if (active && (_char == '\n' || _char == '\r')) {
+    _char = ERR; // Consume return
+    return true;
+  }
+
+  return false;
+}
+
+/* -- Text Input ------------------------------------------------------------ */
 
 static bool _ui_textinput_impl(
   rect r,

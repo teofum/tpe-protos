@@ -29,4 +29,6 @@ auth_role cl_get_role(client *cli);
 client_state cl_state(client *cli);
 const char *cl_error(client *cli);
 
+void cl_clear_error(client *cli);
+
 #endif
