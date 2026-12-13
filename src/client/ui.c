@@ -235,7 +235,13 @@ void ui_window(rect r, const char *title) {
   }
 }
 
-bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
+static bool _ui_textinput_impl(
+  rect r,
+  const char *label,
+  ui_textbuf *buf,
+  bool active,
+  char mask
+) {
   r.h = 3;
   r = _align_default(r);
 
@@ -245,7 +251,11 @@ bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
   attr_set(A_NORMAL, cpair, NULL);
   _rect(r);
   move(r.y + 1, r.x + 1);
-  printw("%s", buf->buf);
+  if (mask) {
+    for (u32 i = 0; i < buf->len; i++) addch(mask);
+  } else {
+    printw("%s", buf->buf);
+  }
 
   if (label) {
     move(r.y, r.x);
@@ -286,4 +296,12 @@ bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
 
 
   return ret;
+}
+
+bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
+  return _ui_textinput_impl(r, label, buf, active, 0);
+}
+
+bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active) {
+  return _ui_textinput_impl(r, label, buf, active, '*');
 }

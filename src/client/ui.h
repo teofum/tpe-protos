@@ -67,5 +67,6 @@ void ui_frame_end();
 void ui_window(rect r, const char *title);
 
 bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active);
+bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active);
 
 #endif
