@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/signal.h>
 
 #include <shared/admin_types.h>
 #include <shared/auth.h>
@@ -108,8 +109,7 @@ static void client_read_handler(selector_key *key) {
   case CS_HANDSHAKE:
     _handshake_recv(cli);
     break;
-  case CS_DISCONNECTED:
-  case CS_CONNECT:
+  default:
     assert(false); // Unreachable
   }
 }
@@ -157,7 +157,7 @@ static void client_write_handler(selector_key *key) {
   case CS_HANDSHAKE:
     _handshake_send(cli);
     break;
-  case CS_DISCONNECTED:
+  default:
     assert(false); // Unreachable
   }
 }
