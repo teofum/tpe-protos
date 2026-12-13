@@ -11,22 +11,16 @@
 // its own (server state tests only link the shared sources).
 #include "../state_reply.c"
 
-#include "../access_log.c"
-#include "../config.c"
-#include "../log_record.c"
-#include "../log_store.c"
+#include "access_log_mock.c"
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
 #define TEST_PORT 8080
 
-#define TEMP_LOG_DIR_TEMPLATE "/tmp/reply_log_XXXXXX"
-#define LOG_FILE_NAME "access.log"
 #define LOGGED_USERNAME "alice"
 #define LOGGED_SESSION_ID 9u
 #define REQUESTED_FQDN "example.com"
-#define ONE_RECORD 1u
-#define FIRST_INDEX 0u
+#define ONE_CALL 1u
 #define TEST_ADDR_LAST_BYTE 7
 #define REMOTE_ADDR_LAST_BYTE 9
 #define REMOTE_PORT 443
@@ -74,7 +68,6 @@ static void fixture_init(
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
   f->session.remote_fd = -1;
-  f->session.authenticated = true;
   f->session.request_status = status;
   f->session.access = fixture_access;
 
@@ -382,25 +375,6 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-typedef struct {
-  char dir[sizeof TEMP_LOG_DIR_TEMPLATE];
-  char path[sizeof TEMP_LOG_DIR_TEMPLATE + sizeof "/" LOG_FILE_NAME];
-} temp_log;
-
-static temp_log _enable_logging_to_temp_file(void) {
-  temp_log t;
-  strcpy(t.dir, TEMP_LOG_DIR_TEMPLATE);
-  ck_assert_ptr_nonnull(mkdtemp(t.dir));
-  snprintf(t.path, sizeof t.path, "%s/%s", t.dir, LOG_FILE_NAME);
-
-  config_init();
-  server_config cfg = config_get();
-  cfg.log_enabled = true;
-  snprintf(cfg.log_path, sizeof cfg.log_path, "%s", t.path);
-  ck_assert_int_eq(config_update(&cfg), CONFIG_SUCCESS);
-  return t;
-}
-
 static void _set_fixture_access_for_fqdn_request(void) {
   fixture_access.session_id = LOGGED_SESSION_ID;
   snprintf(
@@ -419,18 +393,8 @@ static void _set_fixture_access_for_fqdn_request(void) {
   fixture_access.requested_port = TEST_PORT;
 }
 
-static log_record _read_single_record(const char *path) {
-  log_store *store = log_store_open(path, NULL);
-  ck_assert_ptr_nonnull(store);
-  ck_assert_uint_eq(log_store_record_count(store), ONE_RECORD);
-  log_record rec;
-  ck_assert_int_eq(log_store_read(store, FIRST_INDEX, &rec), LOG_STORE_OK);
-  log_store_close(store);
-  return rec;
-}
-
 START_TEST(test_begin_logs_successful_connect) {
-  temp_log t = _enable_logging_to_temp_file();
+  access_log_mock_reset();
   _set_fixture_access_for_fqdn_request();
   const u8 bound_addr[IPV4_LEN] = {[IPV4_LEN - 1] = TEST_ADDR_LAST_BYTE};
   const u8 remote_addr[IPV4_LEN] = {[IPV4_LEN - 1] = REMOTE_ADDR_LAST_BYTE};
@@ -439,42 +403,39 @@ START_TEST(test_begin_logs_successful_connect) {
 
   reply_fixture f;
   fixture_init(&f, S5R_SUCCESS, S5ADDR_IPV4, bound_addr, TEST_PORT);
-  access_log_shutdown();
 
-  log_record rec = _read_single_record(t.path);
-  ck_assert_uint_eq(rec.header.type, LOG_TYPE_CONNECT);
-  ck_assert_uint_eq(rec.header.session_id, LOGGED_SESSION_ID);
-  ck_assert_str_eq(rec.connect.username, LOGGED_USERNAME);
-  ck_assert_uint_eq(rec.connect.status, S5R_SUCCESS);
-  ck_assert_str_eq(rec.connect.target.fqdn, REQUESTED_FQDN);
-  ck_assert_uint_eq(rec.connect.connected.atype, S5ADDR_IPV4);
-  ck_assert_uint_eq(rec.connect.connected.port, REMOTE_PORT);
-  ck_assert_mem_eq(rec.connect.connected.addr, remote_addr, IPV4_LEN);
+  ck_assert_uint_eq(access_log_mock.connect_calls, ONE_CALL);
+  ck_assert_uint_eq(access_log_mock.access.session_id, LOGGED_SESSION_ID);
+  ck_assert_str_eq(access_log_mock.access.requested_fqdn, REQUESTED_FQDN);
+  ck_assert_int_eq(access_log_mock.status, S5R_SUCCESS);
+  ck_assert(access_log_mock.has_connected);
+  ck_assert_int_eq(access_log_mock.connected.type, S5ADDR_IPV4);
+  ck_assert_uint_eq(
+    ntohs(access_log_mock.connected.ipv4.sin_port),
+    REMOTE_PORT
+  );
+  ck_assert_mem_eq(
+    &access_log_mock.connected.ipv4.sin_addr,
+    remote_addr,
+    IPV4_LEN
+  );
 
   fixture_destroy(&f);
-  unlink(t.path);
-  rmdir(t.dir);
 }
 END_TEST
 
 START_TEST(test_begin_logs_failed_connect_without_connected_address) {
-  temp_log t = _enable_logging_to_temp_file();
+  access_log_mock_reset();
   _set_fixture_access_for_fqdn_request();
 
   reply_fixture f;
   fixture_init(&f, S5R_UNREACHABLE_HOST, S5ADDR_IPV4, NULL, TEST_PORT);
-  access_log_shutdown();
 
-  log_record rec = _read_single_record(t.path);
-  ck_assert_uint_eq(rec.connect.status, S5R_UNREACHABLE_HOST);
-  ck_assert_str_eq(rec.connect.target.fqdn, REQUESTED_FQDN);
-  log_endpoint empty;
-  memset(&empty, 0, sizeof empty);
-  ck_assert_mem_eq(&rec.connect.connected, &empty, sizeof empty);
+  ck_assert_uint_eq(access_log_mock.connect_calls, ONE_CALL);
+  ck_assert_int_eq(access_log_mock.status, S5R_UNREACHABLE_HOST);
+  ck_assert(!access_log_mock.has_connected);
 
   fixture_destroy(&f);
-  unlink(t.path);
-  rmdir(t.dir);
 }
 END_TEST
 

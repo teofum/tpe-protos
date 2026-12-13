@@ -23,7 +23,11 @@ static void _disable_access_log() {
 }
 
 static void _fixture_init() {
-  first = second = (socks_session){.client_fd = -1, .remote_fd = -1};
+  first = second = (socks_session){
+    .client_fd = -1,
+    .remote_fd = -1,
+    .access.auth_result = AUTH_INVALID_CREDENTIAL,
+  };
   sockets[0] = sockets[1] = -1;
   config_init();
   _disable_access_log();
@@ -189,7 +193,7 @@ START_TEST(test_handshake_reuses_session_buffers) {
   sh_auth_begin(ST_AUTH, &key);
   _send_bytes(auth, sizeof auth);
   ck_assert_int_eq(sh_auth_read(&key), ST_AUTH_REPLY);
-  ck_assert(first.authenticated);
+  ck_assert(session_is_authenticated(&first));
   sh_auth_end(ST_AUTH, &key);
   sh_auth_reply_begin(ST_AUTH_REPLY, &key);
   ck_assert_int_eq(sh_auth_reply_write(&key), ST_REQUEST);
@@ -225,7 +229,7 @@ START_TEST(test_max_credentials_min_buffer) {
   ck_assert_int_eq(sh_auth_read(&key), ST_AUTH);
   _send_bytes(request + 512, 1);
   ck_assert_int_eq(sh_auth_read(&key), ST_AUTH_REPLY);
-  ck_assert(first.authenticated);
+  ck_assert(session_is_authenticated(&first));
   sh_auth_end(ST_AUTH, &key);
 }
 END_TEST

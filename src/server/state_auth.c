@@ -125,15 +125,9 @@ static socks_state _next_state(const sd_auth *sd) {
 static void
 _authenticate_and_record(socks_session *session, const sd_auth *sd) {
   const char *username = (const char *) sd->uname;
-  snprintf(
-    session->access.username,
-    sizeof session->access.username,
-    "%s",
-    username
-  );
+  strlcpy(session->access.username, username, sizeof session->access.username);
   session->access.auth_result =
     auth_authenticate(username, (const char *) sd->passwd);
-  session->authenticated = session->access.auth_result == AUTH_SUCCESS;
 }
 
 /* -- Handlers -------------------------------------------------------------- */

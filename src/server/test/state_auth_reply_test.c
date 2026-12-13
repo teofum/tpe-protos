@@ -11,10 +11,7 @@
 // Include the implementation to access the handler under test.
 #include "../state_auth_reply.c"
 
-#include "../access_log.c"
-#include "../config.c"
-#include "../log_record.c"
-#include "../log_store.c"
+#include "access_log_mock.c"
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
@@ -23,12 +20,9 @@
 #define AUTH_VERSION 0x01
 #define AUTH_STATUS_SUCCESS 0x00
 
-#define TEMP_LOG_DIR_TEMPLATE "/tmp/auth_reply_log_XXXXXX"
-#define LOG_FILE_NAME "access.log"
 #define LOGGED_USERNAME "alice"
 #define LOGGED_SESSION_ID 7u
-#define ONE_RECORD 1u
-#define FIRST_INDEX 0u
+#define ONE_CALL 1u
 
 static socks_access_info fixture_access;
 
@@ -49,8 +43,9 @@ static void fixture_init(reply_fixture *f, bool authenticated) {
   f->session.client_fd = sv[0];
   f->session.remote_fd = -1;
   f->session.auth_method = S5A_USER_PASS;
-  f->session.authenticated = authenticated;
   f->session.access = fixture_access;
+  f->session.access.auth_result =
+    authenticated ? AUTH_SUCCESS : AUTH_PASSWD_INCORRECT;
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
@@ -211,27 +206,8 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
-typedef struct {
-  char dir[sizeof TEMP_LOG_DIR_TEMPLATE];
-  char path[sizeof TEMP_LOG_DIR_TEMPLATE + sizeof "/" LOG_FILE_NAME];
-} temp_log;
-
-static temp_log _enable_logging_to_temp_file(void) {
-  temp_log t;
-  strcpy(t.dir, TEMP_LOG_DIR_TEMPLATE);
-  ck_assert_ptr_nonnull(mkdtemp(t.dir));
-  snprintf(t.path, sizeof t.path, "%s/%s", t.dir, LOG_FILE_NAME);
-
-  config_init();
-  server_config cfg = config_get();
-  cfg.log_enabled = true;
-  snprintf(cfg.log_path, sizeof cfg.log_path, "%s", t.path);
-  ck_assert_int_eq(config_update(&cfg), CONFIG_SUCCESS);
-  return t;
-}
-
 START_TEST(test_begin_logs_auth_event) {
-  temp_log t = _enable_logging_to_temp_file();
+  access_log_mock_reset();
   fixture_access.session_id = LOGGED_SESSION_ID;
   snprintf(
     fixture_access.username,
@@ -239,26 +215,16 @@ START_TEST(test_begin_logs_auth_event) {
     "%s",
     LOGGED_USERNAME
   );
-  fixture_access.auth_result = AUTH_PASSWD_INCORRECT;
 
   reply_fixture f;
   fixture_init(&f, false);
-  access_log_shutdown();
 
-  log_store *store = log_store_open(t.path, NULL);
-  ck_assert_ptr_nonnull(store);
-  ck_assert_uint_eq(log_store_record_count(store), ONE_RECORD);
-  log_record rec;
-  ck_assert_int_eq(log_store_read(store, FIRST_INDEX, &rec), LOG_STORE_OK);
-  ck_assert_uint_eq(rec.header.type, LOG_TYPE_AUTH);
-  ck_assert_uint_eq(rec.header.session_id, LOGGED_SESSION_ID);
-  ck_assert_str_eq(rec.auth.username, LOGGED_USERNAME);
-  ck_assert_uint_eq(rec.auth.result, LOG_AUTH_BAD_PASSWORD);
-  log_store_close(store);
+  ck_assert_uint_eq(access_log_mock.auth_calls, ONE_CALL);
+  ck_assert_uint_eq(access_log_mock.access.session_id, LOGGED_SESSION_ID);
+  ck_assert_str_eq(access_log_mock.access.username, LOGGED_USERNAME);
+  ck_assert_int_eq(access_log_mock.access.auth_result, AUTH_PASSWD_INCORRECT);
 
   fixture_destroy(&f);
-  unlink(t.path);
-  rmdir(t.dir);
 }
 END_TEST
 
