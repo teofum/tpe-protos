@@ -1,7 +1,11 @@
 #ifndef ADMIN_TYPES_HEADER
 #define ADMIN_TYPES_HEADER
 
+#include <shared/types.h>
+
 #define ADMIN_MAGIC_LEN 4
+
+extern const u8 admin_magic[ADMIN_MAGIC_LEN];
 
 typedef enum {
   /* General monitoring and config */

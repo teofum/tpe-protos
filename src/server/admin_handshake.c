@@ -11,6 +11,7 @@
 #include <shared/types.h>
 
 #include "admin_handshake.h"
+#include "shared/auth.h"
 
 /* -- Internal state -------------------------------------------------------- */
 
@@ -136,14 +137,15 @@ static void _authenticate(selector_key *key, const asd_handshake *sd) {
   admin_session *session = get_admin_session(key);
   auth_role role = ROLE_USER;
   auth_result result = auth_authenticate(
-    (const char *) sd->uname,
-    (const char *) sd->passwd,
+    (char *) sd->uname,
+    (char *) sd->passwd,
     ROLE_MONITOR,
     &role
   );
 
   switch (result) {
   case AUTH_SUCCESS:
+    strlcpy(session->user, (char *) sd->uname, AUTH_MAX_CREDENTIAL_LENGTH);
     session->authenticated_role = role;
     session->request_status = AR_SUCCESS;
     break;

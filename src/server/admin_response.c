@@ -71,9 +71,9 @@ void ash_response_begin(u32 state, selector_key *key) {
 void ash_response_end(u32 state, selector_key *key) {
   admin_session *session = get_admin_session(key);
 
-  if (session->response_data.data) {
-    free(session->response_data.data);
-    session->response_data.data = NULL;
+  if (session->response_data) {
+    free(session->response_data);
+    session->response_data = NULL;
     session->response_dlen = 0;
   }
 
@@ -93,7 +93,7 @@ admin_state ash_response_write(selector_key *key) {
     u8 *write_ptr = buffer_write_ptr(&session->out, &avail);
     usize write_size = min(avail, left);
 
-    u8 *read_ptr = session->response_data.data + sd->response_bytes_buffered;
+    u8 *read_ptr = session->response_data + sd->response_bytes_buffered;
     memcpy(write_ptr, read_ptr, write_size);
     buffer_write_adv(&session->out, write_size);
 

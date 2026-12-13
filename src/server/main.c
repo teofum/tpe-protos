@@ -82,8 +82,6 @@ i32 main(i32 argc, char **argv) {
     return 1;
   }
 
-  config_finish_startup();
-
   // Admin server
   admin_server *asrv = admin_init(s);
   if (!asrv) {
@@ -94,6 +92,8 @@ i32 main(i32 argc, char **argv) {
     auth_shutdown();
     return 1;
   }
+
+  config_finish_startup();
 
   // Run the server
   while (!exit_requested) {

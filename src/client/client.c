@@ -23,8 +23,6 @@
 
 #define get_client(key) ((client *) key->data)
 
-const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
-
 static const char *_status_msg[] = {
   [AR_SUCCESS] = "Success",
   [AR_SERVFAIL] = "Server error",

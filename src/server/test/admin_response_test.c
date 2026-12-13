@@ -14,9 +14,6 @@
 #include "server/admin.h"
 #include "server/admin_response.h"
 
-// Normally defined alongside the admin server in admin.c.
-const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
-
 #define HEADER_SIZE 6 // Method + Status + DLEN
 
 /* -- Helpers --------------------------------------------------------------- */
@@ -90,9 +87,9 @@ START_TEST(test_small_response) {
   f.session.request_method = 0x13; // Arbitrary method, only echoed
   f.session.request_status = AR_UNAUTHORIZED;
   f.session.response_dlen = sizeof data;
-  f.session.response_data.data = malloc(sizeof data);
-  ck_assert_ptr_nonnull(f.session.response_data.data);
-  memcpy(f.session.response_data.data, data, sizeof data);
+  f.session.response_data = malloc(sizeof data);
+  ck_assert_ptr_nonnull(f.session.response_data);
+  memcpy(f.session.response_data, data, sizeof data);
 
   ash_response_begin(0, &f.key);
   ck_assert_int_eq(fixture_write_until_done(&f), AS_REQUEST);
@@ -115,9 +112,9 @@ START_TEST(test_response_larger_than_output_buffer) {
   f.session.request_method = AM_STATS;
   f.session.request_status = AR_SUCCESS;
   f.session.response_dlen = data_len;
-  f.session.response_data.data = malloc(data_len);
-  ck_assert_ptr_nonnull(f.session.response_data.data);
-  u8 *written = f.session.response_data.data;
+  f.session.response_data = malloc(data_len);
+  ck_assert_ptr_nonnull(f.session.response_data);
+  u8 *written = f.session.response_data;
   for (usize i = 0; i < data_len; i++) written[i] = (u8) (i % 251);
 
   ash_response_begin(0, &f.key);
@@ -144,7 +141,7 @@ START_TEST(test_empty_response) {
   f.session.request_method = AM_LOGS;
   f.session.request_status = AR_SUCCESS;
   f.session.response_dlen = 0;
-  f.session.response_data.data = NULL;
+  f.session.response_data = NULL;
 
   ash_response_begin(0, &f.key);
   ck_assert_int_eq(fixture_write_until_done(&f), AS_REQUEST);
@@ -163,7 +160,7 @@ START_TEST(test_servfail_response_closes) {
   f.session.request_method = AM_SET_CONFIG;
   f.session.request_status = AR_SERVFAIL;
   f.session.response_dlen = 0;
-  f.session.response_data.data = NULL;
+  f.session.response_data = NULL;
 
   ash_response_begin(0, &f.key);
   ck_assert_int_eq(fixture_write_until_done(&f), AS_ERROR);

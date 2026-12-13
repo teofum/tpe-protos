@@ -11,8 +11,6 @@
 
 #define get_admin_session(key) ((admin_session *) key->data)
 
-extern const u8 admin_magic[ADMIN_MAGIC_LEN];
-
 /* -- Types ----------------------------------------------------------------- */
 
 typedef enum {
@@ -47,16 +45,14 @@ struct admin_session {
   // USER is invalid for an admin session, so 0x00 here effectively means "not
   // authenticated"
   auth_role authenticated_role;
+  char user[AUTH_MAX_CREDENTIAL_LENGTH];
 
   state_machine stm;
 
   admin_method request_method;
   admin_status request_status;
   usize response_dlen;
-  union {
-    void *data;
-    metrics_snapshot *stats;
-  } response_data;
+  u8 *response_data;
 
   union {
     asd_handshake *handshake;

@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/init.h>
 #include <server/metrics_store.h>
 #include <server/session_buffers.h>
 #include <server/state_auth.h>
@@ -264,45 +265,9 @@ socks_server *socks_init(fd_selector s) {
   }
 
   // Initialize passive socket to accept connections
-  i32 passive = -1;
-  struct sockaddr_storage sa;
-  socklen_t len;
-  if (!build_sockaddr(cfg.socks_address, (u16) cfg.socks_port, &sa, &len)) {
-    errno = EINVAL;
-    goto on_error;
-  }
-
-  passive = socket(sa.ss_family, SOCK_STREAM, 0);
-  if (passive == -1) goto on_error;
-  if (selector_fd_set_nio(passive) != 0) goto on_error;
-
-  // Allow restarting the server right away (port in TIME_WAIT)
-  i32 reuse = 1;
-  setsockopt(passive, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-
-  if (bind(passive, (struct sockaddr *) &sa, len) != 0) goto on_error;
-  if (listen(passive, SOMAXCONN) != 0) goto on_error;
-
-  // Register the passive socket with the selector
-  selector_status ss =
-    selector_register(s, passive, &passive_handler, OP_READ, NULL);
-  if (ss != SELECTOR_SUCCESS) {
-    switch (ss) {
-    case SELECTOR_ENOMEM:
-      errno = ENOMEM;
-      break;
-    case SELECTOR_MAXFD:
-      errno = EMFILE;
-      break;
-    case SELECTOR_FDINUSE:
-      errno = EBUSY;
-      break;
-    default:
-      errno = EINVAL;
-      break;
-    }
-    goto on_error;
-  }
+  i32 passive =
+    init_passive(cfg.socks_address, cfg.socks_port, s, &passive_handler);
+  if (passive == -1) return NULL;
 
   // Create the server
   socks_server *srv = new(socks_server);
@@ -311,14 +276,6 @@ socks_server *socks_init(fd_selector s) {
     .selector = s,
   };
   return srv;
-
-on_error:
-  if (passive != -1) {
-    int number = errno;
-    close(passive);
-    errno = number;
-  }
-  return NULL;
 }
 
 void socks_shutdown(socks_server *srv) {

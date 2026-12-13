@@ -7,12 +7,15 @@
 #include <server/admin.h>
 #include <server/auth_store.h>
 #include <server/metrics_store.h>
+#include <server/socks.h>
 #include <shared/admin_types.h>
+#include <shared/auth.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/selector.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
 #include "admin_request.h"
 
@@ -30,6 +33,7 @@ typedef admin_status (*ar_method_handler_fn)(admin_session *);
 typedef struct {
   ar_method_handler_type type;
   ar_method_handler_fn fn;
+  auth_role min_role;
 } ar_method_handler;
 
 typedef struct {
@@ -47,7 +51,16 @@ typedef enum {
   HANDLE_METHOD,
   DONE,
   REJECT, // Malformed but parseable request; answer with AR_BAD_REQUEST
-  ERROR,  // Unrecoverable error; answer with AR_SERVFAIL and close
+  // Unrecoverable error on our side (e.g. allocation failure): answer with
+  // AR_SERVFAIL and close.
+  ERROR,
+  // Request that can't be trusted (oversized DLEN): close without answering.
+  // Aborting is preferred over an error response because the peer claims a
+  // frame we are not willing to read; replying would mean draining that many
+  // bytes first, which lets a client tie up a session (or many) with huge
+  // bogus payloads. A response is also useless to a peer that is lying about
+  // its framing, so the connection is simply dropped.
+  ABORT,
 } request_state;
 
 struct asd_request {
@@ -72,18 +85,41 @@ static void _sd_destroy(asd_request *sd) {
 
 static admin_status _mh_stats(admin_session *session) {
   session->response_dlen = sizeof(metrics_snapshot);
-  session->response_data.stats = new(metrics_snapshot);
-  *session->response_data.stats = met_get();
+  session->response_data = safe_calloc(1, sizeof(metrics_snapshot));
+
+  metrics_snapshot met = met_get();
+
+  // Stats response is just a sequence of u64 fields with no padding
+  u64 *data_u64 = (u64 *) session->response_data;
+  data_u64[0] = htonll(met.total_sessions);
+  data_u64[1] = htonll(met.current_sessions);
+  data_u64[2] = htonll(met.max_sessions);
+  data_u64[3] = htonll(met.relayed_bytes_c2r);
+  data_u64[4] = htonll(met.relayed_bytes_r2c);
+  for_range(i, 0, N_SOCKS_STATUSES) {
+    data_u64[4 + i] = htonll(met.replies_by_status[i]);
+  }
+  data_u64[4 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
+  data_u64[4 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
+  data_u64[4 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
+
   return AR_SUCCESS;
 }
 
 static ar_method_handler _method_dispatch[256] = {
-  [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats},
+  [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
   // TODO other methods go here...
 };
 
-static bool _is_handled(admin_method method) {
-  return _method_dispatch[method].fn != NULL;
+static admin_status _check_method(admin_method method, admin_session *session) {
+  ar_method_handler handler = _method_dispatch[method];
+  if (handler.fn == NULL) return AR_UNAVAILABLE;
+
+  auth_role role;
+  auth_result res = auth_get_role(session->user, &role);
+  if (res != AUTH_SUCCESS) return AR_SERVFAIL;
+  if (role < handler.min_role) return AR_UNAUTHORIZED;
+  return AR_SUCCESS;
 }
 
 static void *_thread_handler(void *data) {
@@ -146,7 +182,7 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
       sd->state = ERROR;
     } else {
       session->request_method = method;
-      if (!_is_handled(method)) session->request_status = AR_UNAVAILABLE;
+      session->request_status = _check_method(method, session);
       sd->state = READ_DLEN;
     }
     break;
@@ -154,8 +190,15 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
   case READ_DLEN: {
     res = bp_read_u32(input_buf, &sd->data_len);
     if (res == BP_NEED_MORE) return res;
-    if (res != BP_OK || sd->data_len > DLEN_MAX) {
+    if (res != BP_OK) {
       sd->state = ERROR;
+    } else if (sd->data_len > DLEN_MAX) {
+      // A DLEN this large is either a corrupt frame or a deliberate attempt to
+      // make us read (and buffer) gigabytes per connection. Drop the
+      // connection without a reply instead of answering: an error response
+      // would only be meaningful after consuming the advertised payload, and
+      // a peer sending this can't expect us to honor the frame anyway.
+      sd->state = ABORT;
     } else if (sd->data_len == 0) {
       sd->state = HANDLE_METHOD;
     } else {
@@ -182,6 +225,7 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
   case DONE:
   case REJECT:
   case ERROR:
+  case ABORT:
     assert(false); // Unreachable
   }
 
@@ -269,6 +313,10 @@ admin_state ash_request_write(selector_key *key) {
   case ERROR:
     session->request_status = AR_SERVFAIL;
     return AS_RESPONSE;
+  case ABORT:
+    // No reply: see the ABORT state's rationale. AS_ERROR makes the server
+    // unregister and close the session.
+    return AS_ERROR;
   default:
     assert(false); // We shouldn't be here
   }

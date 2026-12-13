@@ -129,6 +129,17 @@ auth_users_snapshot auth_get_users() {
   return snapshot;
 }
 
+auth_result auth_get_role(const char *username, auth_role *role) {
+  if (!username) return AUTH_INVALID_ARGUMENT;
+  if (!auth_credential_is_valid(username)) return AUTH_INVALID_CREDENTIAL;
+
+  user_data *data = map_get(&_store, username);
+  if (!data) return AUTH_USER_NOT_FOUND;
+
+  *role = data->role;
+  return AUTH_SUCCESS;
+}
+
 void auth_free_users_snapshot(auth_users_snapshot *snapshot) {
   if (!snapshot) return;
   free(snapshot->users);
