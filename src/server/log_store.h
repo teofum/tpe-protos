@@ -1,4 +1,5 @@
-#pragma once
+#ifndef LOG_STORE_HEADER
+#define LOG_STORE_HEADER
 
 #include <sys/stat.h>
 
@@ -55,3 +56,5 @@ log_store_status log_reader_first_at_or_after(
   u64 timestamp_ms,
   u64 *index
 );
+
+#endif

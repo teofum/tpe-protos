@@ -1,4 +1,5 @@
-#pragma once
+#ifndef LOG_RECORD_HEADER
+#define LOG_RECORD_HEADER
 
 #include <server/socks.h>
 #include <shared/types.h>
@@ -144,3 +145,5 @@ void log_record_build_close(
   log_close_reason reason,
   const log_transfer *transfer
 );
+
+#endif

@@ -118,7 +118,6 @@ struct socks_session {
   buffer c2r, r2c;          // Relay buffers: larger size, lazily initialized
 
   socks_auth_method auth_method;
-  bool authenticated;
   socks_access_info access;
 
   socks_status request_status;   // Status code returned to client
@@ -156,6 +155,10 @@ struct socks_session {
     sd_relay *relay;
   } state_data;
 };
+
+static inline bool session_is_authenticated(const socks_session *session) {
+  return session->access.auth_result == AUTH_SUCCESS;
+}
 
 bool session_add_remote(
   socks_session *session,

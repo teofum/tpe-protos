@@ -198,7 +198,7 @@ session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
       .states = session_states,
     },
   };
-  session_access_init(&session->access, session_access_next_id(), client_addr);
+  session_access_init(&session->access, client_addr);
   socks_session_init_buffers(session);
   stm_init(&session->stm);
   met_session_created();

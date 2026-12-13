@@ -2,12 +2,8 @@
 
 #include "log_record.h"
 
-static void _zero_record_and_set_header(
-  log_record *rec,
-  log_type type,
-  u64 session_id,
-  u64 timestamp_ms
-) {
+static void
+_init_record(log_record *rec, log_type type, u64 session_id, u64 timestamp_ms) {
   memset(rec, 0, sizeof *rec);
   rec->header.type = type;
   rec->header.version = LOG_FORMAT_VERSION;
@@ -35,10 +31,8 @@ _copy_address_to_endpoint(log_endpoint *ep, const socks_address *addr) {
   }
 }
 
-static void
-_copy_string_truncated(char *zeroed_dst, usize capacity, const char *src) {
-  if (!src) return;
-  memcpy(zeroed_dst, src, strnlen(src, capacity - 1));
+static void _copy_optional_string(char *dst, usize capacity, const char *src) {
+  if (src) strlcpy(dst, src, capacity);
 }
 
 void log_record_build_auth(
@@ -49,10 +43,10 @@ void log_record_build_auth(
   const char *username,
   log_auth_result result
 ) {
-  _zero_record_and_set_header(rec, LOG_TYPE_AUTH, session_id, timestamp_ms);
+  _init_record(rec, LOG_TYPE_AUTH, session_id, timestamp_ms);
   rec->auth.result = result;
   _copy_address_to_endpoint(&rec->auth.client, client);
-  _copy_string_truncated(
+  _copy_optional_string(
     rec->auth.username,
     sizeof rec->auth.username,
     username
@@ -60,8 +54,7 @@ void log_record_build_auth(
 }
 
 log_target log_target_from_address(const socks_address *addr) {
-  log_target target;
-  memset(&target, 0, sizeof target);
+  log_target target = {0};
 
   log_endpoint ep = {0};
   _copy_address_to_endpoint(&ep, addr);
@@ -72,12 +65,11 @@ log_target log_target_from_address(const socks_address *addr) {
 }
 
 log_target log_target_from_fqdn(const char *fqdn, u16 port) {
-  log_target target;
-  memset(&target, 0, sizeof target);
+  log_target target = {0};
 
   target.atype = S5ADDR_DNAME;
   target.port = port;
-  _copy_string_truncated(target.fqdn, sizeof target.fqdn, fqdn);
+  _copy_optional_string(target.fqdn, sizeof target.fqdn, fqdn);
   return target;
 }
 
@@ -91,10 +83,10 @@ void log_record_build_connect(
   const socks_address *connected,
   socks_status status
 ) {
-  _zero_record_and_set_header(rec, LOG_TYPE_CONNECT, session_id, timestamp_ms);
+  _init_record(rec, LOG_TYPE_CONNECT, session_id, timestamp_ms);
   rec->connect.status = status;
   _copy_address_to_endpoint(&rec->connect.client, client);
-  _copy_string_truncated(
+  _copy_optional_string(
     rec->connect.username,
     sizeof rec->connect.username,
     username
@@ -114,11 +106,11 @@ void log_record_build_close(
   log_close_reason reason,
   const log_transfer *transfer
 ) {
-  _zero_record_and_set_header(rec, LOG_TYPE_CLOSE, session_id, timestamp_ms);
+  _init_record(rec, LOG_TYPE_CLOSE, session_id, timestamp_ms);
   rec->close.reason = reason;
   rec->close.last_state = last_state;
   _copy_address_to_endpoint(&rec->close.client, client);
-  _copy_string_truncated(
+  _copy_optional_string(
     rec->close.username,
     sizeof rec->close.username,
     username
