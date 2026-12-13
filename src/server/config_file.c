@@ -226,9 +226,12 @@ _set_value(config_key key, const char *text, server_config *settings) {
   }
 }
 
-static config_file_status _read_user(char *text, config_reader *reader) {
+config_file_status config_user_parse(char *text, auth_user *out) {
+  if (!text || !out) return CONFIG_FILE_INVALID_ARGUMENT;
+
   // A record has one or two unescaped colons: username:password[:role].
-  // Colons inside credentials must be escaped.
+  // Colons inside credentials must be escaped. Parsing replaces the
+  // separators with NUL bytes.
   char *separators[2] = {NULL, NULL};
   usize separator_count = 0;
   for (char *p = text; *p; p++) {
@@ -271,6 +274,14 @@ static config_file_status _read_user(char *text, config_reader *reader) {
       return CONFIG_FILE_INVALID_VALUE;
     }
   }
+  *out = user;
+  return CONFIG_FILE_SUCCESS;
+}
+
+static config_file_status _read_user(char *text, config_reader *reader) {
+  auth_user user;
+  config_file_status status = config_user_parse(text, &user);
+  if (status != CONFIG_FILE_SUCCESS) return status;
   if (map_get(&reader->users, user.username)) return CONFIG_FILE_DUPLICATE_USER;
   auth_user *owned = new(auth_user);
   *owned = user;

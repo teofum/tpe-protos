@@ -83,7 +83,8 @@ the second separates the password from the role. A record with no colon, or with
 more than two unescaped colons, is a syntax error. Because a colon inside a
 password would be parsed as a separator, **all passwords containing a colon must
 escape it as `\:`**. Escape a colon inside a username the same way. Usernames are
-case-sensitive.
+case-sensitive. The `-u`/`--user` command-line option accepts exactly this record
+syntax and escapes (quote or otherwise protect the backslashes from the shell).
 These escapes are supported in values, both credentials, and the role:
 
 | File text | Decoded byte |
