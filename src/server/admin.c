@@ -11,8 +11,6 @@
 
 #include "admin.h"
 
-const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
-
 /* -- Types ----------------------------------------------------------------- */
 
 struct admin_server {
