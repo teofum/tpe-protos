@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,15 +23,6 @@
 const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
 
 /* -- Types ----------------------------------------------------------------- */
-
-typedef enum {
-  CS_DISCONNECTED,
-  CS_CONNECT,
-  CS_HANDSHAKE,
-  CS_READY,
-  N_CLIENT_STATES,
-} client_state;
-
 
 struct client {
   fd_selector s;
@@ -218,6 +210,10 @@ void cl_shutdown(client *cli) {
   free(cli);
 }
 
+bool cl_select(client *cli) {
+  return selector_select(cli->s) == SELECTOR_SUCCESS;
+}
+
 bool cl_connect(client *cli, const char *uname, const char *passwd) {
   if (cli->state != CS_DISCONNECTED) return true;
 
@@ -278,4 +274,12 @@ void cl_disconnect(client *cli) {
 
 auth_role cl_get_role(client *cli) {
   return cli->role;
+}
+
+client_state cl_state(client *cli) {
+  return cli->state;
+}
+
+const char *cl_error(client *cli) {
+  return cli->error;
 }
