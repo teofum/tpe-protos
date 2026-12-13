@@ -14,6 +14,7 @@
 #include <shared/netutils.h>
 #include <shared/selector.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
 #include "client.h"
 
@@ -40,6 +41,11 @@ typedef enum {
   REQ_DATA,
 } cl_req_buf_state;
 
+typedef struct {
+  u8 *data;
+  usize len, sent;
+} client_request_internal;
+
 struct client {
   fd_selector s;
   i32 fd;
@@ -53,7 +59,7 @@ struct client {
   admin_status status;
   char *error;
 
-  client_request req_buffer[REQUEST_BUF_SIZE];
+  client_request_internal req_buffer[REQUEST_BUF_SIZE];
   u32 req_write, req_read;
 
   client_response res_buffer[RESPONSE_BUF_SIZE];
@@ -95,7 +101,10 @@ static bool _queue_request(client *cli, client_request *req) {
   usize next_write = (cli->req_write + 1) % REQUEST_BUF_SIZE;
   if (next_write == cli->req_read) return false;
 
-  memcpy(&cli->req_buffer[cli->req_write], req, sizeof(client_request));
+  cli->req_buffer[cli->req_write] = (client_request_internal){
+    .data = req->data,
+    .len = req->len,
+  };
   cli->req_write = next_write;
 
   selector_append_interest(cli->s, cli->fd, OP_WRITE);
@@ -103,9 +112,9 @@ static bool _queue_request(client *cli, client_request *req) {
 }
 
 static bool _consume_request(client *cli) {
-  client_request *req = &cli->req_buffer[cli->req_read];
+  client_request_internal *req = &cli->req_buffer[cli->req_read];
   free(req->data);
-  memset(req, 0, sizeof(client_request));
+  memset(req, 0, sizeof(client_request_internal));
 
   cli->req_read = (cli->req_read + 1) % REQUEST_BUF_SIZE;
   return cli->req_read != cli->req_write;
@@ -114,7 +123,7 @@ static bool _consume_request(client *cli) {
 static void _send_request_data(client *cli) {
   if (cli->req_read == cli->req_write) return;
 
-  client_request *req = &cli->req_buffer[cli->req_read];
+  client_request_internal *req = &cli->req_buffer[cli->req_read];
   u8 *read_head = req->data + req->sent;
 
   isize sent;
@@ -239,10 +248,24 @@ static void client_block_handler(selector_key *key) {
 
 static void client_close_handler(selector_key *key) {
   client *cli = get_client(key);
+
   if (cli->fd != -1) {
     close(cli->fd);
     cli->fd = -1;
   }
+
+  for_range(i, 0, REQUEST_BUF_SIZE) {
+    client_request_internal *req = &cli->req_buffer[i];
+    if (req->data) free(req->data);
+    memset(req, 0, sizeof(client_request_internal));
+  }
+
+  for_range(i, 0, RESPONSE_BUF_SIZE) {
+    client_response *res = &cli->res_buffer[i];
+    if (res->data) free(res->data);
+    memset(res, 0, sizeof(client_response));
+  }
+
   cli->role = 0;
   cli->state = CS_DISCONNECTED;
 }

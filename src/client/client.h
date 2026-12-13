@@ -19,7 +19,7 @@ typedef struct client client;
 
 typedef struct {
   u8 *data;
-  usize len, sent;
+  usize len;
 } client_request;
 
 typedef struct {
@@ -36,6 +36,10 @@ bool cl_select(client *cli);
 bool cl_connect(client *cli, const char *uname, const char *passwd);
 void cl_disconnect(client *cli);
 
+/**
+ * Queue a request to be sent to the server. Takes ownership of the request
+ * data if successful; otherwise caller retains ownership.
+ */
 bool cl_request(client *cli, client_request *req);
 
 auth_role cl_get_role(client *cli);
