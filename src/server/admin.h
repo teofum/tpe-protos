@@ -11,8 +11,6 @@
 
 #define get_admin_session(key) ((admin_session *) key->data)
 
-extern const u8 admin_magic[ADMIN_MAGIC_LEN];
-
 /* -- Types ----------------------------------------------------------------- */
 
 typedef enum {

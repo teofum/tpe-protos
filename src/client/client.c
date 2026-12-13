@@ -15,8 +15,6 @@
 
 #define CLIENT_BUF_SIZE 1024
 
-const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
-
 struct client {
   i32 fd;
   buffer in, out;
