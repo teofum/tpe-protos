@@ -1,4 +1,5 @@
-#pragma once
+#ifndef LOG_QUERY_HEADER
+#define LOG_QUERY_HEADER
 
 #include <server/log_record.h>
 #include <server/log_store.h>
@@ -34,3 +35,5 @@ log_store_status log_query_run(
   u32 capacity,
   log_query_page *page
 );
+
+#endif

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef LOG_TEST_FILES_HEADER
+#define LOG_TEST_FILES_HEADER
 
 #include <check.h>
 #include <stdio.h>
@@ -54,3 +55,5 @@ static inline void _write_records_at_three_times(const char *path) {
   _append_record_at(store, THIRD_TIMESTAMP_MS);
   log_store_close(store);
 }
+
+#endif
