@@ -37,7 +37,7 @@ static bool _login(
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
-    ret = ui_button((rect){-1, 0, 12}, "Login", ui_tabitem(ti, 2) && active);
+    ret = ui_button((rect){-1, 0, 12}, "Log in", ui_tabitem(ti, 2) && active);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);

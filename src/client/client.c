@@ -18,6 +18,9 @@
 #include "client.h"
 
 #define CLIENT_BUF_SIZE 1024
+#define REQUEST_BUF_SIZE 16
+#define RESPONSE_BUF_SIZE 16
+
 #define get_client(key) ((client *) key->data)
 
 const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
@@ -33,6 +36,12 @@ static const char *_status_msg[] = {
 
 /* -- Types ----------------------------------------------------------------- */
 
+typedef enum {
+  REQ_METHOD,
+  REQ_DLEN,
+  REQ_DATA,
+} cl_req_buf_state;
+
 struct client {
   fd_selector s;
   i32 fd;
@@ -45,6 +54,9 @@ struct client {
   client_state state;
   admin_status status;
   char *error;
+
+  client_request req_buffer[REQUEST_BUF_SIZE];
+  u32 req_write, req_read;
 };
 
 /* -- Client helpers -------------------------------------------------------- */
@@ -72,6 +84,51 @@ static void _prepare_auth(client *cli) {
   cur += plen;
 
   buffer_write_adv(&cli->out, ADMIN_MAGIC_LEN + 2 + ulen + plen);
+}
+
+/* -- Request/response buffering -------------------------------------------- */
+
+static bool _queue_request(client *cli, client_request *req) {
+  usize next_write = (cli->req_write + 1) % REQUEST_BUF_SIZE;
+  if (next_write == cli->req_read) return false;
+
+  memcpy(&cli->req_buffer[cli->req_write], req, sizeof(client_request));
+  cli->req_write = next_write;
+  return true;
+}
+
+static bool _consume_request(client *cli) {
+  client_request *req = &cli->req_buffer[cli->req_read];
+  free(req->data);
+  memset(req, 0, sizeof(client_request));
+
+  cli->req_read = (cli->req_read + 1) % REQUEST_BUF_SIZE;
+  return cli->req_read != cli->req_write;
+}
+
+static void _send_request_data(client *cli) {
+  if (cli->req_read == cli->req_write) return;
+
+  client_request *req = &cli->req_buffer[cli->req_read];
+  u8 *read_head = req->data + req->sent;
+
+  isize sent;
+  do {
+    sent = send(cli->fd, read_head, req->len - req->sent, MSG_NOSIGNAL);
+  } while (sent == -1 && errno == EINTR);
+
+  if (sent == -1) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+
+    cli->error = strerror(errno);
+    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+  } else {
+    req->sent += sent;
+    if (req->sent == req->len && !_consume_request(cli)) {
+      // Request buffer empty
+      selector_clear_interest(cli->s, cli->fd, OP_WRITE);
+    }
+  }
 }
 
 /* -- Client handlers ------------------------------------------------------- */
@@ -110,6 +167,8 @@ static void client_read_handler(selector_key *key) {
   switch (cli->state) {
   case CS_HANDSHAKE:
     _handshake_recv(cli);
+    break;
+  case CS_READY:
     break;
   default:
     assert(false); // Unreachable
@@ -158,6 +217,9 @@ static void client_write_handler(selector_key *key) {
     break;
   case CS_HANDSHAKE:
     _handshake_send(cli);
+    break;
+  case CS_READY:
+    _send_request_data(cli);
     break;
   default:
     assert(false); // Unreachable
@@ -278,6 +340,10 @@ void cl_disconnect(client *cli) {
   }
   cli->role = 0;
   cli->state = CS_DISCONNECTED;
+}
+
+bool cl_request(client *cli, client_request *req) {
+  return _queue_request(cli, req);
 }
 
 /* -- Client utils ---------------------------------------------------------- */
