@@ -12,21 +12,36 @@
 #include <shared/mem.h>
 #include <shared/types.h>
 
-static bool _login(ui_textbuf *uname, ui_textbuf *passwd, ui_tabindex *ti) {
+static bool _login(
+  ui_textbuf *uname,
+  ui_textbuf *passwd,
+  ui_tabindex *ti,
+  bool *quit,
+  bool active
+) {
   bool ret = false;
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 11}, "Login");
+  ui_window((rect){0, 0, 50, 13}, "Login");
   {
     ui_tabindex_update(ti);
 
     rect r = {0, 0, 0};
-    if (ui_textinput(r, "Username", uname, ui_tabitem(ti, 0)))
+    if (ui_textinput(r, "Username", uname, ui_tabitem(ti, 0) && active))
       ui_tabindex_next(ti);
 
     r.y += 4;
-    ret = ui_maskedinput(r, "Password", passwd, ui_tabitem(ti, 1));
+    if (ui_maskedinput(r, "Password", passwd, ui_tabitem(ti, 1) && active))
+      ui_tabindex_next(ti);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_END, UI_END);
+    ret = ui_button((rect){-1, 0, 12}, "Login", ui_tabitem(ti, 2) && active);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_START, UI_END);
+    *quit = ui_button((rect){1, 0, 12}, "Exit", ui_tabitem(ti, 3) && active);
   }
   ui_frame_end();
 
@@ -42,17 +57,19 @@ int main(int argc, char *const *argv) {
   ui_textbuf passwd;
   ui_textbuf_init(&passwd, AUTH_MAX_CREDENTIAL_LENGTH);
 
-  ui_tabindex ti = ui_tabindex_create(2);
+  ui_tabindex ti = ui_tabindex_create(4);
 
-  while (true) {
+  bool quit = false;
+  while (!quit) {
     cl_select(cli);
+    const char *error = cl_error(cli);
 
     ui_update_input();
     ui_begin();
 
     switch (cl_state(cli)) {
     case CS_DISCONNECTED:
-      if (_login(&uname, &passwd, &ti)) {
+      if (_login(&uname, &passwd, &ti, &quit, !error)) {
         cl_connect(cli, uname.buf, passwd.buf);
       }
       break;
@@ -60,9 +77,21 @@ int main(int argc, char *const *argv) {
       break;
     }
 
-    if (cl_error(cli)) {
-      attr_set(A_NORMAL, COLOR_RED, NULL);
-      mvaddstr(0, 0, cl_error(cli));
+    if (error) {
+      ui_anchor_next(UI_CENTER, UI_CENTER);
+      ui_origin_next(UI_CENTER, UI_CENTER);
+      ui_window((rect){0, 0, 70, 9}, "Error");
+      {
+        ui_text((rect){0, 0}, "%s", error);
+
+        ui_anchor_next(UI_CENTER, UI_END);
+        ui_origin_next(UI_CENTER, UI_END);
+        if (ui_button((rect){0, 0, 20}, "Dismiss", true)) {
+          cl_clear_error(cli);
+          ti.idx = 0;
+        }
+      }
+      ui_frame_end();
     }
 
     ui_end();
