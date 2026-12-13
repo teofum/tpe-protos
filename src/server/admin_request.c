@@ -47,7 +47,16 @@ typedef enum {
   HANDLE_METHOD,
   DONE,
   REJECT, // Malformed but parseable request; answer with AR_BAD_REQUEST
-  ERROR,  // Unrecoverable error; answer with AR_SERVFAIL and close
+  // Unrecoverable error on our side (e.g. allocation failure): answer with
+  // AR_SERVFAIL and close.
+  ERROR,
+  // Request that can't be trusted (oversized DLEN): close without answering.
+  // Aborting is preferred over an error response because the peer claims a
+  // frame we are not willing to read; replying would mean draining that many
+  // bytes first, which lets a client tie up a session (or many) with huge
+  // bogus payloads. A response is also useless to a peer that is lying about
+  // its framing, so the connection is simply dropped.
+  ABORT,
 } request_state;
 
 struct asd_request {
@@ -154,8 +163,15 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
   case READ_DLEN: {
     res = bp_read_u32(input_buf, &sd->data_len);
     if (res == BP_NEED_MORE) return res;
-    if (res != BP_OK || sd->data_len > DLEN_MAX) {
+    if (res != BP_OK) {
       sd->state = ERROR;
+    } else if (sd->data_len > DLEN_MAX) {
+      // A DLEN this large is either a corrupt frame or a deliberate attempt to
+      // make us read (and buffer) gigabytes per connection. Drop the
+      // connection without a reply instead of answering: an error response
+      // would only be meaningful after consuming the advertised payload, and
+      // a peer sending this can't expect us to honor the frame anyway.
+      sd->state = ABORT;
     } else if (sd->data_len == 0) {
       sd->state = HANDLE_METHOD;
     } else {
@@ -182,6 +198,7 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
   case DONE:
   case REJECT:
   case ERROR:
+  case ABORT:
     assert(false); // Unreachable
   }
 
@@ -269,6 +286,10 @@ admin_state ash_request_write(selector_key *key) {
   case ERROR:
     session->request_status = AR_SERVFAIL;
     return AS_RESPONSE;
+  case ABORT:
+    // No reply: see the ABORT state's rationale. AS_ERROR makes the server
+    // unregister and close the session.
+    return AS_ERROR;
   default:
     assert(false); // We shouldn't be here
   }

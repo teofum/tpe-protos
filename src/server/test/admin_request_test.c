@@ -326,17 +326,19 @@ START_TEST(test_unknown_method_with_body_and_pipelined_request) {
 }
 END_TEST
 
-START_TEST(test_oversized_dlen_returns_servfail_and_closes) {
+START_TEST(test_oversized_dlen_closes_without_response) {
   admin_fixture f;
   fixture_init(&f);
 
+  // 4GB DLEN, well over DLEN_MAX. Nothing beyond the header is sent; the
+  // server must not wait for (or answer) the advertised payload.
   const u8 request[] = {AM_STATS, 0xFF, 0xFF, 0xFF, 0xFF};
   fixture_buffer_put(&f, request, sizeof request);
 
   fixture_begin(&f);
-  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  ck_assert_int_eq(fixture_write(&f), AS_ERROR);
   fixture_end_request(&f);
-  _expect_response(&f, AM_STATS, AR_SERVFAIL, 0, false, AS_ERROR);
+  _assert_no_reply(&f);
 
   fixture_destroy(&f);
 }
@@ -391,7 +393,7 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_request_split_across_reads);
   tcase_add_test(tc, test_request_body_split_across_reads);
   tcase_add_test(tc, test_unknown_method_with_body_and_pipelined_request);
-  tcase_add_test(tc, test_oversized_dlen_returns_servfail_and_closes);
+  tcase_add_test(tc, test_oversized_dlen_closes_without_response);
   tcase_add_test(tc, test_eof_closes_without_response);
   tcase_add_test(tc, test_partial_request_then_eof_closes_without_response);
   suite_add_tcase(s, tc);
