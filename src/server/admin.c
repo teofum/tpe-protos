@@ -5,6 +5,7 @@
 #include <server/admin_request.h>
 #include <server/admin_response.h>
 #include <server/config.h>
+#include <server/init.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
 
@@ -185,40 +186,9 @@ admin_server *admin_init(fd_selector s) {
   }
 
   // Initialize passive socket to accept connections
-  i32 passive = -1;
-  struct sockaddr_storage sa;
-  socklen_t len;
-  if (!build_sockaddr(cfg.admin_address, (u16) cfg.admin_port, &sa, &len)) {
-    errno = EINVAL;
-    goto on_error;
-  }
-  passive = socket(sa.ss_family, SOCK_STREAM, 0);
-  if (passive == -1) goto on_error;
-  if (selector_fd_set_nio(passive) != 0) goto on_error;
-  if (bind(passive, (struct sockaddr *) &sa, len) != 0) goto on_error;
-  if (listen(passive, 10) != 0) goto on_error;
-  if (selector_fd_set_nio(passive) == -1) goto on_error;
-
-  // Register the passive socket with the selector
-  selector_status ss =
-    selector_register(s, passive, &passive_handler, OP_READ, NULL);
-  if (ss != SELECTOR_SUCCESS) {
-    switch (ss) {
-    case SELECTOR_ENOMEM:
-      errno = ENOMEM;
-      break;
-    case SELECTOR_MAXFD:
-      errno = EMFILE;
-      break;
-    case SELECTOR_FDINUSE:
-      errno = EBUSY;
-      break;
-    default:
-      errno = EINVAL;
-      break;
-    }
-    goto on_error;
-  }
+  i32 passive =
+    init_passive(cfg.admin_address, cfg.admin_port, s, &passive_handler);
+  if (passive == -1) return NULL;
 
   // Create the server
   admin_server *srv = new(admin_server);
@@ -227,14 +197,6 @@ admin_server *admin_init(fd_selector s) {
     .selector = s,
   };
   return srv;
-
-on_error:
-  if (passive != -1) {
-    int number = errno;
-    close(passive);
-    errno = number;
-  }
-  return NULL;
 }
 
 void admin_shutdown(admin_server *srv) {
