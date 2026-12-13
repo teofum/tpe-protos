@@ -104,6 +104,12 @@ $(TEST_DIR)/config_file_test $(TEST_DIR)/config_save_test: $(TEST_DIR)/%_test: $
 $(TEST_DIR)/config_startup_test: $(SRC_DIR)/server/test/config_startup_test.c $(SRC_DIR)/server/config_startup.c $(SRC_DIR)/server/config_startup.h $(CONFIG_FILE_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
+# The argument parser reuses the configuration file's user-record parser, so it
+# needs that implementation instead of only the shared sources.
+$(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args.c $(SRC_DIR)/server/args.h \
+	$(SRC_DIR)/server/config_file.c $(SRC_DIR)/server/config_file.h $(CONFIG_TEST_DEPS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
+
 # Server state tests include their implementation .c file (and possibly other
 # server sources) to access internals, so they only need the shared library
 # sources linked. The included sources are prerequisites so tests are rebuilt

@@ -5,10 +5,10 @@
 #include <getopt.h>
 #include <stdio.h>  /* for printf */
 #include <stdlib.h> /* for exit */
-#include <string.h> /* memset */
+#include <string.h> /* strcpy */
 
 #include "args.h"
-#include "shared/auth.h"
+#include "config_file.h"
 
 static u16 port(const char *s) {
   char *end = 0;
@@ -31,29 +31,26 @@ static void address(const char *s, char *dst, usize capacity) {
 }
 
 static void user(char *s, auth_user *user) {
-  char *p = strchr(s, ':');
-  if (p == NULL) {
-    fprintf(stderr, "password not found\n");
-    exit(1);
-  }
-  *p = 0;
-  p++;
-  const usize name_len = strlen(s);
-  const usize pass_len = strlen(p);
-  if (
-    name_len < 1 || name_len > AUTH_MAX_CREDENTIAL_LENGTH || pass_len < 1 ||
-    pass_len > AUTH_MAX_CREDENTIAL_LENGTH
-  ) {
+  // User records use the configuration file's username:password[:ROLE] syntax.
+  // The parser consumes s, which is the mutable optarg string.
+  config_file_status status = config_user_parse(s, user);
+  if (status == CONFIG_FILE_SUCCESS) return;
+  // Do not echo the record: it contains a password.
+  if (status == CONFIG_FILE_SYNTAX_ERROR) {
     fprintf(
       stderr,
-      "username and password must be 1-%u bytes long\n",
+      "invalid user: expected <username>:<password>[:ROLE]; escape ':' inside "
+      "a username or password as \\:\n"
+    );
+  } else {
+    fprintf(
+      stderr,
+      "invalid user: credentials must be 1-%u bytes and ROLE must be USER, "
+      "MONITOR or ADMIN; escape ':' inside a username or password as \\:\n",
       AUTH_MAX_CREDENTIAL_LENGTH
     );
-    exit(1);
   }
-  strcpy(user->username, s);
-  strcpy(user->data.password, p);
-  user->data.role = ROLE_USER;
+  exit(1);
 }
 
 static void version(void) {
@@ -79,9 +76,9 @@ static void usage(const char *progname, i32 status) {
     "   -p, --socks-port <SOCKS port>   Puerto entrante conexiones SOCKS.\n"
     "   -P, --mng-port <conf port>      Puerto entrante conexiones "
     "configuracion\n"
-    "   -u, --user <name>:<pass>        Usuario y contraseña de usuario que "
-    "puede usar el "
-    "proxy. Hasta 10.\n"
+    "   -u, --user <name>:<pass>[:ROLE]\n"
+    "                                   Usuario que puede usar el proxy. ROLE "
+    "es USER (por defecto), MONITOR o ADMIN. Hasta 10.\n"
     "   -v, --version                   Imprime información sobre la versión y "
     "termina.\n"
 
