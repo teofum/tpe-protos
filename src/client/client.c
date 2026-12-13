@@ -126,7 +126,7 @@ static void _send_request_data(client *cli) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) return;
 
     cli->error = safe_strdup(strerror(errno));
-    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+    cl_disconnect(cli);
   } else {
     req->sent += sent;
     if (req->sent == req->len && !_consume_request(cli)) {
@@ -165,7 +165,7 @@ static void _handshake_recv(client *cli) {
     cli->state = CS_READY;
   } else {
     cli->error = safe_strdup(_status_msg[cli->status]);
-    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+    cl_disconnect(cli);
   }
 }
 
@@ -190,7 +190,7 @@ static void _finish_connection(client *cli) {
 
   if (err) {
     cli->error = safe_strdup(strerror(err));
-    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+    cl_disconnect(cli);
   } else {
     _prepare_auth(cli);
     selector_set_interest(cli->s, cli->fd, OP_WRITE);
@@ -206,7 +206,7 @@ static void _handshake_send(client *cli) {
       return; // Try again when writable
     } else {
       cli->error = safe_strdup(strerror(errno));
-      selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+      cl_disconnect(cli);
     }
   }
 
@@ -239,7 +239,12 @@ static void client_block_handler(selector_key *key) {
 
 static void client_close_handler(selector_key *key) {
   client *cli = get_client(key);
-  cl_disconnect(cli);
+  if (cli->fd != -1) {
+    close(cli->fd);
+    cli->fd = -1;
+  }
+  cli->role = 0;
+  cli->state = CS_DISCONNECTED;
 }
 
 static fd_handler client_handler = {
@@ -333,7 +338,7 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
     cli->state = CS_CONNECT;
   } else {
     cli->error = safe_strdup(strerror(errno));
-    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+    cl_disconnect(cli);
     return false;
   }
 
@@ -341,12 +346,7 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
 }
 
 void cl_disconnect(client *cli) {
-  if (cli->fd != -1) {
-    close(cli->fd);
-    cli->fd = -1;
-  }
-  cli->role = 0;
-  cli->state = CS_DISCONNECTED;
+  selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
 }
 
 bool cl_request(client *cli, client_request *req) {
