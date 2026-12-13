@@ -10,5 +10,6 @@ RUN apt update && apt install -y --no-install-recommends \
   pkg-config \
   python3 \
   netcat-openbsd \
+  libncurses-dev \
   valgrind \
   && rm -rf /var/lib/apt/lists/*

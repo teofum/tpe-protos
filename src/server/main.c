@@ -1,8 +1,8 @@
-#include "server/admin.h"
 #include <stdio.h>
 #include <string.h>
 #include <sys/signal.h>
 
+#include <server/admin.h>
 #include <server/auth_store.h>
 #include <server/config.h>
 #include <server/config_startup.h>
