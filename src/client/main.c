@@ -38,28 +38,28 @@ int main(int argc, char *const *argv) {
 
   free(input);
 
-  admin_status res = cl_connect(cli, uname, passwd);
-  switch (res) {
-  case AR_SUCCESS:
-    printf("Authenticated as %s\n", uname);
-    printf("Your role is %s\n", auth_role_name(cl_get_role(cli)));
-    break;
-  case AR_SERVFAIL:
-    printf("Auth failed: general server failure\n");
-    break;
-  case AR_INVALID_LOGIN:
-    printf("Auth failed: bad credentials\n");
-    break;
-  case AR_UNAUTHORIZED:
-    printf("Auth failed: permission denied\n");
-    break;
-  case AR_UNAVAILABLE:
-    printf("Auth failed: method unavailable (unreachable)\n");
-    assert(false);
-  case AR_BAD_REQUEST:
-    printf("Auth failed: bad request\n");
-    break;
-  }
+  // admin_status res = cl_connect(cli, uname, passwd);
+  // switch (res) {
+  // case AR_SUCCESS:
+  //   printf("Authenticated as %s\n", uname);
+  //   printf("Your role is %s\n", auth_role_name(cl_get_role(cli)));
+  //   break;
+  // case AR_SERVFAIL:
+  //   printf("Auth failed: general server failure\n");
+  //   break;
+  // case AR_INVALID_LOGIN:
+  //   printf("Auth failed: bad credentials\n");
+  //   break;
+  // case AR_UNAUTHORIZED:
+  //   printf("Auth failed: permission denied\n");
+  //   break;
+  // case AR_UNAVAILABLE:
+  //   printf("Auth failed: method unavailable (unreachable)\n");
+  //   assert(false);
+  // case AR_BAD_REQUEST:
+  //   printf("Auth failed: bad request\n");
+  //   break;
+  // }
   cl_disconnect(cli);
 
   cl_shutdown(cli);

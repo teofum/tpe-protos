@@ -1,35 +1,208 @@
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <shared/admin_types.h>
 #include <shared/auth.h>
+#include <shared/bparse.h>
 #include <shared/buffer.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
+#include <shared/selector.h>
 #include <shared/types.h>
 
 #include "client.h"
-#include "shared/admin_types.h"
-#include "shared/bparse.h"
 
 #define CLIENT_BUF_SIZE 1024
+#define get_client(key) ((client *) key->data)
 
 const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
 
+/* -- Types ----------------------------------------------------------------- */
+
+typedef enum {
+  CS_DISCONNECTED,
+  CS_CONNECT,
+  CS_HANDSHAKE,
+  CS_READY,
+  N_CLIENT_STATES,
+} client_state;
+
+
 struct client {
+  fd_selector s;
   i32 fd;
   buffer in, out;
 
   char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
   char passwd[AUTH_MAX_CREDENTIAL_LENGTH + 1];
   auth_role role;
+
+  client_state state;
+  admin_status status;
+  char *error;
 };
 
+/* -- Client helpers -------------------------------------------------------- */
+
+static void _prepare_auth(client *cli) {
+  buffer_reset(&cli->in);
+  buffer_reset(&cli->out);
+
+  // Write auth request body to buffer
+  usize avail, cur = 0;
+  u8 *write_ptr = buffer_write_ptr(&cli->out, &avail);
+  assert(avail == CLIENT_BUF_SIZE);
+
+  memcpy(write_ptr, admin_magic, ADMIN_MAGIC_LEN);
+  cur += ADMIN_MAGIC_LEN;
+
+  u8 ulen = strlen(cli->uname);
+  write_ptr[cur++] = ulen;
+  strncpy((char *) write_ptr + cur, cli->uname, ulen);
+  cur += ulen;
+
+  u8 plen = strlen(cli->passwd);
+  write_ptr[cur++] = plen;
+  strncpy((char *) write_ptr + cur, cli->passwd, plen);
+  cur += plen;
+
+  buffer_write_adv(&cli->out, ADMIN_MAGIC_LEN + 2 + ulen + plen);
+}
+
+/* -- Client handlers ------------------------------------------------------- */
+
+static void _handshake_recv(client *cli) {
+  // Receive auth response
+  isize total_recvd = 0;
+  while (total_recvd < 6) {
+    isize recvd = bp_recv(&cli->in, cli->fd);
+    if (recvd == -1) assert(false);
+    if (recvd == 0) assert(false);
+    total_recvd += recvd;
+  }
+
+  usize avail;
+  u8 *read_ptr = buffer_read_ptr(&cli->in, &avail);
+  assert(avail >= 6);
+
+  i32 res = memcmp(read_ptr, admin_magic, ADMIN_MAGIC_LEN);
+  assert(res == 0);
+
+  cli->status = (admin_status) read_ptr[ADMIN_MAGIC_LEN];
+  cli->role = (auth_role) read_ptr[ADMIN_MAGIC_LEN + 1];
+
+  if (cli->status == AR_SUCCESS) {
+    selector_set_interest(cli->s, cli->fd, OP_READ | OP_WRITE);
+    cli->state = CS_READY;
+  } else {
+    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+  }
+}
+
+static void client_read_handler(selector_key *key) {
+  client *cli = get_client(key);
+  switch (cli->state) {
+  case CS_HANDSHAKE:
+    _handshake_recv(cli);
+    break;
+  case CS_DISCONNECTED:
+  case CS_CONNECT:
+    assert(false); // Unreachable
+  }
+}
+
+static void _finish_connection(client *cli) {
+  i32 err = 0;
+  socklen_t len = sizeof(err);
+  i32 res = getsockopt(cli->fd, SOL_SOCKET, SO_ERROR, &err, &len);
+  if (res != 0) err = errno;
+
+  if (err) {
+    cli->error = strerror(err);
+    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+  } else {
+    _prepare_auth(cli);
+    selector_set_interest(cli->s, cli->fd, OP_WRITE);
+    cli->state = CS_HANDSHAKE;
+  }
+}
+
+static void _handshake_send(client *cli) {
+  // Send auth request
+  isize sent = bp_send(&cli->out, cli->fd);
+  if (sent == -1) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) {
+      return; // Try again when writable
+    } else {
+      cli->error = strerror(errno);
+      selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+    }
+  }
+
+  if (!buffer_can_read(&cli->out)) {
+    // Set read interest to read auth response
+    selector_set_interest(cli->s, cli->fd, OP_READ);
+  }
+}
+
+static void client_write_handler(selector_key *key) {
+  client *cli = get_client(key);
+  switch (cli->state) {
+  case CS_CONNECT:
+    _finish_connection(cli);
+    break;
+  case CS_HANDSHAKE:
+    _handshake_send(cli);
+    break;
+  case CS_DISCONNECTED:
+    assert(false); // Unreachable
+  }
+}
+
+static void client_block_handler(selector_key *key) {
+  assert(false); // Unreachable (handler unused)
+}
+
+static void client_close_handler(selector_key *key) {
+  client *cli = get_client(key);
+  cl_disconnect(cli);
+}
+
+static fd_handler client_handler = {
+  .handle_read = client_read_handler,
+  .handle_write = client_write_handler,
+  .handle_block = client_block_handler,
+  .handle_close = client_close_handler,
+};
+
+/* -- Client lifecycle ------------------------------------------------------ */
+
 client *cl_init() {
+  struct selector_init init = {
+    .signal = SIGUSR2,
+    .select_timeout = {.tv_sec = 0, .tv_nsec = 20 * 1000000},
+  };
+  selector_status ss = selector_init(&init);
+  if (ss != SELECTOR_SUCCESS) return NULL;
+
   client *cli = new(client);
+  *cli = (client){
+    .fd = -1,
+    .state = CS_DISCONNECTED,
+  };
+
+  cli->s = selector_new(FD_SETSIZE);
+  if (!cli->s) {
+    free(cli);
+    return NULL;
+  }
+
   buffer_inita(&cli->in, CLIENT_BUF_SIZE);
   buffer_inita(&cli->out, CLIENT_BUF_SIZE);
+
   return cli;
 }
 
@@ -39,10 +212,15 @@ void cl_shutdown(client *cli) {
   if (cli->out.data) free(cli->out.data);
   cli->out = (buffer){0};
 
+  selector_destroy(cli->s);
+  selector_close();
+
   free(cli);
 }
 
-admin_status cl_connect(client *cli, const char *uname, const char *passwd) {
+bool cl_connect(client *cli, const char *uname, const char *passwd) {
+  if (cli->state != CS_DISCONNECTED) return true;
+
   // Assert valid credentials
   // UI should validate; this is just a defensive check
   assert(auth_credential_is_valid(uname));
@@ -56,68 +234,47 @@ admin_status cl_connect(client *cli, const char *uname, const char *passwd) {
   build_sockaddr("127.0.0.1", 1081, &sa, &len);
 
   cli->fd = socket(sa.ss_family, SOCK_STREAM, IPPROTO_TCP);
-  if (cli->fd == -1) assert(false);
+  if (cli->fd == -1) return false;
 
-  i32 res = connect(cli->fd, (struct sockaddr *) &sa, len);
+  i32 res = selector_fd_set_nio(cli->fd);
+  if (res == -1) {
+    close(cli->fd);
+    cli->fd = -1;
+    return false;
+  }
+
+  res = selector_register(cli->s, cli->fd, &client_handler, OP_WRITE, cli);
   if (res != 0) {
-    perror("connect failed");
-    assert(false);
+    close(cli->fd);
+    cli->fd = -1;
+    return false;
   }
 
-  buffer_reset(&cli->in);
-  buffer_reset(&cli->out);
-
-  // Write auth request body to buffer
-  usize avail, cur = 0;
-  u8 *write_ptr = buffer_write_ptr(&cli->out, &avail);
-  assert(avail == CLIENT_BUF_SIZE);
-
-  memcpy(write_ptr, admin_magic, ADMIN_MAGIC_LEN);
-  cur += ADMIN_MAGIC_LEN;
-
-  u8 ulen = strlen(uname);
-  write_ptr[cur++] = ulen;
-  strncpy((char *) write_ptr + cur, uname, ulen);
-  cur += ulen;
-
-  u8 plen = strlen(passwd);
-  write_ptr[cur++] = plen;
-  strncpy((char *) write_ptr + cur, passwd, plen);
-  cur += plen;
-
-  buffer_write_adv(&cli->out, ADMIN_MAGIC_LEN + 2 + ulen + plen);
-
-  // Send auth request
-  while (buffer_can_read(&cli->out)) {
-    isize sent = bp_send(&cli->out, cli->fd);
-    if (sent == -1) assert(false);
+  res = connect(cli->fd, (struct sockaddr *) &sa, len);
+  if (res == 0) {
+    _prepare_auth(cli);
+    cli->state = CS_HANDSHAKE;
+  } else if (errno == EINPROGRESS || errno == EINTR) {
+    cli->state = CS_CONNECT;
+  } else {
+    cli->error = strerror(errno);
+    selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
+    return false;
   }
 
-  // Receive auth response
-  isize total_recvd = 0;
-  while (total_recvd < 6) {
-    isize recvd = bp_recv(&cli->in, cli->fd);
-    if (recvd == -1) assert(false);
-    if (recvd == 0) assert(false);
-    total_recvd += recvd;
-  }
-
-  u8 *read_ptr = buffer_read_ptr(&cli->in, &avail);
-  assert(avail >= 6);
-
-  res = memcmp(read_ptr, admin_magic, ADMIN_MAGIC_LEN);
-  assert(res == 0);
-
-  admin_status status = (admin_status) read_ptr[ADMIN_MAGIC_LEN];
-  if (status != AR_SUCCESS) return status;
-
-  cli->role = (auth_role) read_ptr[ADMIN_MAGIC_LEN + 1];
-  return status;
+  return true;
 }
 
 void cl_disconnect(client *cli) {
-  close(cli->fd);
+  if (cli->fd != -1) {
+    close(cli->fd);
+    cli->fd = -1;
+  }
+  cli->role = 0;
+  cli->state = CS_DISCONNECTED;
 }
+
+/* -- Client utils ---------------------------------------------------------- */
 
 auth_role cl_get_role(client *cli) {
   return cli->role;
