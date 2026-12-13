@@ -55,6 +55,9 @@ struct client {
 
   client_request req_buffer[REQUEST_BUF_SIZE];
   u32 req_write, req_read;
+
+  client_response res_buffer[RESPONSE_BUF_SIZE];
+  u32 res_write, res_read;
 };
 
 /* -- Client helpers -------------------------------------------------------- */
@@ -87,11 +90,15 @@ static void _prepare_auth(client *cli) {
 /* -- Request/response buffering -------------------------------------------- */
 
 static bool _queue_request(client *cli, client_request *req) {
+  assert(cli->state == CS_READY);
+
   usize next_write = (cli->req_write + 1) % REQUEST_BUF_SIZE;
   if (next_write == cli->req_read) return false;
 
   memcpy(&cli->req_buffer[cli->req_write], req, sizeof(client_request));
   cli->req_write = next_write;
+
+  selector_append_interest(cli->s, cli->fd, OP_WRITE);
   return true;
 }
 
@@ -118,7 +125,7 @@ static void _send_request_data(client *cli) {
   if (sent == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) return;
 
-    cli->error = strerror(errno);
+    cli->error = safe_strdup(strerror(errno));
     selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
   } else {
     req->sent += sent;
@@ -151,6 +158,8 @@ static void _handshake_recv(client *cli) {
   cli->status = (admin_status) read_ptr[ADMIN_MAGIC_LEN];
   cli->role = (auth_role) read_ptr[ADMIN_MAGIC_LEN + 1];
 
+  buffer_read_adv(&cli->in, 6);
+
   if (cli->status == AR_SUCCESS) {
     selector_set_interest(cli->s, cli->fd, OP_READ | OP_WRITE);
     cli->state = CS_READY;
@@ -180,7 +189,7 @@ static void _finish_connection(client *cli) {
   if (res != 0) err = errno;
 
   if (err) {
-    cli->error = strerror(err);
+    cli->error = safe_strdup(strerror(err));
     selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
   } else {
     _prepare_auth(cli);
@@ -196,7 +205,7 @@ static void _handshake_send(client *cli) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       return; // Try again when writable
     } else {
-      cli->error = strerror(errno);
+      cli->error = safe_strdup(strerror(errno));
       selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
     }
   }
@@ -323,7 +332,7 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
   } else if (errno == EINPROGRESS || errno == EINTR) {
     cli->state = CS_CONNECT;
   } else {
-    cli->error = strerror(errno);
+    cli->error = safe_strdup(strerror(errno));
     selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
     return false;
   }
