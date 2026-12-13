@@ -34,8 +34,11 @@ definido por RFC 1929.
   - 0x01  SERVFAIL        Falla interna del servidor
   - 0x02  INVALID_LOGIN   Usuario o contraseña inválido
   - 0x03  UNAUTHORIZED    El usuario no tiene permisos suficientes
+  - 0x05  BAD_REQUEST     El request está mal formado o tiene valores inválidos
 - ROLE: permisos del usuario autenticado.
-  - // TODO valores a definir
+  - 0x00  USER            Acceso a SOCKS5 únicamente
+  - 0x01  MONITOR         Acceso a SOCKS5 y a métodos de nivel MONITOR
+  - 0x02  ADMIN           Acceso a SOCKS5 y a todos los métodos
 
 En caso de error el campo ROLE DEBERÍA ser 0x00, pero el cliente PUEDE
 ignorarlo. El servidor DEBE cerrar la conexión después de responder con error.

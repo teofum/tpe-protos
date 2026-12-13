@@ -16,6 +16,8 @@
 #define IPV4_LEN 4
 #define IPV6_LEN 16
 
+/* -- Types ----------------------------------------------------------------- */
+
 typedef enum {
   S5A_NONE = 0x00,
   S5A_GSSAPI = 0x01,
@@ -96,6 +98,8 @@ typedef struct sd_request sd_request;
 typedef struct sd_connect sd_connect;
 typedef struct sd_relay sd_relay;
 
+/* -- Session --------------------------------------------------------------- */
+
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   u8 registered_fds;        // Registered with the selector; teardown at zero
@@ -141,12 +145,16 @@ struct socks_session {
   } state_data;
 };
 
+/* -- Session API ----------------------------------------------------------- */
+
 bool session_add_remote(
   socks_session *session,
   fd_selector s,
   i32 remote_fd,
   fd_interest interest
 );
+
+/* -- Server API ------------------------------------------------------------ */
 
 /** Start the nonblocking SOCKS listener from the initialized config store.
  * IPv4/IPv6 literals are supported. On failure no listener is retained and

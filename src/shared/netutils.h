@@ -30,8 +30,12 @@ const char *sockaddr_to_human(
  * Escribe la dirección en ss y su tamaño real en len.
  * Retorna false si addr no es una dirección válida.
  */
-bool build_sockaddr(const char *addr, u16 port, struct sockaddr_storage *ss,
-                    socklen_t *len);
+bool build_sockaddr(
+  const char *addr,
+  u16 port,
+  struct sockaddr_storage *out_ss,
+  socklen_t *out_len
+);
 
 /**
  * Escribe n bytes de buff en fd de forma bloqueante

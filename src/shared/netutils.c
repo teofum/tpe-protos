@@ -1,17 +1,22 @@
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <arpa/inet.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "netutils.h"
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
-extern const char *sockaddr_to_human(char *buff, const size_t buffsize,
-                                     const struct sockaddr *addr) {
+extern const char *sockaddr_to_human(
+  char *buff,
+  const size_t buffsize,
+  const struct sockaddr *addr
+) {
   if (addr == 0) {
     strncpy(buff, "null", buffsize);
     return buff;
@@ -22,13 +27,13 @@ extern const char *sockaddr_to_human(char *buff, const size_t buffsize,
 
   switch (addr->sa_family) {
   case AF_INET:
-    p = &((struct sockaddr_in *)addr)->sin_addr;
-    port = ((struct sockaddr_in *)addr)->sin_port;
+    p = &((struct sockaddr_in *) addr)->sin_addr;
+    port = ((struct sockaddr_in *) addr)->sin_port;
     handled = true;
     break;
   case AF_INET6:
-    p = &((struct sockaddr_in6 *)addr)->sin6_addr;
-    port = ((struct sockaddr_in6 *)addr)->sin6_port;
+    p = &((struct sockaddr_in6 *) addr)->sin6_addr;
+    port = ((struct sockaddr_in6 *) addr)->sin6_port;
     handled = true;
     break;
   }
@@ -45,31 +50,33 @@ extern const char *sockaddr_to_human(char *buff, const size_t buffsize,
   buff[buffsize - 1] = 0;
   const size_t len = strlen(buff);
 
-  if (handled) {
-    snprintf(buff + len, buffsize - len, "%d", ntohs(port));
-  }
+  if (handled) { snprintf(buff + len, buffsize - len, "%d", ntohs(port)); }
   buff[buffsize - 1] = 0;
 
   return buff;
 }
 
-bool build_sockaddr(const char *addr, u16 port, struct sockaddr_storage *ss,
-                    socklen_t *len) {
-  memset(ss, 0, sizeof(*ss));
+bool build_sockaddr(
+  const char *addr,
+  u16 port,
+  struct sockaddr_storage *out_ss,
+  socklen_t *out_len
+) {
+  memset(out_ss, 0, sizeof(*out_ss));
 
-  struct sockaddr_in *sin = (struct sockaddr_in *)ss;
+  struct sockaddr_in *sin = (struct sockaddr_in *) out_ss;
   if (inet_pton(AF_INET, addr, &sin->sin_addr) == 1) {
     sin->sin_family = AF_INET;
     sin->sin_port = htons(port);
-    *len = sizeof(*sin);
+    *out_len = sizeof(*sin);
     return true;
   }
 
-  struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)ss;
+  struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *) out_ss;
   if (inet_pton(AF_INET6, addr, &sin6->sin6_addr) == 1) {
     sin6->sin6_family = AF_INET6;
     sin6->sin6_port = htons(port);
-    *len = sizeof(*sin6);
+    *out_len = sizeof(*sin6);
     return true;
   }
 

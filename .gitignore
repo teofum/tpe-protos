@@ -18,6 +18,7 @@
 .env*
 *.csproj.user
 *~
+server.conf
 
 # Application specific.
 out/

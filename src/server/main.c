@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/signal.h>
 
+#include <server/admin.h>
 #include <server/args.h>
 #include <server/auth_store.h>
 #include <server/config.h>
@@ -80,6 +81,18 @@ i32 main(i32 argc, char **argv) {
     auth_shutdown();
     return 1;
   }
+
+  // Admin server
+  admin_server *asrv = admin_init(s);
+  if (!asrv) {
+    perror("could not start admin listener");
+    socks_shutdown(srv);
+    selector_destroy(s);
+    selector_close();
+    auth_shutdown();
+    return 1;
+  }
+
   config_finish_startup();
 
   // Run the server
@@ -92,6 +105,7 @@ i32 main(i32 argc, char **argv) {
   }
 
   // Shutdown
+  admin_shutdown(asrv);
   socks_shutdown(srv);
   selector_destroy(s);
   selector_close();

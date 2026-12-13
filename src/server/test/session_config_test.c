@@ -176,7 +176,7 @@ START_TEST(test_handshake_reuses_session_buffers) {
   _check_reply(SOCKS_VER, S5A_USER_PASS);
   sh_hello_reply_end(ST_HELLO_REPLY, &key);
 
-  ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "secret", ROLE_USER), AUTH_SUCCESS);
   const u8 auth[] =
     {AUTH_VER, 5, 'a', 'l', 'i', 'c', 'e', 6, 's', 'e', 'c', 'r', 'e', 't'};
   sh_auth_begin(ST_AUTH, &key);
@@ -206,7 +206,7 @@ START_TEST(test_max_credentials_min_buffer) {
   memset(username, 'u', 255);
   memset(password, 'p', 255);
   username[255] = password[255] = '\0';
-  ck_assert_int_eq(auth_add_user(username, password), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user(username, password, ROLE_USER), AUTH_SUCCESS);
   u8 request[513] = {AUTH_VER, 255};
   memcpy(request + 2, username, 255);
   request[257] = 255;
