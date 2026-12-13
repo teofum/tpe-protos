@@ -27,9 +27,6 @@
 #include "server/admin_request.h"
 #include "server/admin_response.h"
 
-// Normally defined alongside the admin server in admin.c.
-const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
-
 #define HEADER_SIZE 6 // Method + Status + DLEN
 #define BUFFER_SIZE 512
 

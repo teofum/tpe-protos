@@ -15,9 +15,6 @@
 #include "server/admin_handshake.h"
 #include "server/admin_handshake_reply.h"
 
-// Normally defined alongside the admin server in admin.c.
-const u8 admin_magic[ADMIN_MAGIC_LEN] = {'A', 'B', 'F', 'R'};
-
 #define REPLY_SIZE (ADMIN_MAGIC_LEN + 2)
 #define MIN_BUFFER_SIZE 512
 #define CREDENTIAL_CAPACITY (AUTH_MAX_CREDENTIAL_LENGTH + 1)
