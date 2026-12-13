@@ -265,6 +265,7 @@ static bool _ui_textinput_impl(
   if (active) {
     if (_char == '\n' || _char == '\r') {
       ret = true;
+      _char = ERR; // Consume return
     } else if (_char == KEY_LEFT) {
       if (buf->cur > 0) buf->cur--;
     } else if (_char == KEY_RIGHT) {
