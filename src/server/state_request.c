@@ -236,11 +236,10 @@ _record_requested_target(socks_session *session, const sd_request *sd) {
   access->requested_port = sd->port;
   if (sd->address_type == S5ADDR_DNAME) {
     access->requested_addr.type = S5ADDR_DNAME;
-    snprintf(
+    strlcpy(
       access->requested_fqdn,
-      sizeof access->requested_fqdn,
-      "%s",
-      (const char *) sd->addr
+      (const char *) sd->addr,
+      sizeof access->requested_fqdn
     );
   } else {
     access->requested_addr = session->addrs[0];
