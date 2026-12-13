@@ -1,4 +1,5 @@
-#pragma once
+#ifndef ACCESS_LOG_HEADER
+#define ACCESS_LOG_HEADER
 
 #include <server/log_record.h>
 #include <server/log_store.h>
@@ -14,3 +15,5 @@ log_store_status access_log_connect(
   const socks_address *connected,
   socks_status status
 );
+
+#endif

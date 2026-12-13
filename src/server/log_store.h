@@ -1,4 +1,5 @@
-#pragma once
+#ifndef LOG_STORE_HEADER
+#define LOG_STORE_HEADER
 
 #include <sys/stat.h>
 
@@ -42,3 +43,5 @@ log_store_read(const log_store *store, u64 index, log_record *out);
 log_store_status log_store_flush(log_store *store);
 u64 log_store_record_count(const log_store *store);
 u32 log_store_run_id(const log_store *store);
+
+#endif
