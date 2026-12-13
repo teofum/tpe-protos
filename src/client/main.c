@@ -34,7 +34,7 @@ int main(int argc, char *const *argv) {
         ui_tabindex_next(&ti);
 
       r.y += 4;
-      ui_textinput(r, "Password", &passwd, ui_tabitem(&ti, 1));
+      ui_maskedinput(r, "Password", &passwd, ui_tabitem(&ti, 1));
     }
     ui_frame_end();
 
