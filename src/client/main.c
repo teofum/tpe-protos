@@ -13,9 +13,9 @@ int main(int argc, char *const *argv) {
   ui_init();
 
   ui_textbuf uname;
-  ui_textbuf_init(&uname, 255);
+  ui_textbuf_init(&uname, AUTH_MAX_CREDENTIAL_LENGTH);
   ui_textbuf passwd;
-  ui_textbuf_init(&passwd, 255);
+  ui_textbuf_init(&passwd, AUTH_MAX_CREDENTIAL_LENGTH);
 
   ui_tabindex ti = ui_tabindex_create(2);
 
@@ -23,10 +23,20 @@ int main(int argc, char *const *argv) {
     ui_update_input();
     ui_begin();
 
-    ui_tabindex_update(&ti);
-    if (ui_textinput((rect){5, 5, 30}, "Username", &uname, ui_tabitem(&ti, 0)))
-      ui_tabindex_next(&ti);
-    ui_textinput((rect){5, 9, 30}, "Password", &passwd, ui_tabitem(&ti, 1));
+    ui_anchor_next(UI_CENTER, UI_CENTER);
+    ui_origin_next(UI_CENTER, UI_CENTER);
+    ui_window((rect){0, 0, 50, 11}, "Login");
+    {
+      ui_tabindex_update(&ti);
+
+      rect r = {0, 0, 0};
+      if (ui_textinput(r, "Username", &uname, ui_tabitem(&ti, 0)))
+        ui_tabindex_next(&ti);
+
+      r.y += 4;
+      ui_textinput(r, "Password", &passwd, ui_tabitem(&ti, 1));
+    }
+    ui_frame_end();
 
     ui_end();
     usleep(20000);

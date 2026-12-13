@@ -5,6 +5,8 @@
 
 #include <shared/types.h>
 
+/* -- Types ----------------------------------------------------------------- */
+
 typedef struct vec2i {
   i16 x, y;
 } vec2i;
@@ -22,14 +24,27 @@ typedef struct ui_tabindex {
   u16 idx, n_items;
 } ui_tabindex;
 
-void ui_init();
-void ui_shutdown();
+typedef enum {
+  UI_FRAME_NONE,
+  UI_FRAME_BG,
+  UI_FRAME_BORDER,
+} ui_frame_style;
 
-void ui_update_input();
+typedef enum {
+  UI_START,
+  UI_CENTER,
+  UI_END,
+} ui_align;
+
+/* -- UI API ---------------------------------------------------------------- */
+
+void ui_init();     // Initialize the TUI. Call once at program startup.
+void ui_shutdown(); // Shut down the TUI. Call once at program shutdown.
+void ui_begin();    // Start a frame. Call once per frame before any UI calls.
+void ui_end();      // End a frame. Call once per frame after any UI calls.
+
+void ui_update_input(); // Update input system, usually called after `ui_begin`.
 i32 ui_char();
-
-void ui_begin();
-void ui_end();
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap);
 
@@ -38,6 +53,18 @@ void ui_tabindex_update(ui_tabindex *ti);
 void ui_tabindex_next(ui_tabindex *ti);
 void ui_tabindex_prev(ui_tabindex *ti);
 bool ui_tabitem(ui_tabindex *ti, u16 idx);
+
+rect ui_screen_bounds();
+
+void ui_anchor(ui_align halign, ui_align valign);
+void ui_anchor_next(ui_align halign, ui_align valign);
+void ui_origin(ui_align halign, ui_align valign);
+void ui_origin_next(ui_align halign, ui_align valign);
+
+void ui_frame_begin(rect r, ui_frame_style style, vec2i padding);
+void ui_frame_end();
+
+void ui_window(rect r, const char *title);
 
 bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active);
 
