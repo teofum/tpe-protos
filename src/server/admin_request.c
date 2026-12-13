@@ -7,6 +7,7 @@
 #include <server/admin.h>
 #include <server/auth_store.h>
 #include <server/metrics_store.h>
+#include <server/socks.h>
 #include <shared/admin_types.h>
 #include <shared/auth.h>
 #include <shared/bparse.h>
@@ -14,6 +15,7 @@
 #include <shared/mem.h>
 #include <shared/selector.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
 #include "admin_request.h"
 
@@ -83,8 +85,24 @@ static void _sd_destroy(asd_request *sd) {
 
 static admin_status _mh_stats(admin_session *session) {
   session->response_dlen = sizeof(metrics_snapshot);
-  session->response_data.stats = new(metrics_snapshot);
-  *session->response_data.stats = met_get();
+  session->response_data = safe_calloc(1, sizeof(metrics_snapshot));
+
+  metrics_snapshot met = met_get();
+
+  // Stats response is just a sequence of u64 fields with no padding
+  u64 *data_u64 = (u64 *) session->response_data;
+  data_u64[0] = htonll(met.total_sessions);
+  data_u64[1] = htonll(met.current_sessions);
+  data_u64[2] = htonll(met.max_sessions);
+  data_u64[3] = htonll(met.relayed_bytes_c2r);
+  data_u64[4] = htonll(met.relayed_bytes_r2c);
+  for_range(i, 0, N_SOCKS_STATUSES) {
+    data_u64[4 + i] = htonll(met.replies_by_status[i]);
+  }
+  data_u64[4 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
+  data_u64[4 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
+  data_u64[4 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
+
   return AR_SUCCESS;
 }
 

@@ -53,10 +53,7 @@ struct admin_session {
   admin_method request_method;
   admin_status request_status;
   usize response_dlen;
-  union {
-    void *data;
-    metrics_snapshot *stats;
-  } response_data;
+  u8 *response_data;
 
   union {
     asd_handshake *handshake;
