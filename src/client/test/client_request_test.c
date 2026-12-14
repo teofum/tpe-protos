@@ -112,7 +112,10 @@ static client *client_ready() {
   ck_assert(cl_select(cli));
   u8 auth[256];
   usize auth_len = server_drain(auth, sizeof(auth));
-  ck_assert_uint_eq(auth_len, 4 + 1 + 4 + 1 + 6); // magic, ulen, user, plen, passwd
+  ck_assert_uint_eq(
+    auth_len,
+    4 + 1 + 4 + 1 + 6
+  ); // magic, ulen, user, plen, passwd
 
   const u8 reply[] = {'A', 'B', 'F', 'R', AR_SUCCESS, ROLE_MONITOR};
   ck_assert_int_eq(write(server_fd, reply, sizeof(reply)), sizeof(reply));
@@ -140,7 +143,7 @@ START_TEST(test_full_queue_rejects_without_modifying_request) {
   for (;;) {
     u8 value = (u8) queued;
     client_request req = request_new(&value, 1);
-    if (!cl_request(cli, &req)) {
+    if (!cl_push_request(cli, &req)) {
       free(req.data);
       break;
     }
@@ -154,9 +157,9 @@ START_TEST(test_full_queue_rejects_without_modifying_request) {
   client_request rejected = request_new(&rejected_value, 1);
   client_request before = rejected;
 
-  ck_assert(!cl_request(cli, &rejected));
+  ck_assert(!cl_push_request(cli, &rejected));
   ck_assert_mem_eq(&rejected, &before, sizeof(rejected));
-  ck_assert(!cl_request(cli, &rejected));
+  ck_assert(!cl_push_request(cli, &rejected));
 
   free(rejected.data);
   client_destroy(cli);
@@ -171,7 +174,7 @@ START_TEST(test_full_queue_preserves_all_queued_requests) {
   for (;;) {
     u8 value = (u8) queued;
     client_request req = request_new(&value, 1);
-    if (!cl_request(cli, &req)) {
+    if (!cl_push_request(cli, &req)) {
       free(req.data);
       break;
     }
@@ -183,7 +186,7 @@ START_TEST(test_full_queue_preserves_all_queued_requests) {
   // The rejected request must not be written or replace a queued one.
   u8 rejected_value = 0xEE;
   client_request rejected = request_new(&rejected_value, 1);
-  ck_assert(!cl_request(cli, &rejected));
+  ck_assert(!cl_push_request(cli, &rejected));
   free(rejected.data);
 
   // The queue is full while the client is ready; the accepted requests must
@@ -212,7 +215,7 @@ START_TEST(test_requests_are_sent_in_order) {
   usize total = 0;
   for (usize i = 0; i < 3; i++) {
     client_request req = request_new(payloads[i], sizeof(payloads[i]) - 1);
-    ck_assert(cl_request(cli, &req));
+    ck_assert(cl_push_request(cli, &req));
     memcpy(expected + total, payloads[i], sizeof(payloads[i]) - 1);
     total += sizeof(payloads[i]) - 1;
   }
@@ -239,7 +242,7 @@ START_TEST(test_partial_send_resumes_at_correct_offset) {
 
   send_limit = 3;
   client_request req = request_new(payload, payload_len);
-  ck_assert(cl_request(cli, &req));
+  ck_assert(cl_push_request(cli, &req));
 
   u8 received[32];
   usize got = 0;
@@ -270,7 +273,7 @@ START_TEST(test_send_eagain_retries_same_request) {
   const usize payload_len = sizeof(payload) - 1;
 
   client_request req = request_new(payload, payload_len);
-  ck_assert(cl_request(cli, &req));
+  ck_assert(cl_push_request(cli, &req));
 
   send_eagain_count = 2;
 
@@ -300,7 +303,7 @@ START_TEST(test_request_after_queue_drains_is_sent) {
   const usize second_len = sizeof(second) - 1;
 
   client_request req = request_new(first, first_len);
-  ck_assert(cl_request(cli, &req));
+  ck_assert(cl_push_request(cli, &req));
 
   u8 received[32];
   ck_assert(cl_select(cli));
@@ -311,7 +314,7 @@ START_TEST(test_request_after_queue_drains_is_sent) {
   // The queue is now empty and the client has cleared its write interest.
   // A new submission must re-enable writes.
   req = request_new(second, second_len);
-  ck_assert(cl_request(cli, &req));
+  ck_assert(cl_push_request(cli, &req));
 
   ck_assert(cl_select(cli));
   got = server_drain(received, sizeof(received));
