@@ -3,12 +3,15 @@
 # the foreground. Meant to be run inside the dev container (see `make stats`).
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+# Keep path resolution relative: the container runs as the host UID, which
+# may not be allowed to traverse the absolute home directory path even though
+# the working directory is already inside the mounted repository.
+SCRIPT_PATH="${BASH_SOURCE[0]#"$PWD/"}"
+cd -- "$(dirname -- "$SCRIPT_PATH")/.."
 
-SERVER_BIN="$ROOT_DIR/out/server"
-CLIENT_BIN="$ROOT_DIR/out/client"
-SIMULATOR="$SCRIPT_DIR/client_sim.py"
+SERVER_BIN="out/server"
+CLIENT_BIN="out/client"
+SIMULATOR=".script/client_sim.py"
 
 SOCKS_HOST="${SOCKS_HOST:-127.0.0.1}"
 SOCKS_PORT="${SOCKS_PORT:-1080}"
@@ -56,8 +59,6 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-
-cd "$ROOT_DIR"
 
 "$SERVER_BIN" \
   -l "$SOCKS_HOST" -p "$SOCKS_PORT" \
