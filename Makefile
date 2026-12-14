@@ -56,6 +56,11 @@ test:
 e2e:
 	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
 
+# Run server, admin client and random SOCKS traffic in the docker container
+# Locally: make all && .script/stats_demo.sh
+stats:
+	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
+
 build_tests: $(TEST_BINARIES)
 
 all: $(SERVER) $(CLIENT)
@@ -178,4 +183,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e report watch_report remote
+.PHONY: clean serve connect test e2e stats report watch_report remote

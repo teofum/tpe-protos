@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,7 +14,7 @@ typedef void (*response_handler)(client_response *, client *, cs_client *);
 /* -- Response handlers ----------------------------------------------------- */
 
 void _handle_stats(client_response *res, client *cli, cs_client *cs) {
-  bool dlen_valid = res->dlen == (4 + N_SOCKS_STATUSES + 3) * sizeof(u64);
+  bool dlen_valid = res->dlen == (5 + N_SOCKS_STATUSES + 3) * sizeof(u64);
   if (!dlen_valid) return; // TODO maybe handle error
 
   cs_stats_data *data = &cs->stats.data;
@@ -26,11 +27,11 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   data->relayed_bytes_c2r = ntohll(res_u64[3]);
   data->relayed_bytes_r2c = ntohll(res_u64[4]);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    data->replies_by_status[i] = ntohll(res_u64[4 + i]);
+    data->replies_by_status[i] = ntohll(res_u64[5 + i]);
   }
-  data->aborted_sessions = ntohll(res_u64[4 + N_SOCKS_STATUSES + 0]);
-  data->no_method_sessions = ntohll(res_u64[4 + N_SOCKS_STATUSES + 1]);
-  data->auth_fail_sessions = ntohll(res_u64[4 + N_SOCKS_STATUSES + 2]);
+  data->aborted_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 0]);
+  data->no_method_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 1]);
+  data->auth_fail_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 2]);
 }
 
 static response_handler _dispatch[256] = {
@@ -41,6 +42,7 @@ static response_handler _dispatch[256] = {
 /* -- Error handler --------------------------------------------------------- */
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
+  cs->error = "Error response from server";
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }
@@ -59,6 +61,7 @@ bool res_handle_responses(client *cli, cs_client *cs) {
     if (!handler) {
       // Unhandled method, this could be a server bug or missing handler
       // What to do here?
+      cs->error = "Unhandled response from server";
       return false;
     }
     handler(&res, cli, cs);
