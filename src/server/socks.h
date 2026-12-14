@@ -67,6 +67,14 @@ typedef enum {
 } socks_session_outcome;
 
 typedef enum {
+  SES_END_UNKNOWN,
+  SES_END_CLIENT_CLOSED,
+  SES_END_REMOTE_CLOSED,
+  SES_END_PROTOCOL_ERROR,
+  SES_END_IO_ERROR,
+} socks_end_cause;
+
+typedef enum {
   ST_HELLO,
   ST_HELLO_REPLY,
   ST_AUTH,
@@ -109,6 +117,8 @@ typedef struct {
   socks_address connected_addr;
   u64 bytes_client_to_remote;
   u64 bytes_remote_to_client;
+  socks_end_cause end_cause;
+  socks_state last_state;
 } socks_access_info;
 
 struct socks_session {
@@ -158,6 +168,28 @@ struct socks_session {
 
 static inline bool session_is_authenticated(const socks_session *session) {
   return session->access.auth_result == AUTH_SUCCESS;
+}
+
+static inline void
+session_mark_end(socks_session *session, socks_end_cause cause) {
+  if (session->access.end_cause == SES_END_UNKNOWN)
+    session->access.end_cause = cause;
+}
+
+static inline socks_state
+session_flag_protocol_error(socks_session *session, socks_state next) {
+  if (next == ST_ERROR) session_mark_end(session, SES_END_PROTOCOL_ERROR);
+  return next;
+}
+
+static inline socks_state
+session_fail_receive(socks_session *session, isize received) {
+  bool closed_by_client = received == 0;
+  session_mark_end(
+    session,
+    closed_by_client ? SES_END_CLIENT_CLOSED : SES_END_IO_ERROR
+  );
+  return ST_ERROR;
 }
 
 bool session_add_remote(
