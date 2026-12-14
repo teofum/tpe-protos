@@ -45,7 +45,7 @@ struct admin_session {
   // USER is invalid for an admin session, so 0x00 here effectively means "not
   // authenticated"
   auth_role authenticated_role;
-  char user[AUTH_MAX_CREDENTIAL_LENGTH];
+  char user[AUTH_MAX_CREDENTIAL_LENGTH + 1];
 
   state_machine stm;
 

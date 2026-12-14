@@ -145,7 +145,7 @@ static void _authenticate(selector_key *key, const asd_handshake *sd) {
 
   switch (result) {
   case AUTH_SUCCESS:
-    strlcpy(session->user, (char *) sd->uname, AUTH_MAX_CREDENTIAL_LENGTH);
+    strlcpy(session->user, (char *) sd->uname, sizeof session->user);
     session->authenticated_role = role;
     session->request_status = AR_SUCCESS;
     break;

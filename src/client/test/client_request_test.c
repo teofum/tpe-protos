@@ -358,10 +358,15 @@ END_TEST
 START_TEST(test_invalid_config_request_is_not_queued) {
   client *cli = client_ready();
   ck_assert(!req_get_config(cli, 0xFF));
+  ck_assert(!req_get_config(cli, 0x100));
 
   admin_config_value value = {
     .key = AC_LOG_PATH, .type = AC_U32, .value.number = 1
   };
+  ck_assert(!req_set_config(cli, &value));
+  value.key = 0x100;
+  value.type = AC_STRING;
+  strcpy(value.value.string, "path");
   ck_assert(!req_set_config(cli, &value));
   u8 received[16];
   ck_assert_uint_eq(server_drain(received, sizeof received), 0);

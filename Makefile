@@ -56,6 +56,9 @@ test:
 e2e:
 	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
 
+admin-config-e2e:
+	docker compose run -q --rm dev bash -c 'make $(SERVER) && python3 .script/admin_config_e2e.py $(SERVER)'
+
 build_tests: $(TEST_BINARIES)
 
 all: $(SERVER) $(CLIENT)

@@ -3,7 +3,7 @@
 
 #include "admin_config.h"
 
-bool admin_config_key_type(u8 key, admin_config_type *out_type) {
+bool admin_config_key_type(admin_config_key key, admin_config_type *out_type) {
   if (!out_type) return false;
 
   switch (key) {

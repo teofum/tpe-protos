@@ -39,7 +39,7 @@ typedef struct {
 } admin_config_value;
 
 /** Each key has one fixed type. Returns false for unknown keys. */
-bool admin_config_key_type(u8 key, admin_config_type *out_type);
+bool admin_config_key_type(admin_config_key key, admin_config_type *out_type);
 
 /** Encode/decode KEY | TYPE | VALUE. Strings use LEN:u8 | bytes. */
 bool admin_config_encode(
