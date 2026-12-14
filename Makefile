@@ -117,6 +117,10 @@ $(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=send -o $@
 
+$(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+		-Wl,--wrap=socket -Wl,--wrap=connect -o $@
+
 # Server state tests include their implementation .c file (and possibly other
 # server sources) to access internals, so they only need the shared library
 # sources linked. The included sources are prerequisites so tests are rebuilt
