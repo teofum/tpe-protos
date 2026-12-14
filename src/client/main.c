@@ -26,10 +26,7 @@ int main(int argc, char *const *argv) {
     cl_select(cli);
     cs->error = cl_error(cli);
 
-    if (cl_state(cli) == CS_READY && i++ % 200 == 0) {
-      cs->stats.data.current_sessions = i;
-      req_stats(cli);
-    }
+    if (cl_state(cli) == CS_READY && i++ % 50 == 0) req_stats(cli);
 
     res_handle_responses(cli, cs);
 

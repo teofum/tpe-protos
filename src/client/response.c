@@ -21,7 +21,7 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   u64 *res_u64 = (u64 *) res->data;
 
   // Deserialize
-  data->total_sessions++; //= ntohll(res_u64[0]);
+  data->total_sessions = ntohll(res_u64[0]);
   data->current_sessions = ntohll(res_u64[1]);
   data->max_sessions = ntohll(res_u64[2]);
   data->relayed_bytes_c2r = ntohll(res_u64[3]);
