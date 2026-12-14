@@ -22,6 +22,7 @@ typedef struct cs_client {
   cs_login login;
   // TODO ...
 
+  const char *error;
   bool exit_requested;
 } cs_client;
 
