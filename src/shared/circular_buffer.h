@@ -16,6 +16,7 @@ typedef struct {
   struct {                                                                     \
     _cb_base _cb;                                                              \
     struct {                                                                   \
+      T el_t;                                                                  \
       T *el_ptr_t;                                                             \
     } types[0];                                                                \
   }
