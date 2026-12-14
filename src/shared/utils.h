@@ -13,4 +13,20 @@
 #define max(a, b) ((a) > (b) ? (a) : (b))
 #define min(a, b) ((a) < (b) ? (a) : (b))
 
+// Why no hton 64 bit, Linux??
+
+// Source - https://stackoverflow.com/a/28592202
+// Posted by deltamind106, modified by community. See post 'Timeline' for change
+// history Retrieved 2026-12-13, License - CC BY-SA 4.0
+
+#if __BIG_ENDIAN__
+#define htonll(x) (x)
+#define ntohll(x) (x)
+#else
+#define htonll(x)                                                              \
+  (((uint64_t) htonl((x) & 0xFFFFFFFF) << 32) | htonl((x) >> 32))
+#define ntohll(x)                                                              \
+  (((uint64_t) ntohl((x) & 0xFFFFFFFF) << 32) | ntohl((x) >> 32))
+#endif
+
 #endif

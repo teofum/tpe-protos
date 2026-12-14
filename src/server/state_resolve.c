@@ -93,6 +93,8 @@ static void _resolve(selector_key *key) {
 
 end:
   if (out) freeaddrinfo(out);
+  // TODO: Handle selector_notify_block failure; the session would otherwise be
+  // left blocked forever.
   selector_notify_block(key->s, key->fd);
   free(key);
 }
