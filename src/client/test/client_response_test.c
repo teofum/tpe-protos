@@ -8,6 +8,8 @@
 #include <unistd.h>
 
 #include <client/client.h>
+#include <client/response.h>
+#include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/types.h>
 
@@ -358,6 +360,52 @@ START_TEST(test_reconnect_resets_partial_and_queued_responses) {
 }
 END_TEST
 
+START_TEST(test_config_response_validation) {
+  const u8 valid[] = {AC_LOG_ENABLED, AC_BOOL, 1};
+  client_response get = {
+    .method = AM_GET_CONFIG, .status = AR_SUCCESS,
+    .dlen = sizeof valid, .data = (u8 *) valid
+  };
+  admin_config_value value;
+  ck_assert(res_get_config(&get, &value));
+  ck_assert_uint_eq(value.key, AC_LOG_ENABLED);
+  ck_assert(value.value.boolean);
+
+  const u8 malformed[] = {AC_LOG_ENABLED, AC_BOOL, 2};
+  get.data = (u8 *) malformed;
+  ck_assert(!res_get_config(&get, &value));
+  get.data = (u8 *) valid;
+  get.status = AR_BAD_REQUEST;
+  ck_assert(!res_get_config(&get, &value));
+
+  client_response set = {.method = AM_SET_CONFIG, .status = AR_SUCCESS};
+  ck_assert(res_set_config(&set));
+  set.dlen = 1;
+  ck_assert(!res_set_config(&set));
+}
+END_TEST
+
+START_TEST(test_config_responses_update_client_state) {
+  client *cli = client_ready();
+  cs_client state = {0};
+
+  const u8 body[] = {
+    AC_LOG_PATH, AC_STRING, 7, 'n', 'e', 'w', '.', 'l', 'o', 'g'
+  };
+  response_write(AM_GET_CONFIG, AR_SUCCESS, body, sizeof body);
+  response_write(AM_SET_CONFIG, AR_SUCCESS, NULL, 0);
+  for (unsigned i = 0; i < 4; i++) ck_assert(cl_select(cli));
+
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert(state.has_config_value);
+  ck_assert_uint_eq(state.last_config_value.key, AC_LOG_PATH);
+  ck_assert_str_eq(state.last_config_value.value.string, "new.log");
+  ck_assert(state.config_set_acknowledged);
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_response_suite() {
@@ -373,6 +421,8 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_eof_mid_body_disconnects);
   tcase_add_test(tc, test_oversized_dlen_disconnects);
   tcase_add_test(tc, test_reconnect_resets_partial_and_queued_responses);
+  tcase_add_test(tc, test_config_response_validation);
+  tcase_add_test(tc, test_config_responses_update_client_state);
 
   suite_add_tcase(s, tc);
   return s;

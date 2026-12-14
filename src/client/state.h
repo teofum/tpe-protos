@@ -3,6 +3,7 @@
 
 #include <client/client.h>
 #include <client/ui.h>
+#include <shared/admin_config.h>
 #include <shared/types.h>
 
 /* -- UI state -------------------------------------------------------------- */
@@ -20,6 +21,9 @@ typedef struct cs_login {
  */
 typedef struct cs_client {
   cs_login login;
+  admin_config_value last_config_value;
+  bool has_config_value;
+  bool config_set_acknowledged;
   // TODO ...
 
   const char *error;

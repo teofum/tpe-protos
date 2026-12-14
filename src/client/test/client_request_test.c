@@ -7,6 +7,8 @@
 #include <unistd.h>
 
 #include <client/client.h>
+#include <client/request.h>
+#include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/types.h>
 
@@ -325,6 +327,49 @@ START_TEST(test_request_after_queue_drains_is_sent) {
 }
 END_TEST
 
+START_TEST(test_get_and_set_config_wire_requests) {
+  client *cli = client_ready();
+
+  ck_assert(req_get_config(cli, AC_LOG_ENABLED));
+  ck_assert(cl_select(cli));
+  u8 received[32];
+  usize got = server_drain(received, sizeof received);
+  const u8 get_expected[] = {AM_GET_CONFIG, 0, 0, 0, 1, AC_LOG_ENABLED};
+  ck_assert_uint_eq(got, sizeof get_expected);
+  ck_assert_mem_eq(received, get_expected, got);
+
+  admin_config_value value = {
+    .key = AC_LOG_PATH, .type = AC_STRING, .value.string = "new.log"
+  };
+  ck_assert(req_set_config(cli, &value));
+  ck_assert(cl_select(cli));
+  got = server_drain(received, sizeof received);
+  const u8 set_expected[] = {
+    AM_SET_CONFIG, 0, 0, 0, 10,
+    AC_LOG_PATH, AC_STRING, 7, 'n', 'e', 'w', '.', 'l', 'o', 'g'
+  };
+  ck_assert_uint_eq(got, sizeof set_expected);
+  ck_assert_mem_eq(received, set_expected, got);
+
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_invalid_config_request_is_not_queued) {
+  client *cli = client_ready();
+  ck_assert(!req_get_config(cli, 0xFF));
+
+  admin_config_value value = {
+    .key = AC_LOG_PATH, .type = AC_U32, .value.number = 1
+  };
+  ck_assert(!req_set_config(cli, &value));
+  u8 received[16];
+  ck_assert_uint_eq(server_drain(received, sizeof received), 0);
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -337,6 +382,8 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_partial_send_resumes_at_correct_offset);
   tcase_add_test(tc, test_send_eagain_retries_same_request);
   tcase_add_test(tc, test_request_after_queue_drains_is_sent);
+  tcase_add_test(tc, test_get_and_set_config_wire_requests);
+  tcase_add_test(tc, test_invalid_config_request_is_not_queued);
 
   suite_add_tcase(s, tc);
   return s;

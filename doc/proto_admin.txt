@@ -150,3 +150,39 @@ RESPONSE DATA
 Todas las cantidades de sesiones por estado cuentan sesiones totales desde el
 inicio y sesiones terminadas. Por lo tanto, la suma de todos los valores de
 REPLIES + ABORTED + NO_METHOD + AUTHFAIL es igual a SES_ALL - SES_CUR.
+
+|- 0x03 GET CONFIG / 0x04 SET CONFIG ----------------------------------------|
+
+Cada request opera sobre una sola clave de configuración. No incluye usuarios.
+Ambos métodos requieren rol ADMIN. Las claves y sus tipos son:
+
+KEY   NAME                        TYPE
+--------------------------------------------
+0x00  socks_address               STRING
+0x01  socks_port                  U32
+0x02  admin_address               STRING
+0x03  admin_port                  U32
+0x04  handshake_buffer_size       U32
+0x05  relay_buffer_size           U32
+0x06  handshake_timeout_seconds   U32
+0x07  connect_timeout_seconds     U32
+0x08  relay_timeout_seconds       U32
+0x09  log_enabled                 BOOL
+0x0A  log_path                    STRING
+
+GET CONFIG request DATA: KEY (1 byte). En SUCCESS, response DATA:
+KEY (1 byte) | TYPE (1 byte) | VALUE. El servidor devuelve el valor vigente
+de la clave solicitada. SET CONFIG request DATA usa el mismo formato
+KEY | TYPE | VALUE; en SUCCESS, response DATA está vacío.
+
+TYPE es 0x01 STRING, 0x02 U32 o 0x03 BOOL y DEBE coincidir con el tipo fijo de
+KEY. U32 ocupa 4 bytes sin signo en orden de red. BOOL ocupa 1 byte, exactamente
+0x00 o 0x01. STRING se codifica como LEN (1 byte, 1-255) seguido de LEN bytes,
+sin terminador NUL; no se admiten bytes NUL dentro del string. DLEN DEBE ser
+exactamente el tamaño de DATA, sin bytes sobrantes.
+
+Una clave, tipo, largo o valor inválido devuelve BAD_REQUEST con DATA vacío.
+SET CONFIG valida el cambio completo antes de aplicarlo. Las direcciones y
+puertos de escucha pueden leerse, pero no modificarse después del arranque;
+intentarlo devuelve BAD_REQUEST. Las modificaciones son en memoria y no se
+guardan automáticamente en el archivo de configuración.

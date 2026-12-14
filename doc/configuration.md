@@ -8,27 +8,12 @@ does not enable any users; its example user records are comments.
 
 ## Current integration status
 
-The C APIs described below are implemented. `main.c` initializes configuration
-and auth explicitly, then calls `config_startup_initialize(&options, &error)`,
-but currently creates `options` with `{0}`. That means no file path, no explicit
-overrides, and no users from the command line: the executable starts with
-defaults and an empty user store.
-It does not automatically look for `server.conf` or the sample file.
-
-The CLI parser integration will provide the file path, explicitly supplied
-flags, and users before that call. No configuration-file flag is connected in
-this branch yet. The examples below demonstrate the C API and file format.
-
-This branch has no admin listener/protocol, timeout enforcement, or access
-logger. The administration client is a stub. The relay buffer helper is
-implemented, but no relay state calls it yet.
-
-The SOCKS server also has an incomplete state table in
-[socks.c](../src/server/socks.c). `stm_init()` checks every table entry and
-currently aborts session creation when a client is accepted. Listener and
-individual handler tests pass, but the complete proxy flow requires those
-states to be integrated. The configuration API examples can run independently
-of the listener and state machine.
+`main.c` parses command-line options, initializes the config and auth stores,
+loads an explicitly selected configuration file, and starts the SOCKS and
+admin listeners. It does not automatically look for `server.conf` or the sample
+file. The admin server supports GET CONFIG and SET CONFIG. The administration
+client has request builders and response parsers for these methods; its TUI
+currently shows only the login screen. Timeout enforcement remains pending.
 
 ## File format
 
@@ -58,7 +43,7 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 | --- | --- | --- |
 | `socks_address` | `127.0.0.1` | Numeric IPv4 or IPv6 listening address. |
 | `socks_port` | `1080` | Listening port, 1–65535. |
-| `admin_address` | `127.0.0.1` | Numeric IPv4 or IPv6 address for the future admin listener. |
+| `admin_address` | `127.0.0.1` | Numeric IPv4 or IPv6 address for the admin listener. |
 | `admin_port` | `1081` | Admin listening port, 1–65535. |
 | `handshake_buffer_size` | `512` | Bytes per handshake input/output buffer, 512–65536. |
 | `relay_buffer_size` | `8192` | Bytes per relay direction, 512–65536; allocated on demand by the relay helper. |
@@ -66,7 +51,7 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 | `connect_timeout_seconds` | `30` | Seconds per outbound connection attempt, 1–3600. Enforcement pending. |
 | `relay_timeout_seconds` | `120` | Seconds of relay inactivity, 1–3600. Enforcement pending; intended to refresh on I/O progress in either direction. |
 | `log_enabled` | `true` | `true` or `false`. See [access_log.md](access_log.md). |
-| `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. Logger integration pending. |
+| `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. |
 | `user` | None | Repeatable `username:password[:role]` record. Each credential must contain 1–255 decoded bytes. `role` is `USER` (default), `MONITOR` or `ADMIN`. |
 
 Use plain IPv4 or unbracketed IPv6 literals, for example `127.0.0.1` or `::1`.
@@ -217,7 +202,8 @@ payload.
 The live stores belong to the server thread. Use `config_get()` to obtain an
 owned copy, change fields on that copy, and pass it to `config_update()`. The
 whole candidate is validated before replacement. A rejected update leaves the
-live settings unchanged.
+live settings unchanged. The admin protocol exposes these operations one key
+at a time through GET CONFIG and SET CONFIG; see [proto_admin.txt](proto_admin.txt).
 
 | Setting | Runtime behavior |
 | --- | --- |
@@ -293,16 +279,8 @@ network command implemented by this module yet.
 
 ## Next steps
 
-1. **CLI integration — deferred.** Connect the argument parser to the startup
-   options. Track which flags were explicitly supplied, provide the configuration
-   file path and users before `config_startup_initialize()`, and leave parser
-   defaults unmarked. Add tests for the real parser-to-startup path, including
-   explicit default-valued flags.
-2. **Admin integration.** Connect configuration and user commands to the existing
-   APIs and an explicit SAVE command. Start the admin listener using the
-   configured endpoint before locking endpoints, keep live store access on the
-   server thread, and report save completion after the worker finishes.
-3. **Consumer integration.** Connect timeout and logging settings to their
-   services. Read current settings when arming timers and writing log entries.
-   Call `socks_session_init_relay_buffers()` before using either relay direction
-   when the relay state is integrated.
+1. **Remaining admin integration.** Connect user commands and an explicit SAVE
+   command to the existing APIs. Report save completion after the worker
+   finishes.
+2. **Timeout integration.** Read current timeout settings when arming timers
+   for new connection and relay phases.

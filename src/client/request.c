@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <client/client.h>
+#include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/mem.h>
 
@@ -26,6 +27,35 @@ static u8 *_req_init(client_request *req, admin_method method, u32 dlen) {
 bool req_stats(client *cli) {
   client_request req;
   _req_init(&req, AM_STATS, 0);
+
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}
+
+bool req_get_config(client *cli, admin_config_key key) {
+  admin_config_type type;
+  if (!cli || !admin_config_key_type(key, &type)) return false;
+
+  client_request req;
+  u8 *body = _req_init(&req, AM_GET_CONFIG, 1);
+  body[0] = key;
+
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}
+
+bool req_set_config(client *cli, const admin_config_value *value) {
+  if (!cli || !value) return false;
+
+  u8 encoded[ADMIN_CONFIG_MAX_WIRE_SIZE];
+  usize len;
+  if (!admin_config_encode(value, encoded, sizeof encoded, &len)) return false;
+
+  client_request req;
+  u8 *body = _req_init(&req, AM_SET_CONFIG, (u32) len);
+  memcpy(body, encoded, len);
 
   bool success = cl_push_request(cli, &req);
   if (!success) free(req.data);

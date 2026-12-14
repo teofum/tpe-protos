@@ -23,6 +23,8 @@
 #include "../auth_store.c"
 #undef _store
 #include "../metrics_store.c"
+#include "../config.c"
+#include "server/config.h"
 #include "server/admin.h"
 #include "server/admin_request.h"
 #include "server/admin_response.h"
@@ -51,6 +53,7 @@ static void fixture_init(admin_fixture *f) {
   f->session.client_fd = sv[0];
   f->session.authenticated_role = ROLE_MONITOR;
   f->session.request_status = AR_SUCCESS;
+  strcpy(f->session.user, "test");
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
@@ -58,6 +61,11 @@ static void fixture_init(admin_fixture *f) {
   buffer_inita(&f->session.out, BUFFER_SIZE);
 
   met_reset();
+  config_init();
+  auth_init();
+  ck_assert_int_eq(
+    auth_add_user("test", "password", ROLE_MONITOR), AUTH_SUCCESS
+  );
 }
 
 static void fixture_destroy(admin_fixture *f) {
@@ -65,6 +73,12 @@ static void fixture_destroy(admin_fixture *f) {
   free(f->session.out.data);
   close(f->key.fd);
   close(f->peer_fd);
+  auth_shutdown();
+}
+
+static void fixture_admin(admin_fixture *f) {
+  ck_assert_int_eq(auth_update_role("test", ROLE_ADMIN), AUTH_SUCCESS);
+  f->session.authenticated_role = ROLE_ADMIN;
 }
 
 static void fixture_send(admin_fixture *f, const u8 *bytes, usize n) {
@@ -383,6 +397,184 @@ START_TEST(test_partial_request_then_eof_closes_without_response) {
 }
 END_TEST
 
+START_TEST(test_get_config_returns_each_key) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  for (u8 key = AC_SOCKS_ADDRESS; key <= AC_LOG_PATH; key++) {
+    u8 request[8];
+    usize n = build_request(request, AM_GET_CONFIG, &key, 1);
+    fixture_buffer_put(&f, request, n);
+    fixture_begin(&f);
+    ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+    fixture_end_request(&f);
+
+    admin_config_value value;
+    ck_assert(admin_config_decode(
+      f.session.response_data, f.session.response_dlen, &value
+    ));
+    ck_assert_uint_eq(value.key, key);
+    if (key == AC_SOCKS_PORT)
+      ck_assert_uint_eq(value.value.number, CONFIG_DEFAULT_SOCKS_PORT);
+    if (key == AC_LOG_ENABLED) ck_assert(value.value.boolean);
+    if (key == AC_LOG_PATH)
+      ck_assert_str_eq(value.value.string, CONFIG_DEFAULT_LOG_PATH);
+    _expect_response(
+      &f, AM_GET_CONFIG, AR_SUCCESS, f.session.response_dlen, false, AS_REQUEST
+    );
+  }
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_get_config_rejects_invalid_key_or_length) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 unknown[] = {0xFF};
+  const u8 extra[] = {AC_LOG_ENABLED, 0};
+  const struct { const u8 *data; usize len; } cases[] = {
+    {NULL, 0}, {unknown, sizeof unknown}, {extra, sizeof extra},
+  };
+
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    u8 request[8];
+    usize n =
+      build_request(request, AM_GET_CONFIG, cases[i].data, cases[i].len);
+    fixture_buffer_put(&f, request, n);
+    fixture_begin(&f);
+    ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+    fixture_end_request(&f);
+    _expect_response(&f, AM_GET_CONFIG, AR_BAD_REQUEST, 0, false, AS_REQUEST);
+  }
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_set_config_updates_one_value) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 body[] = {AC_RELAY_BUFFER_SIZE, AC_U32, 0, 0, 0x40, 0};
+  u8 request[16];
+  usize n = build_request(request, AM_SET_CONFIG, body, sizeof body);
+  fixture_buffer_put(&f, request, n);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  _expect_response(&f, AM_SET_CONFIG, AR_SUCCESS, 0, false, AS_REQUEST);
+
+  server_config cfg = config_get();
+  ck_assert_uint_eq(cfg.relay_buffer_size, 16384);
+  ck_assert_uint_eq(
+    cfg.handshake_buffer_size, CONFIG_DEFAULT_HANDSHAKE_BUFFER_SIZE
+  );
+
+  const u8 path[] = {
+    AC_LOG_PATH, AC_STRING, 7, 'n', 'e', 'w', '.', 'l', 'o', 'g'
+  };
+  n = build_request(request, AM_SET_CONFIG, path, sizeof path);
+  fixture_buffer_put(&f, request, n);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  _expect_response(&f, AM_SET_CONFIG, AR_SUCCESS, 0, false, AS_REQUEST);
+  ck_assert_str_eq(config_get().log_path, "new.log");
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_set_config_rejects_bad_data_without_change) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  static const u8 bad_type[] = {AC_LOG_ENABLED, AC_U32, 0, 0, 0, 1};
+  static const u8 bad_bool[] = {AC_LOG_ENABLED, AC_BOOL, 2};
+  static const u8 bad_length[] = {AC_LOG_PATH, AC_STRING, 3, 'x'};
+  static const u8 embedded_nul[] = {AC_LOG_PATH, AC_STRING, 3, 'a', 0, 'b'};
+  static const u8 bad_range[] = {AC_RELAY_BUFFER_SIZE, AC_U32, 0, 0, 0, 1};
+  static const u8 unknown_key[] = {0xFF, AC_U32, 0, 0, 0, 1};
+  const struct { const u8 *data; usize len; } cases[] = {
+    {bad_type, sizeof bad_type}, {bad_bool, sizeof bad_bool},
+    {bad_length, sizeof bad_length}, {embedded_nul, sizeof embedded_nul},
+    {bad_range, sizeof bad_range}, {unknown_key, sizeof unknown_key},
+  };
+
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    u8 request[16];
+    usize n =
+      build_request(request, AM_SET_CONFIG, cases[i].data, cases[i].len);
+    fixture_buffer_put(&f, request, n);
+    fixture_begin(&f);
+    ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+    fixture_end_request(&f);
+    _expect_response(&f, AM_SET_CONFIG, AR_BAD_REQUEST, 0, false, AS_REQUEST);
+    ck_assert_uint_eq(
+      config_get().relay_buffer_size, CONFIG_DEFAULT_RELAY_BUFFER_SIZE
+    );
+    ck_assert_str_eq(config_get().log_path, CONFIG_DEFAULT_LOG_PATH);
+  }
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_set_config_rejects_startup_only_change) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+  config_finish_startup();
+
+  const u8 body[] = {AC_SOCKS_PORT, AC_U32, 0, 0, 0x04, 0x39};
+  u8 request[16];
+  usize n = build_request(request, AM_SET_CONFIG, body, sizeof body);
+  fixture_buffer_put(&f, request, n);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  _expect_response(&f, AM_SET_CONFIG, AR_BAD_REQUEST, 0, false, AS_REQUEST);
+  ck_assert_uint_eq(config_get().socks_port, CONFIG_DEFAULT_SOCKS_PORT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_monitor_cannot_get_or_set_config) {
+  admin_fixture f;
+  fixture_init(&f);
+
+  const u8 get_body[] = {AC_LOG_ENABLED};
+  const u8 set_body[] = {AC_LOG_ENABLED, AC_BOOL, 0};
+  const struct { u8 method; const u8 *body; usize len; } cases[] = {
+    {AM_GET_CONFIG, get_body, sizeof get_body},
+    {AM_SET_CONFIG, set_body, sizeof set_body},
+  };
+
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    u8 request[16];
+    usize n =
+      build_request(request, cases[i].method, cases[i].body, cases[i].len);
+    fixture_buffer_put(&f, request, n);
+    fixture_begin(&f);
+    ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+    fixture_end_request(&f);
+    _expect_response(
+      &f, cases[i].method, AR_UNAUTHORIZED, 0, false, AS_REQUEST
+    );
+  }
+  ck_assert(config_get().log_enabled);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 static Suite *_admin_request_suite() {
   Suite *s = suite_create("server_admin_request");
   TCase *tc = tcase_create("request_states");
@@ -396,6 +588,12 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_oversized_dlen_closes_without_response);
   tcase_add_test(tc, test_eof_closes_without_response);
   tcase_add_test(tc, test_partial_request_then_eof_closes_without_response);
+  tcase_add_test(tc, test_get_config_returns_each_key);
+  tcase_add_test(tc, test_get_config_rejects_invalid_key_or_length);
+  tcase_add_test(tc, test_set_config_updates_one_value);
+  tcase_add_test(tc, test_set_config_rejects_bad_data_without_change);
+  tcase_add_test(tc, test_set_config_rejects_startup_only_change);
+  tcase_add_test(tc, test_monitor_cannot_get_or_set_config);
   suite_add_tcase(s, tc);
   return s;
 }
