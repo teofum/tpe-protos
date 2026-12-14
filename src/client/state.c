@@ -4,6 +4,8 @@
 
 #define LOGIN_UI_ITEMS 4
 
+#define STATS_INTERVAL 2000
+
 static void _init_login(cs_login *login) {
   ui_textbuf_init(&login->uname, AUTH_MAX_CREDENTIAL_LENGTH);
   ui_textbuf_init(&login->passwd, AUTH_MAX_CREDENTIAL_LENGTH);
@@ -15,10 +17,18 @@ static void _destroy_login(cs_login *login) {
   if (login->passwd.buf) free(login->passwd.buf);
 }
 
+static void _init_stats(cs_stats *stats) {
+  *stats = (cs_stats){
+    .interval = STATS_INTERVAL,
+    .timer = STATS_INTERVAL,
+  };
+}
+
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
 
   _init_login(&cs->login);
+  _init_stats(&cs->stats);
 
   return cs;
 }

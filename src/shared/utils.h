@@ -1,6 +1,8 @@
 #ifndef UTILS_HEADER
 #define UTILS_HEADER
 
+#include <arpa/inet.h>
+
 #include <shared/types.h>
 
 // Loops

@@ -4,6 +4,7 @@
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #include <shared/mem.h>
 #include <shared/types.h>
@@ -17,6 +18,7 @@
 #define R_URCORNER L"╮"
 #define R_LLCORNER L"╰"
 #define R_LRCORNER L"╯"
+#define BRAILLE(dots) ((wchar_t[]){_braille((dots)), 0})
 
 typedef struct ui_frame ui_frame;
 struct ui_frame {
@@ -38,6 +40,17 @@ static ui_align _horigin_t = UI_START;
 static ui_align _vorigin_t = UI_START;
 
 /* -- Internal drawing helpers ---------------------------------------------- */
+
+/**
+ * For dot-matrix drawing with braille characters.
+ * Shifts bits so `dots` maps cleanly to individual dots (2x4): from LSB,
+ * - Bits 0-3 map to the left column, top to bottom
+ * - Bits 4-7 map to the right column, top to bottom
+ */
+// static wchar_t _braille(u8 dots) {
+//   return 0x2800u | ((dots) & 0x07u) | (((dots) & 0x08u) << 3) |
+//          (((dots) & 0x70u) >> 1) | ((dots) & 0x80u);
+// }
 
 static rect _align(
   rect r,
