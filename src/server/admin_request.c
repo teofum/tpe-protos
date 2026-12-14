@@ -19,8 +19,6 @@
 
 #include "admin_request.h"
 
-#define DLEN_MAX 1024 * 1024 // 1MB
-
 /* -- Types ----------------------------------------------------------------- */
 
 typedef enum {
@@ -192,7 +190,7 @@ static bp_result _parse(buffer *input_buf, admin_session *session) {
     if (res == BP_NEED_MORE) return res;
     if (res != BP_OK) {
       sd->state = ERROR;
-    } else if (sd->data_len > DLEN_MAX) {
+    } else if (sd->data_len > ADMIN_MAX_DLEN) {
       // A DLEN this large is either a corrupt frame or a deliberate attempt to
       // make us read (and buffer) gigabytes per connection. Drop the
       // connection without a reply instead of answering: an error response

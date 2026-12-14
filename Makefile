@@ -18,6 +18,7 @@ CLIENT			= $(OUT_DIR)/client
 CLIENT_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/client/*.c))
 CLIENT_HEADERS	= $(wildcard $(SRC_DIR)/client/*.h)
 CLIENT_OBJECTS	= $(foreach I,$(notdir $(CLIENT_SOURCES:.c=.o)),$(BUILD_DIR)/client/$I)
+CLIENT_LIBS			= $(shell pkg-config --libs ncursesw)
 
 SERVER_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/server/*.c))
 SERVER_HEADERS	= $(wildcard $(SRC_DIR)/server/*.h)
@@ -27,7 +28,7 @@ SHARED_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/shared/*.c))
 SHARED_HEADERS	= $(wildcard $(SRC_DIR)/shared/*.h)
 SHARED_OBJECTS	= $(foreach I,$(notdir $(SHARED_SOURCES:.c=.o)),$(BUILD_DIR)/shared/$I)
 
-TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*_test.c) $(wildcard $(SRC_DIR)/server/test/*_test.c)
+TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*_test.c) $(wildcard $(SRC_DIR)/server/test/*_test.c) $(wildcard $(SRC_DIR)/client/test/*_test.c)
 TEST_BINARIES = $(foreach I,$(notdir $(TEST_SOURCES:_test.c=_test)),$(TEST_DIR)/$I)
 
 # Make all targets in the docker container
@@ -63,7 +64,7 @@ $(SERVER): $(SERVER_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
 	$(LD) $(LDFLAGS) -pthread -o $(SERVER) $(SERVER_OBJECTS) $(SHARED_OBJECTS)
 
 $(CLIENT): $(CLIENT_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
-	$(LD) $(LDFLAGS) -o $(CLIENT) $(CLIENT_OBJECTS) $(SHARED_OBJECTS)
+	$(LD) $(LDFLAGS) -o $(CLIENT) $(CLIENT_OBJECTS) $(SHARED_OBJECTS) $(CLIENT_LIBS)
 
 $(TEST_DIR)/buffer_test: $(SRC_DIR)/shared/test/buffer_test.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
@@ -109,6 +110,17 @@ $(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args
 	$(SRC_DIR)/server/config_file.c $(SRC_DIR)/server/config_file.h $(CONFIG_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
+# Client request-path tests exercise the public client API. The transport setup
+# is replaced with a socketpair and send() is wrapped to control partial
+# writes, so the test binary links the production client implementation.
+$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+		-Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=send -o $@
+
+$(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+		-Wl,--wrap=socket -Wl,--wrap=connect -o $@
+
 # Server state tests include their implementation .c file (and possibly other
 # server sources) to access internals, so they only need the shared library
 # sources linked. The included sources are prerequisites so tests are rebuilt
@@ -131,7 +143,7 @@ $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) $(SERVER_T
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
 $(CLIENT_DIR)/%.o: $(SRC_DIR)/client/%.c $(CLIENT_HEADERS) $(SHARED_HEADERS) | $(CLIENT_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
+	$(GCC) $(GCCFLAGS) $(shell pkg-config --cflags ncursesw) -I$(SRC_DIR) -c $< -o $@
 
 $(SERVER_DIR)/%.o: $(SRC_DIR)/server/%.c $(SERVER_HEADERS) $(SHARED_HEADERS) | $(SERVER_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@

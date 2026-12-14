@@ -1,2 +1,3 @@
 -Isrc/
 -std=gnu11
+-DNCURSES_WIDECHAR=1
