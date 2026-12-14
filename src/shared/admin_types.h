@@ -4,6 +4,7 @@
 #include <shared/types.h>
 
 #define ADMIN_MAGIC_LEN 4
+#define ADMIN_MAX_DLEN 1024 * 1024 // 1MB
 
 extern const u8 admin_magic[ADMIN_MAGIC_LEN];
 

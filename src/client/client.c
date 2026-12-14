@@ -185,6 +185,11 @@ static bool _queue_response(client *cli) {
 }
 
 static void _recv_response_data(client *cli) {
+  if (cli->res_read == (cli->res_write + 1) % REQUEST_BUF_SIZE) {
+    selector_clear_interest(cli->s, cli->fd, OP_READ);
+    return;
+  }
+
   bool header = cli->res_header_recvd < RES_HEADER_SIZE;
 
   u8 *write_head = header ? (cli->res_header_buf + cli->res_header_recvd)
@@ -202,15 +207,25 @@ static void _recv_response_data(client *cli) {
 
     cli->error = safe_strdup(strerror(errno));
     cl_disconnect(cli);
+  } else if (recvd == 0) {
+    cli->error = safe_strdup("Unexpected EOF; truncated server response");
+    cl_disconnect(cli);
   } else {
     if (header) {
       cli->res_header_recvd += recvd;
       if (cli->res_header_recvd == RES_HEADER_SIZE) {
         memcpy(&cli->res_dlen, &cli->res_header_buf[2], sizeof(u32));
         cli->res_dlen = ntohl(cli->res_dlen);
-        // TODO max dlen
         cli->res_data_recvd = 0;
-        cli->res_data_buf = safe_calloc(1, cli->res_dlen);
+        if (cli->res_dlen > ADMIN_MAX_DLEN) {
+          cli->error = safe_strdup("Invalid DLEN (>1MiB), connection closed");
+          cl_disconnect(cli);
+        } else if (cli->res_dlen > 0) {
+          cli->res_data_buf = safe_calloc(1, cli->res_dlen);
+        } else if (!_queue_response(cli)) {
+          // Response buffer full after queuing
+          selector_clear_interest(cli->s, cli->fd, OP_READ);
+        }
       }
     } else {
       cli->res_data_recvd += recvd;
@@ -343,6 +358,14 @@ static void client_close_handler(selector_key *key) {
     if (res->data) free(res->data);
     memset(res, 0, sizeof(client_response));
   }
+
+  if (cli->res_data_buf) free(cli->res_data_buf);
+  cli->res_data_buf = NULL;
+  cli->res_header_recvd = cli->res_data_recvd = cli->res_dlen = 0;
+  cli->res_read = cli->res_write = 0;
+  cli->req_read = cli->req_write = 0;
+  memset(cli->res_buffer, 0, sizeof(cli->res_buffer));
+  memset(cli->req_buffer, 0, sizeof(cli->req_buffer));
 
   cli->role = 0;
   cli->state = CS_DISCONNECTED;
