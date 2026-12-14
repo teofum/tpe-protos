@@ -13,7 +13,7 @@ typedef void (*response_handler)(client_response *, client *, cs_client *);
 /* -- Response handlers ----------------------------------------------------- */
 
 void _handle_stats(client_response *res, client *cli, cs_client *cs) {
-  bool dlen_valid = res->dlen == (4 + N_SOCKS_STATUSES + 3) * sizeof(u64);
+  bool dlen_valid = res->dlen == (5 + N_SOCKS_STATUSES + 3) * sizeof(u64);
   if (!dlen_valid) return; // TODO maybe handle error
 
   cs_stats_data *data = &cs->stats.data;
@@ -26,11 +26,11 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   data->relayed_bytes_c2r = ntohll(res_u64[3]);
   data->relayed_bytes_r2c = ntohll(res_u64[4]);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    data->replies_by_status[i] = ntohll(res_u64[4 + i]);
+    data->replies_by_status[i] = ntohll(res_u64[5 + i]);
   }
-  data->aborted_sessions = ntohll(res_u64[4 + N_SOCKS_STATUSES + 0]);
-  data->no_method_sessions = ntohll(res_u64[4 + N_SOCKS_STATUSES + 1]);
-  data->auth_fail_sessions = ntohll(res_u64[4 + N_SOCKS_STATUSES + 2]);
+  data->aborted_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 0]);
+  data->no_method_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 1]);
+  data->auth_fail_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 2]);
 }
 
 static response_handler _dispatch[256] = {

@@ -8,6 +8,7 @@
 #include <client/client.h>
 #include <client/client_ui.h>
 #include <client/request.h>
+#include <client/response.h>
 #include <client/state.h>
 #include <client/ui.h>
 #include <shared/admin_types.h>
@@ -25,7 +26,10 @@ int main(int argc, char *const *argv) {
     cl_select(cli);
     cs->error = cl_error(cli);
 
-    if (cl_state(cli) == CS_READY && i++ % 20 == 0) req_stats(cli);
+    if (cl_state(cli) == CS_READY) {
+      if (i++ % 20 == 0) req_stats(cli);
+      res_handle_responses(cli, cs);
+    }
 
     cui_main(cli, cs);
   }

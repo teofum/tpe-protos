@@ -95,11 +95,11 @@ static admin_status _mh_stats(admin_session *session) {
   data_u64[3] = htonll(met.relayed_bytes_c2r);
   data_u64[4] = htonll(met.relayed_bytes_r2c);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    data_u64[4 + i] = htonll(met.replies_by_status[i]);
+    data_u64[5 + i] = htonll(met.replies_by_status[i]);
   }
-  data_u64[4 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
-  data_u64[4 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
-  data_u64[4 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
+  data_u64[5 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
+  data_u64[5 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
+  data_u64[5 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
 
   return AR_SUCCESS;
 }
