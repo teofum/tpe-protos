@@ -1,5 +1,7 @@
 FROM ubuntu:26.04
 
+ENV LANG=C.UTF-8
+
 RUN apt update && apt install -y --no-install-recommends \
   build-essential \
   gcc \

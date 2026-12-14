@@ -3,6 +3,8 @@ name: "tpe-protos-dev"
 services:
   dev:
     build: .
+    environment:
+      - TERM
     env_file:
       - path: ".env"
         required: false

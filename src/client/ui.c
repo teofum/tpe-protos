@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <curses.h>
+#include <locale.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +10,13 @@
 #include <shared/utils.h>
 
 #include "ui.h"
+
+#define HLINE L"─"
+#define VLINE L"│"
+#define R_ULCORNER L"╭"
+#define R_URCORNER L"╮"
+#define R_LLCORNER L"╰"
+#define R_LRCORNER L"╯"
 
 typedef struct ui_frame ui_frame;
 struct ui_frame {
@@ -68,23 +76,33 @@ static void _clear_rect(rect r) {
     for (int x = r.x; x < r.x + r.w; x++) mvaddch(y, x, ' ');
 }
 
+static void _hline(i16 y, i16 x, i16 w) {
+  move(y, x);
+  for_range(_, x, x + w) addwstr(HLINE);
+}
+
+static void _vline(i16 y0, i16 x, i16 h) {
+  for_range(y, y0, y0 + h) mvaddwstr(y, x, VLINE);
+}
+
 static void _rect(rect r) {
   u16 x2 = r.x + r.w - 1;
   u16 y2 = r.y + r.h - 1;
 
-  mvhline(r.y, r.x, 0, r.w);
-  mvhline(y2, r.x, 0, r.w);
-  mvvline(r.y, r.x, 0, r.h);
-  mvvline(r.y, x2, 0, r.h);
-  mvaddch(r.y, r.x, ACS_ULCORNER);
-  mvaddch(y2, r.x, ACS_LLCORNER);
-  mvaddch(r.y, x2, ACS_URCORNER);
-  mvaddch(y2, x2, ACS_LRCORNER);
+  _hline(r.y, r.x, r.w);
+  _hline(y2, r.x, r.w);
+  _vline(r.y, r.x, r.h);
+  _vline(r.y, x2, r.h);
+  mvaddwstr(r.y, r.x, R_ULCORNER);
+  mvaddwstr(y2, r.x, R_LLCORNER);
+  mvaddwstr(r.y, x2, R_URCORNER);
+  mvaddwstr(y2, x2, R_LRCORNER);
 }
 
 /* -- UI module lifecycle --------------------------------------------------- */
 
 void ui_init() {
+  setlocale(LC_ALL, ""); // Enable UTF-8
   (void) initscr();
   (void) nonl();
   nodelay(stdscr, true); // Nonblocking input
