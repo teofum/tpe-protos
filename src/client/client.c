@@ -247,9 +247,11 @@ static void _handshake_recv(client *cli) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) return;
     cli->error = safe_strdup(strerror(errno));
     cl_disconnect(cli);
+    return;
   } else if (recvd == 0) {
     cli->error = safe_strdup("Unexpected EOF; truncated server response");
     cl_disconnect(cli);
+    return;
   }
   cli->hs_recvd += recvd;
   if (cli->hs_recvd < 6) return;
