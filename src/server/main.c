@@ -111,8 +111,8 @@ i32 main(i32 argc, char *const *argv) {
 
   // Shutdown
   socks_shutdown(srv);
-  access_log_shutdown();
   selector_destroy(s);
+  access_log_shutdown();
   selector_close();
   auth_shutdown();
   return ret;

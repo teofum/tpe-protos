@@ -4,10 +4,12 @@
 #include <string.h>
 #include <sys/socket.h>
 
+#include <server/access_log.h>
 #include <server/config.h>
 #include <server/metrics_store.h>
 #include <server/session_access.h>
 #include <server/session_buffers.h>
+#include <server/session_close.h>
 #include <server/state_auth.h>
 #include <server/state_auth_reply.h>
 #include <server/state_connect.h>
@@ -26,6 +28,9 @@
 
 #include "socks.h"
 
+#define MS_PER_SECOND 1000ll
+#define NS_PER_MS 1000000ll
+
 /* -- Types ----------------------------------------------------------------- */
 
 struct socks_server {
@@ -35,7 +40,13 @@ struct socks_server {
 
 static void session_destroy(socks_session *ses);
 
+static bool server_shutting_down;
+
 /* -- Session handlers ------------------------------------------------------ */
+
+static void _remember_active_state(socks_session *session) {
+  session->access.last_state = stm_state(&session->stm);
+}
 
 static void session_finish(selector_key *key) {
   socks_session *session = get_session(key);
@@ -46,20 +57,23 @@ static void session_finish(selector_key *key) {
 }
 
 static void session_read_handler(selector_key *key) {
-  state_machine *stm = &get_session(key)->stm;
-  socks_state st = stm_handler_read(stm, key);
+  socks_session *session = get_session(key);
+  _remember_active_state(session);
+  socks_state st = stm_handler_read(&session->stm, key);
   if (st == ST_ERROR || st == ST_DONE) session_finish(key);
 }
 
 static void session_write_handler(selector_key *key) {
-  state_machine *stm = &get_session(key)->stm;
-  socks_state st = stm_handler_write(stm, key);
+  socks_session *session = get_session(key);
+  _remember_active_state(session);
+  socks_state st = stm_handler_write(&session->stm, key);
   if (st == ST_ERROR || st == ST_DONE) session_finish(key);
 }
 
 static void session_block_handler(selector_key *key) {
-  state_machine *stm = &get_session(key)->stm;
-  socks_state st = stm_handler_block(stm, key);
+  socks_session *session = get_session(key);
+  _remember_active_state(session);
+  socks_state st = stm_handler_block(&session->stm, key);
   if (st == ST_ERROR || st == ST_DONE) session_finish(key);
 }
 
@@ -163,8 +177,28 @@ static const state_def session_states[N_SOCKS_STATES] = {
 
 /* -- Session lifecycle ----------------------------------------------------- */
 
+static u64 _ms_since(struct timespec start) {
+  struct timespec now = get_monotonic_time();
+  i64 elapsed_ms = (now.tv_sec - start.tv_sec) * MS_PER_SECOND +
+                   (now.tv_nsec - start.tv_nsec) / NS_PER_MS;
+  return elapsed_ms > 0 ? (u64) elapsed_ms : 0;
+}
+
+static bool _is_terminal_state(socks_state state) {
+  return state == ST_ERROR || state == ST_DONE;
+}
+
+static void _log_session_close(socks_session *ses) {
+  socks_state final_state = stm_state(&ses->stm);
+  if (!_is_terminal_state(final_state)) ses->access.last_state = final_state;
+  log_close_reason reason =
+    session_close_reason(ses, final_state, server_shutting_down);
+  access_log_close(&ses->access, reason, _ms_since(ses->accepted_at));
+}
+
 static void session_destroy(socks_session *ses) {
   met_session_destroyed(ses);
+  _log_session_close(ses);
 
   if (ses->client_fd != -1) close(ses->client_fd);
   if (ses->remote_fd != -1) close(ses->remote_fd);
@@ -282,6 +316,7 @@ static bool listener_address(
 }
 
 socks_server *socks_init(fd_selector s) {
+  server_shutting_down = false;
   server_config settings = config_get();
   if (!s || config_validate(&settings) != CONFIG_SUCCESS) {
     errno = EINVAL;
@@ -344,6 +379,7 @@ on_error:
 
 void socks_shutdown(socks_server *srv) {
   if (!srv) return;
+  server_shutting_down = true;
   selector_unregister_fd(srv->selector, srv->passive_fd);
   close(srv->passive_fd);
   free(srv);
