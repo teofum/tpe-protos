@@ -304,6 +304,35 @@ START_TEST(test_read_records_unknown_user_result) {
 }
 END_TEST
 
+START_TEST(test_read_eof_marks_client_closed) {
+  auth_fixture f;
+  fixture_init(&f);
+
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
+  sh_auth_read(&f.key);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_CLIENT_CLOSED);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_read_bad_version_marks_protocol_error) {
+  auth_fixture f;
+  fixture_init(&f);
+
+  u8 msg[64];
+  usize n = build_request(msg, VALID_USERNAME, VALID_PASSWORD);
+  msg[0] = AUTH_VERSION + 1;
+  fixture_send(&f, msg, n);
+  sh_auth_read(&f.key);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_PROTOCOL_ERROR);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_username_survives_leaving_auth_state) {
   auth_fixture f;
   fixture_init(&f);
@@ -335,6 +364,8 @@ Suite *suite() {
   tcase_add_test(tc, test_read_byte_by_byte);
   tcase_add_test(tc, test_read_max_length_username);
   tcase_add_test(tc, test_read_eof);
+  tcase_add_test(tc, test_read_eof_marks_client_closed);
+  tcase_add_test(tc, test_read_bad_version_marks_protocol_error);
   suite_add_tcase(s, tc);
 
   return s;
