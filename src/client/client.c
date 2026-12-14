@@ -462,6 +462,7 @@ bool cl_pop_response(client *cli, client_response *out_res) {
   memset(res, 0, sizeof(client_response));
 
   cli->res_read = (cli->res_read + 1) % RESPONSE_BUF_SIZE;
+  selector_append_interest(cli->s, cli->fd, OP_READ);
   return true;
 }
 
