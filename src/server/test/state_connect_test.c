@@ -395,6 +395,36 @@ START_TEST(test_connect_register_failure_replies_servfail) {
 }
 END_TEST
 
+START_TEST(test_connect_records_address_that_connected) {
+  socks_address good;
+  i32 listener = make_listener(AF_INET, &good);
+  assert(listener != -1);
+  socks_address bad = make_closed_ipv4();
+
+  connect_fixture f;
+  fixture_init(&f, 2);
+  f.session.addrs[0] = bad;
+  f.session.addrs[1] = good;
+
+  socks_state st = fixture_start(&f);
+  if (st == ST_CONNECT) st = fixture_confirm(&f);
+  if (st == ST_CONNECT) st = sh_connect_write(&f.client_key);
+  if (st == ST_CONNECT) st = fixture_confirm(&f);
+
+  ck_assert_int_eq(st, ST_SOCKS_REPLY);
+  ck_assert_int_eq(f.session.access.connected_addr.type, S5ADDR_IPV4);
+  ck_assert_mem_eq(
+    &f.session.access.connected_addr.ipv4,
+    &good.ipv4,
+    sizeof good.ipv4
+  );
+
+  fixture_end(&f);
+  close(listener);
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 Suite *suite(void) {
@@ -406,6 +436,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_connect_refused_ipv4);
   tcase_add_test(tc, test_connect_retries_after_confirm_failure);
   tcase_add_test(tc, test_connect_register_failure_replies_servfail);
+  tcase_add_test(tc, test_connect_records_address_that_connected);
   suite_add_tcase(s, tc);
 
   return s;

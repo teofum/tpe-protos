@@ -147,7 +147,10 @@ static socks_state _write_to_client(socks_session *ses, fd_selector s) {
   isize sent = 0;
   socks_state state =
     _write(ses->client_fd, ses->remote_fd, &ses->r2c, ses, s, &sent);
-  if (sent > 0) met_data_relayed_r2c(sent);
+  if (sent > 0) {
+    met_data_relayed_r2c(sent);
+    ses->access.bytes_remote_to_client += sent;
+  }
   return state;
 }
 
@@ -155,7 +158,10 @@ static socks_state _write_to_remote(socks_session *ses, fd_selector s) {
   isize sent = 0;
   socks_state state =
     _write(ses->remote_fd, ses->client_fd, &ses->c2r, ses, s, &sent);
-  if (sent > 0) met_data_relayed_c2r(sent);
+  if (sent > 0) {
+    met_data_relayed_c2r(sent);
+    ses->access.bytes_client_to_remote += sent;
+  }
   return state;
 }
 

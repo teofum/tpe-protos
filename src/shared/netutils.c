@@ -125,3 +125,16 @@ error:
 
   return ret;
 }
+
+bool copy_inet_sockaddr(struct sockaddr *dst, const struct sockaddr *src) {
+  switch (src->sa_family) {
+  case AF_INET:
+    memcpy(dst, src, sizeof(struct sockaddr_in));
+    return true;
+  case AF_INET6:
+    memcpy(dst, src, sizeof(struct sockaddr_in6));
+    return true;
+  default:
+    return false;
+  }
+}

@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <sys/socket.h>
 
+#include <server/access_log.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -27,6 +28,7 @@ static socks_state _next_state(bool authenticated) {
 
 void sh_auth_reply_begin(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
+  access_log_auth(&session->access);
 
   // Reset the output buffer
   buffer_reset(&session->hs_out);
@@ -38,7 +40,8 @@ void sh_auth_reply_begin(u32 state, selector_key *key) {
   u8 *write_ptr = buffer_write_ptr(&session->hs_out, &avail);
   assert(avail >= REPLY_SIZE); // Sanity check, we just initialized the buffer
   write_ptr[0] = AUTH_VER;
-  write_ptr[1] = (u8) session->authenticated ? AUTH_SUCCESS : AUTH_FAIL;
+  write_ptr[1] =
+    (u8) session_is_authenticated(session) ? AUTH_SUCCESS : AUTH_FAIL;
   buffer_write_adv(&session->hs_out, REPLY_SIZE);
 
   // Notify write interest
@@ -64,9 +67,9 @@ socks_state sh_auth_reply_write(selector_key *key) {
   }
 
   if (!buffer_can_read(&session->hs_out)) {
-    if (!session->authenticated) session->outcome = SES_AUTH_FAIL;
-    selector_set_interest_key(key, OP_NOOP);    // Clear write interest
-    return _next_state(session->authenticated); // Done
+    if (!session_is_authenticated(session)) session->outcome = SES_AUTH_FAIL;
+    selector_set_interest_key(key, OP_NOOP); // Clear write interest
+    return _next_state(session_is_authenticated(session)); // Done
   }
 
   return ST_AUTH_REPLY; // More to send

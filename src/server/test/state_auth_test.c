@@ -32,6 +32,7 @@ static void fixture_init(auth_fixture *f) {
   f->session.client_fd = sv[0];
   f->session.remote_fd = -1;
   f->session.auth_method = S5A_USER_PASS;
+  f->session.access.auth_result = AUTH_INVALID_CREDENTIAL;
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
@@ -90,7 +91,7 @@ START_TEST(test_read_valid_credentials) {
   fixture_auth_request(&f, "username", "password");
 
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(f.session.authenticated);
+  ck_assert(session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -103,7 +104,7 @@ START_TEST(test_read_wrong_password) {
   fixture_auth_request(&f, "username", "wrong");
 
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(!f.session.authenticated);
+  ck_assert(!session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -116,7 +117,7 @@ START_TEST(test_read_wrong_username) {
   fixture_auth_request(&f, "wrong", "password");
 
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(!f.session.authenticated);
+  ck_assert(!session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -179,7 +180,7 @@ START_TEST(test_read_partial_username) {
   fixture_send(&f, rest, N(rest));
 
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(f.session.authenticated);
+  ck_assert(session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -199,7 +200,7 @@ START_TEST(test_read_partial_password) {
 
   fixture_send(&f, msg + split, n - split);
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(f.session.authenticated);
+  ck_assert(session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -219,7 +220,7 @@ START_TEST(test_read_byte_by_byte) {
 
   fixture_send(&f, msg + n - 1, 1);
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(f.session.authenticated);
+  ck_assert(session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -237,7 +238,7 @@ START_TEST(test_read_max_length_username) {
   fixture_auth_request(&f, user, "password");
 
   ck_assert_int_eq(sh_auth_read(&f.key), ST_AUTH_REPLY);
-  ck_assert(!f.session.authenticated);
+  ck_assert(!session_is_authenticated(&f.session));
 
   fixture_destroy(&f);
 }
@@ -256,11 +257,74 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
+#define VALID_USERNAME "username"
+#define VALID_PASSWORD "password"
+#define UNKNOWN_USERNAME "wrong"
+#define WRONG_PASSWORD "wrong"
+
+START_TEST(test_read_records_username_and_success) {
+  auth_fixture f;
+  fixture_init(&f);
+
+  fixture_auth_request(&f, VALID_USERNAME, VALID_PASSWORD);
+  sh_auth_read(&f.key);
+
+  ck_assert_str_eq(f.session.access.username, VALID_USERNAME);
+  ck_assert_int_eq(f.session.access.auth_result, AUTH_SUCCESS);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_read_records_wrong_password_result) {
+  auth_fixture f;
+  fixture_init(&f);
+
+  fixture_auth_request(&f, VALID_USERNAME, WRONG_PASSWORD);
+  sh_auth_read(&f.key);
+
+  ck_assert_str_eq(f.session.access.username, VALID_USERNAME);
+  ck_assert_int_eq(f.session.access.auth_result, AUTH_PASSWD_INCORRECT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_read_records_unknown_user_result) {
+  auth_fixture f;
+  fixture_init(&f);
+
+  fixture_auth_request(&f, UNKNOWN_USERNAME, VALID_PASSWORD);
+  sh_auth_read(&f.key);
+
+  ck_assert_str_eq(f.session.access.username, UNKNOWN_USERNAME);
+  ck_assert_int_eq(f.session.access.auth_result, AUTH_USER_NOT_FOUND);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_username_survives_leaving_auth_state) {
+  auth_fixture f;
+  fixture_init(&f);
+
+  fixture_auth_request(&f, VALID_USERNAME, VALID_PASSWORD);
+  sh_auth_read(&f.key);
+  fixture_destroy(&f);
+
+  ck_assert_str_eq(f.session.access.username, VALID_USERNAME);
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("server_state_auth");
   TCase *tc = tcase_create("state_auth");
 
   tcase_add_test(tc, test_read_valid_credentials);
+  tcase_add_test(tc, test_read_records_username_and_success);
+  tcase_add_test(tc, test_read_records_wrong_password_result);
+  tcase_add_test(tc, test_read_records_unknown_user_result);
+  tcase_add_test(tc, test_username_survives_leaving_auth_state);
   tcase_add_test(tc, test_read_wrong_password);
   tcase_add_test(tc, test_read_wrong_username);
   tcase_add_test(tc, test_read_bad_version);
