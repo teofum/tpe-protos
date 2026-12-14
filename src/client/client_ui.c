@@ -18,6 +18,9 @@ void cui_main(client *cli, cs_client *cs) {
       cl_connect(cli, cs->login.uname.buf, cs->login.passwd.buf);
     }
     break;
+  case CS_READY:
+    cui_stats(&cs->stats);
+    break;
   default:
     break;
   }
@@ -58,6 +61,18 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
   ui_frame_end();
 
   return ret;
+}
+
+void cui_stats(cs_stats *l) {
+  i16 y = 0;
+  ui_text((rect){0, y++}, "SESSIONS");
+  ui_text((rect){2, y++}, "Total: %lu", l->data.total_sessions);
+  ui_text((rect){2, y++}, "Current: %lu", l->data.current_sessions);
+  ui_text((rect){2, y++}, "Max: %lu", l->data.max_sessions);
+  y++;
+  ui_text((rect){0, y++}, "BYTES RELAYED");
+  ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
+  ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {

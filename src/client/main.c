@@ -7,6 +7,7 @@
 
 #include <client/client.h>
 #include <client/client_ui.h>
+#include <client/request.h>
 #include <client/state.h>
 #include <client/ui.h>
 #include <shared/admin_types.h>
@@ -19,9 +20,12 @@ int main(int argc, char *const *argv) {
   cs_client *cs = cs_init();
   ui_init();
 
+  u32 i = 0;
   while (!cs->exit_requested) {
     cl_select(cli);
     cs->error = cl_error(cli);
+
+    if (cl_state(cli) == CS_READY && i++ % 20 == 0) req_stats(cli);
 
     cui_main(cli, cs);
   }
