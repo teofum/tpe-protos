@@ -23,8 +23,10 @@ typedef struct {
 } client_request;
 
 typedef struct {
+  admin_method method;
+  admin_status status;
+  u32 dlen;
   u8 *data;
-  usize len, recvd;
 } client_response;
 
 /* -- Client API ------------------------------------------------------------ */
@@ -40,7 +42,8 @@ void cl_disconnect(client *cli);
  * Queue a request to be sent to the server. Takes ownership of the request
  * data if successful; otherwise caller retains ownership.
  */
-bool cl_request(client *cli, client_request *req);
+bool cl_push_request(client *cli, client_request *req);
+bool cl_pop_response(client *cli, client_response *out_res);
 
 auth_role cl_get_role(client *cli);
 client_state cl_state(client *cli);

@@ -21,6 +21,7 @@
 #define CLIENT_BUF_SIZE 1024
 #define REQUEST_BUF_SIZE 16
 #define RESPONSE_BUF_SIZE 16
+#define RES_HEADER_SIZE 6
 
 #define get_client(key) ((client *) key->data)
 
@@ -64,6 +65,10 @@ struct client {
 
   client_response res_buffer[RESPONSE_BUF_SIZE];
   u32 res_write, res_read;
+
+  u8 res_header_buf[RES_HEADER_SIZE];
+  u8 *res_data_buf;
+  u32 res_header_recvd, res_data_recvd, res_dlen;
 };
 
 /* -- Client helpers -------------------------------------------------------- */
@@ -93,7 +98,7 @@ static void _prepare_auth(client *cli) {
   buffer_write_adv(&cli->out, ADMIN_MAGIC_LEN + 2 + ulen + plen);
 }
 
-/* -- Request/response buffering -------------------------------------------- */
+/* -- Request buffering ----------------------------------------------------- */
 
 static bool _queue_request(client *cli, client_request *req) {
   assert(cli->state == CS_READY);
@@ -111,6 +116,7 @@ static bool _queue_request(client *cli, client_request *req) {
   return true;
 }
 
+// Returns true if more requests are queued
 static bool _consume_request(client *cli) {
   client_request_internal *req = &cli->req_buffer[cli->req_read];
   free(req->data);
@@ -121,7 +127,10 @@ static bool _consume_request(client *cli) {
 }
 
 static void _send_request_data(client *cli) {
-  if (cli->req_read == cli->req_write) return;
+  if (cli->req_read == cli->req_write) {
+    selector_clear_interest(cli->s, cli->fd, OP_WRITE);
+    return;
+  }
 
   client_request_internal *req = &cli->req_buffer[cli->req_read];
   u8 *read_head = req->data + req->sent;
@@ -141,6 +150,74 @@ static void _send_request_data(client *cli) {
     if (req->sent == req->len && !_consume_request(cli)) {
       // Request buffer empty
       selector_clear_interest(cli->s, cli->fd, OP_WRITE);
+    }
+  }
+}
+
+/* -- Response buffering ---------------------------------------------------- */
+
+// Returns true if there is space for more responses, false if buffer is full
+// after queueing
+static bool _queue_response(client *cli) {
+  usize next_write = (cli->res_write + 1) % RESPONSE_BUF_SIZE;
+  assert(next_write != cli->res_read);
+
+  u8 method = cli->res_header_buf[0];
+  u8 status = cli->res_header_buf[1];
+
+  cli->res_buffer[cli->res_write] = (client_response){
+    .data = cli->res_data_buf,
+    .dlen = cli->res_dlen,
+    .method = method,
+    .status = status,
+  };
+
+  // Reset recv buffers
+  cli->res_data_buf = NULL;
+  cli->res_data_recvd = 0;
+  cli->res_dlen = 0;
+  cli->res_header_recvd = 0;
+  memset(cli->res_header_buf, 0, RES_HEADER_SIZE);
+
+  cli->res_write = next_write;
+  next_write = (cli->res_write + 1) % RESPONSE_BUF_SIZE;
+  return next_write != cli->res_read;
+}
+
+static void _recv_response_data(client *cli) {
+  bool header = cli->res_header_recvd < RES_HEADER_SIZE;
+
+  u8 *write_head = header ? (cli->res_header_buf + cli->res_header_recvd)
+                          : (cli->res_data_buf + cli->res_data_recvd);
+  usize remaining = header ? (RES_HEADER_SIZE - cli->res_header_recvd)
+                           : (cli->res_dlen - cli->res_data_recvd);
+
+  isize recvd;
+  do {
+    recvd = recv(cli->fd, write_head, remaining, 0);
+  } while (recvd == -1 && errno == EINTR);
+
+  if (recvd == -1) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+
+    cli->error = safe_strdup(strerror(errno));
+    cl_disconnect(cli);
+  } else {
+    if (header) {
+      cli->res_header_recvd += recvd;
+      if (cli->res_header_recvd == RES_HEADER_SIZE) {
+        memcpy(&cli->res_dlen, &cli->res_header_buf[2], sizeof(u32));
+        cli->res_dlen = ntohl(cli->res_dlen);
+        // TODO max dlen
+        cli->res_data_recvd = 0;
+        cli->res_data_buf = safe_calloc(1, cli->res_dlen);
+      }
+    } else {
+      cli->res_data_recvd += recvd;
+      if (cli->res_data_recvd == cli->res_dlen && !_queue_response(cli)) {
+        // Response buffer full after queuing
+        selector_clear_interest(cli->s, cli->fd, OP_READ);
+      }
     }
   }
 }
@@ -185,6 +262,7 @@ static void client_read_handler(selector_key *key) {
     _handshake_recv(cli);
     break;
   case CS_READY:
+    _recv_response_data(cli);
     break;
   default:
     assert(false); // Unreachable
@@ -372,8 +450,19 @@ void cl_disconnect(client *cli) {
   selector_unregister_fd(cli->s, cli->fd); // Close handler handles cleanup
 }
 
-bool cl_request(client *cli, client_request *req) {
+bool cl_push_request(client *cli, client_request *req) {
   return _queue_request(cli, req);
+}
+
+bool cl_pop_response(client *cli, client_response *out_res) {
+  if (cli->res_write == cli->res_read) return false;
+
+  client_response *res = &cli->res_buffer[cli->res_read];
+  memcpy(out_res, res, sizeof(client_response));
+  memset(res, 0, sizeof(client_response));
+
+  cli->res_read = (cli->res_read + 1) % RESPONSE_BUF_SIZE;
+  return true;
 }
 
 /* -- Client utils ---------------------------------------------------------- */
