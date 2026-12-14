@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <check.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -10,9 +11,21 @@
 // its own (server state tests only link the shared sources).
 #include "../state_reply.c"
 
+#include "access_log_mock.c"
+
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
 #define TEST_PORT 8080
+
+#define LOGGED_USERNAME "alice"
+#define LOGGED_SESSION_ID 9u
+#define REQUESTED_FQDN "example.com"
+#define ONE_CALL 1u
+#define TEST_ADDR_LAST_BYTE 7
+#define REMOTE_ADDR_LAST_BYTE 9
+#define REMOTE_PORT 443
+
+static socks_access_info fixture_access;
 
 #define REPLY_HEADER_SIZE 4
 #define REPLY_IPV4_SIZE (REPLY_HEADER_SIZE + IPV4_LEN + sizeof(u16))
@@ -55,8 +68,8 @@ static void fixture_init(
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
   f->session.remote_fd = -1;
-  f->session.authenticated = true;
   f->session.request_status = status;
+  f->session.access = fixture_access;
 
   if (status == S5R_SUCCESS) {
     assert(atyp == S5ADDR_IPV4 || atyp == S5ADDR_IPV6);
@@ -362,6 +375,70 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
+static void _set_fixture_access_for_fqdn_request(void) {
+  fixture_access.session_id = LOGGED_SESSION_ID;
+  snprintf(
+    fixture_access.username,
+    sizeof fixture_access.username,
+    "%s",
+    LOGGED_USERNAME
+  );
+  fixture_access.requested_addr.type = S5ADDR_DNAME;
+  snprintf(
+    fixture_access.requested_fqdn,
+    sizeof fixture_access.requested_fqdn,
+    "%s",
+    REQUESTED_FQDN
+  );
+  fixture_access.requested_port = TEST_PORT;
+}
+
+START_TEST(test_begin_logs_successful_connect) {
+  access_log_mock_reset();
+  _set_fixture_access_for_fqdn_request();
+  const u8 bound_addr[IPV4_LEN] = {[IPV4_LEN - 1] = TEST_ADDR_LAST_BYTE};
+  const u8 remote_addr[IPV4_LEN] = {[IPV4_LEN - 1] = REMOTE_ADDR_LAST_BYTE};
+  fixture_access.connected_addr.type = S5ADDR_IPV4;
+  _sockaddr_v4(remote_addr, REMOTE_PORT, &fixture_access.connected_addr.ipv4);
+
+  reply_fixture f;
+  fixture_init(&f, S5R_SUCCESS, S5ADDR_IPV4, bound_addr, TEST_PORT);
+
+  ck_assert_uint_eq(access_log_mock.connect_calls, ONE_CALL);
+  ck_assert_uint_eq(access_log_mock.access.session_id, LOGGED_SESSION_ID);
+  ck_assert_str_eq(access_log_mock.access.requested_fqdn, REQUESTED_FQDN);
+  ck_assert_int_eq(access_log_mock.status, S5R_SUCCESS);
+  ck_assert(access_log_mock.has_connected);
+  ck_assert_int_eq(access_log_mock.connected.type, S5ADDR_IPV4);
+  ck_assert_uint_eq(
+    ntohs(access_log_mock.connected.ipv4.sin_port),
+    REMOTE_PORT
+  );
+  ck_assert_mem_eq(
+    &access_log_mock.connected.ipv4.sin_addr,
+    remote_addr,
+    IPV4_LEN
+  );
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_begin_logs_failed_connect_without_connected_address) {
+  access_log_mock_reset();
+  _set_fixture_access_for_fqdn_request();
+
+  reply_fixture f;
+  fixture_init(&f, S5R_UNREACHABLE_HOST, S5ADDR_IPV4, NULL, TEST_PORT);
+
+  ck_assert_uint_eq(access_log_mock.connect_calls, ONE_CALL);
+  ck_assert_int_eq(access_log_mock.status, S5R_UNREACHABLE_HOST);
+  ck_assert(!access_log_mock.has_connected);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_state_reply");
   TCase *tc = tcase_create("state_reply");
@@ -375,6 +452,8 @@ Suite *suite(void) {
   tcase_add_test(tc, test_error_reply_carries_every_rep_code);
   tcase_add_test(tc, test_write_eagain_then_retry);
   tcase_add_test(tc, test_write_peer_closed);
+  tcase_add_test(tc, test_begin_logs_successful_connect);
+  tcase_add_test(tc, test_begin_logs_failed_connect_without_connected_address);
   tcase_add_test(tc, test_reports_replied_after_complete_reply);
   tcase_add_test(tc, test_reports_aborted_before_reply_completes);
   suite_add_tcase(s, tc);

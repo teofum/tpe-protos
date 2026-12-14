@@ -2,6 +2,7 @@
 #include <check.h>
 #include <errno.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -10,12 +11,20 @@
 // Include the implementation to access the handler under test.
 #include "../state_auth_reply.c"
 
+#include "access_log_mock.c"
+
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
 // RFC 1929: version + status.
 #define REPLY_SIZE 2
 #define AUTH_VERSION 0x01
 #define AUTH_STATUS_SUCCESS 0x00
+
+#define LOGGED_USERNAME "alice"
+#define LOGGED_SESSION_ID 7u
+#define ONE_CALL 1u
+
+static socks_access_info fixture_access;
 
 /* -- Helpers --------------------------------------------------------------- */
 
@@ -34,7 +43,9 @@ static void fixture_init(reply_fixture *f, bool authenticated) {
   f->session.client_fd = sv[0];
   f->session.remote_fd = -1;
   f->session.auth_method = S5A_USER_PASS;
-  f->session.authenticated = authenticated;
+  f->session.access = fixture_access;
+  f->session.access.auth_result =
+    authenticated ? AUTH_SUCCESS : AUTH_PASSWD_INCORRECT;
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
@@ -195,6 +206,28 @@ END_TEST
 
 /* -- Suite ----------------------------------------------------------------- */
 
+START_TEST(test_begin_logs_auth_event) {
+  access_log_mock_reset();
+  fixture_access.session_id = LOGGED_SESSION_ID;
+  snprintf(
+    fixture_access.username,
+    sizeof fixture_access.username,
+    "%s",
+    LOGGED_USERNAME
+  );
+
+  reply_fixture f;
+  fixture_init(&f, false);
+
+  ck_assert_uint_eq(access_log_mock.auth_calls, ONE_CALL);
+  ck_assert_uint_eq(access_log_mock.access.session_id, LOGGED_SESSION_ID);
+  ck_assert_str_eq(access_log_mock.access.username, LOGGED_USERNAME);
+  ck_assert_int_eq(access_log_mock.access.auth_result, AUTH_PASSWD_INCORRECT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("server_state_auth_reply");
   TCase *tc = tcase_create("state_auth_reply");
@@ -203,6 +236,7 @@ Suite *suite() {
   tcase_add_test(tc, test_write_auth_failure_closes);
   tcase_add_test(tc, test_write_eagain_then_retry);
   tcase_add_test(tc, test_write_peer_closed);
+  tcase_add_test(tc, test_begin_logs_auth_event);
   tcase_add_test(tc, test_reports_outcome_after_complete_reply);
   tcase_add_test(tc, test_reports_aborted_before_reply_completes);
   suite_add_tcase(s, tc);

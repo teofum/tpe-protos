@@ -28,7 +28,7 @@ SHARED_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/shared/*.c))
 SHARED_HEADERS	= $(wildcard $(SRC_DIR)/shared/*.h)
 SHARED_OBJECTS	= $(foreach I,$(notdir $(SHARED_SOURCES:.c=.o)),$(BUILD_DIR)/shared/$I)
 
-TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*.c) $(wildcard $(SRC_DIR)/server/test/*.c) $(wildcard $(SRC_DIR)/client/test/*.c)
+TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*_test.c) $(wildcard $(SRC_DIR)/server/test/*_test.c) $(wildcard $(SRC_DIR)/client/test/*_test.c)
 TEST_BINARIES = $(foreach I,$(notdir $(TEST_SOURCES:_test.c=_test)),$(TEST_DIR)/$I)
 
 # Make all targets in the docker container

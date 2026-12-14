@@ -38,6 +38,12 @@ bool build_sockaddr(
 );
 
 /**
+ * Copia una direccion AF_INET o AF_INET6; dst debe tener lugar para un
+ * sockaddr_in6. Retorna false para otras familias.
+ */
+bool copy_inet_sockaddr(struct sockaddr *dst, const struct sockaddr *src);
+
+/**
  * Escribe n bytes de buff en fd de forma bloqueante
  *
  * Retorna 0 si se realizó sin problema y errno si hubo problemas

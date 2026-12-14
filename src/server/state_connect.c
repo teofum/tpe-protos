@@ -92,6 +92,7 @@ static socks_state _connect(socks_session *session, selector_key *key) {
       continue;
     };
 
+    session->access.connected_addr = *addr;
     break;
   }
 
