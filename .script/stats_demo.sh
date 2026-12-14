@@ -89,12 +89,25 @@ wait_for_port() {
 # also confirms the proxy is ready without creating a stray SOCKS session.
 wait_for_port "$ADMIN_PORT"
 
-python3 "$SIMULATOR" \
+# Copy the simulator to /tmp before invoking python: the container runs as the
+# host UID and cannot traverse /home/ubuntu when python resolves the script
+# path to an absolute one.
+SIM_PATH="$LOG_DIR/client_sim.py"
+cp -- "$SIMULATOR" "$SIM_PATH"
+
+python3 "$SIM_PATH" \
   --host "$SOCKS_HOST" --port "$SOCKS_PORT" \
   --user "$SIM_USER" --password "$SIM_PASS" \
   --workers "$SIM_WORKERS" \
   >"$SIM_LOG" 2>&1 &
 SIM_PID=$!
+
+sleep 0.2
+if ! kill -0 "$SIM_PID" 2>/dev/null; then
+  echo "client simulator failed to start" >&2
+  cat "$SIM_LOG" >&2
+  exit 1
+fi
 
 echo "SOCKS proxy: $SOCKS_HOST:$SOCKS_PORT"
 echo "Simulator:   $SIM_WORKERS workers using $SIM_USER / $SIM_PASS"
