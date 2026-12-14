@@ -202,8 +202,9 @@ payload.
 The live stores belong to the server thread. Use `config_get()` to obtain an
 owned copy, change fields on that copy, and pass it to `config_update()`. The
 whole candidate is validated before replacement. A rejected update leaves the
-live settings unchanged. The admin protocol exposes these operations one key
-at a time through GET CONFIG and SET CONFIG; see [proto_admin.txt](proto_admin.txt).
+live settings unchanged. The admin protocol exposes one-key GET CONFIG and SET
+CONFIG operations, plus an atomic SET CONFIG BATCH operation; see
+[proto_admin.txt](proto_admin.txt).
 
 | Setting | Runtime behavior |
 | --- | --- |

@@ -18,6 +18,11 @@ bool res_set_config(const client_response *res) {
          res->dlen == 0 && res->data == NULL;
 }
 
+bool res_set_config_batch(const client_response *res) {
+  return res && res->method == AM_SET_CONFIG_BATCH &&
+         res->status == AR_SUCCESS && res->dlen == 0 && res->data == NULL;
+}
+
 typedef bool (*response_handler)(
   client *, cs_client *, const client_response *
 );
@@ -54,10 +59,20 @@ static bool _handle_set_config(
   return true;
 }
 
+static bool _handle_set_config_batch(
+  client *cli, cs_client *cs, const client_response *res
+) {
+  (void) cli;
+  if (!res_set_config_batch(res)) return false;
+  cs->config_set_acknowledged = true;
+  return true;
+}
+
 static response_handler _dispatch[256] = {
   [AM_STATS] = _handle_stats,
   [AM_GET_CONFIG] = _handle_get_config,
   [AM_SET_CONFIG] = _handle_set_config,
+  [AM_SET_CONFIG_BATCH] = _handle_set_config_batch,
   // TODO other methods go here...
 };
 

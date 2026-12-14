@@ -163,6 +163,54 @@ static admin_status _mh_get_config(admin_session *session) {
   return AR_SUCCESS;
 }
 
+static admin_status _apply_config_value(
+  server_config *cfg, const admin_config_value *value
+) {
+  switch (value->key) {
+  case AC_SOCKS_ADDRESS:
+    if (strlen(value->value.string) >= sizeof cfg->socks_address)
+      return AR_BAD_REQUEST;
+    strcpy(cfg->socks_address, value->value.string);
+    break;
+  case AC_SOCKS_PORT:
+    cfg->socks_port = value->value.number;
+    break;
+  case AC_ADMIN_ADDRESS:
+    if (strlen(value->value.string) >= sizeof cfg->admin_address)
+      return AR_BAD_REQUEST;
+    strcpy(cfg->admin_address, value->value.string);
+    break;
+  case AC_ADMIN_PORT:
+    cfg->admin_port = value->value.number;
+    break;
+  case AC_HANDSHAKE_BUFFER_SIZE:
+    cfg->handshake_buffer_size = value->value.number;
+    break;
+  case AC_RELAY_BUFFER_SIZE:
+    cfg->relay_buffer_size = value->value.number;
+    break;
+  case AC_HANDSHAKE_TIMEOUT_SECONDS:
+    cfg->handshake_timeout_seconds = value->value.number;
+    break;
+  case AC_CONNECT_TIMEOUT_SECONDS:
+    cfg->connect_timeout_seconds = value->value.number;
+    break;
+  case AC_RELAY_TIMEOUT_SECONDS:
+    cfg->relay_timeout_seconds = value->value.number;
+    break;
+  case AC_LOG_ENABLED:
+    cfg->log_enabled = value->value.boolean;
+    break;
+  case AC_LOG_PATH:
+    strcpy(cfg->log_path, value->value.string);
+    break;
+  default:
+    return AR_BAD_REQUEST;
+  }
+
+  return AR_SUCCESS;
+}
+
 static admin_status _mh_set_config(admin_session *session) {
   asd_request *request = session->state_data.request;
   admin_config_value value;
@@ -170,47 +218,39 @@ static admin_status _mh_set_config(admin_session *session) {
     return AR_BAD_REQUEST;
 
   server_config cfg = config_get();
-  switch (value.key) {
-  case AC_SOCKS_ADDRESS:
-    if (strlen(value.value.string) >= sizeof cfg.socks_address)
-      return AR_BAD_REQUEST;
-    strcpy(cfg.socks_address, value.value.string);
-    break;
-  case AC_SOCKS_PORT:
-    cfg.socks_port = value.value.number;
-    break;
-  case AC_ADMIN_ADDRESS:
-    if (strlen(value.value.string) >= sizeof cfg.admin_address)
-      return AR_BAD_REQUEST;
-    strcpy(cfg.admin_address, value.value.string);
-    break;
-  case AC_ADMIN_PORT:
-    cfg.admin_port = value.value.number;
-    break;
-  case AC_HANDSHAKE_BUFFER_SIZE:
-    cfg.handshake_buffer_size = value.value.number;
-    break;
-  case AC_RELAY_BUFFER_SIZE:
-    cfg.relay_buffer_size = value.value.number;
-    break;
-  case AC_HANDSHAKE_TIMEOUT_SECONDS:
-    cfg.handshake_timeout_seconds = value.value.number;
-    break;
-  case AC_CONNECT_TIMEOUT_SECONDS:
-    cfg.connect_timeout_seconds = value.value.number;
-    break;
-  case AC_RELAY_TIMEOUT_SECONDS:
-    cfg.relay_timeout_seconds = value.value.number;
-    break;
-  case AC_LOG_ENABLED:
-    cfg.log_enabled = value.value.boolean;
-    break;
-  case AC_LOG_PATH:
-    strcpy(cfg.log_path, value.value.string);
-    break;
-  default:
-    return AR_BAD_REQUEST;
+  if (_apply_config_value(&cfg, &value) != AR_SUCCESS) return AR_BAD_REQUEST;
+
+  return config_update(&cfg) == CONFIG_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
+}
+
+static admin_status _mh_set_config_batch(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  if (request->data_len < 1) return AR_BAD_REQUEST;
+
+  u8 count = request->data[0];
+  if (count == 0 || count > ADMIN_CONFIG_KEY_COUNT) return AR_BAD_REQUEST;
+
+  server_config cfg = config_get();
+  u32 seen = 0;
+  usize offset = 1;
+  for (u8 i = 0; i < count; i++) {
+    admin_config_value value;
+    usize entry_len;
+    if (
+      !admin_config_decode_prefix(
+        request->data + offset, request->data_len - offset, &value, &entry_len
+      )
+    ) return AR_BAD_REQUEST;
+
+    u32 key_bit = 1u << value.key;
+    if (seen & key_bit) return AR_BAD_REQUEST;
+    seen |= key_bit;
+
+    if (_apply_config_value(&cfg, &value) != AR_SUCCESS) return AR_BAD_REQUEST;
+    offset += entry_len;
   }
+
+  if (offset != request->data_len) return AR_BAD_REQUEST;
 
   return config_update(&cfg) == CONFIG_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
 }
@@ -222,6 +262,9 @@ static ar_method_handler _method_dispatch[256] = {
   },
   [AM_SET_CONFIG] = {
     .type = MH_BLOCKING, .fn = _mh_set_config, .min_role = ROLE_ADMIN
+  },
+  [AM_SET_CONFIG_BATCH] = {
+    .type = MH_BLOCKING, .fn = _mh_set_config_batch, .min_role = ROLE_ADMIN
   },
   // TODO other methods go here...
 };

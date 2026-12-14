@@ -181,6 +181,23 @@ static void fixture_expect_stats_response(admin_fixture *f) {
   );
 }
 
+static void fixture_config_request(
+  admin_fixture *f,
+  admin_method method,
+  const u8 *body,
+  usize body_len,
+  admin_status expected_status
+) {
+  u8 request[64];
+  ck_assert_uint_le(body_len + 5, sizeof request);
+  usize len = build_request(request, method, body, body_len);
+  fixture_buffer_put(f, request, len);
+  fixture_begin(f);
+  ck_assert_int_eq(fixture_write(f), AS_RESPONSE);
+  fixture_end_request(f);
+  _expect_response(f, method, expected_status, 0, false, AS_REQUEST);
+}
+
 /* -- Tests ----------------------------------------------------------------- */
 
 START_TEST(test_complete_request_buffered_at_begin) {
@@ -546,15 +563,110 @@ START_TEST(test_set_config_rejects_startup_only_change) {
 }
 END_TEST
 
+START_TEST(test_batch_set_applies_all_values) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 body[] = {
+    3,
+    AC_RELAY_BUFFER_SIZE, AC_U32, 0, 0, 0x40, 0,
+    AC_LOG_ENABLED, AC_BOOL, 0,
+    AC_LOG_PATH, AC_STRING, 7, 'n', 'e', 'w', '.', 'l', 'o', 'g',
+  };
+  fixture_config_request(
+    &f, AM_SET_CONFIG_BATCH, body, sizeof body, AR_SUCCESS
+  );
+
+  server_config cfg = config_get();
+  ck_assert_uint_eq(cfg.relay_buffer_size, 16384);
+  ck_assert(!cfg.log_enabled);
+  ck_assert_str_eq(cfg.log_path, "new.log");
+  ck_assert_uint_eq(
+    cfg.handshake_buffer_size, CONFIG_DEFAULT_HANDSHAKE_BUFFER_SIZE
+  );
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_batch_set_rejects_invalid_entry_atomically) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 bad_range[] = {
+    2,
+    AC_LOG_ENABLED, AC_BOOL, 0,
+    AC_RELAY_BUFFER_SIZE, AC_U32, 0, 0, 0, 1,
+  };
+  fixture_config_request(
+    &f, AM_SET_CONFIG_BATCH, bad_range, sizeof bad_range, AR_BAD_REQUEST
+  );
+  ck_assert(config_get().log_enabled);
+  ck_assert_uint_eq(
+    config_get().relay_buffer_size, CONFIG_DEFAULT_RELAY_BUFFER_SIZE
+  );
+
+  config_finish_startup();
+  const u8 startup_only[] = {
+    2,
+    AC_LOG_ENABLED, AC_BOOL, 0,
+    AC_SOCKS_PORT, AC_U32, 0, 0, 0x04, 0x39,
+  };
+  fixture_config_request(
+    &f, AM_SET_CONFIG_BATCH, startup_only, sizeof startup_only, AR_BAD_REQUEST
+  );
+  ck_assert(config_get().log_enabled);
+  ck_assert_uint_eq(config_get().socks_port, CONFIG_DEFAULT_SOCKS_PORT);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_batch_set_rejects_bad_framing_and_duplicates) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 zero_count[] = {0};
+  const u8 excessive_count[] = {ADMIN_CONFIG_KEY_COUNT + 1};
+  const u8 short_body[] = {2, AC_LOG_ENABLED, AC_BOOL, 0};
+  const u8 trailing_data[] = {1, AC_LOG_ENABLED, AC_BOOL, 0, 0};
+  const u8 duplicate[] = {
+    2, AC_LOG_ENABLED, AC_BOOL, 0, AC_LOG_ENABLED, AC_BOOL, 1
+  };
+  const struct { const u8 *body; usize len; } cases[] = {
+    {NULL, 0},
+    {zero_count, sizeof zero_count},
+    {excessive_count, sizeof excessive_count},
+    {short_body, sizeof short_body},
+    {trailing_data, sizeof trailing_data},
+    {duplicate, sizeof duplicate},
+  };
+
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    fixture_config_request(
+      &f, AM_SET_CONFIG_BATCH, cases[i].body, cases[i].len, AR_BAD_REQUEST
+    );
+    ck_assert(config_get().log_enabled);
+  }
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_monitor_cannot_get_or_set_config) {
   admin_fixture f;
   fixture_init(&f);
 
   const u8 get_body[] = {AC_LOG_ENABLED};
   const u8 set_body[] = {AC_LOG_ENABLED, AC_BOOL, 0};
+  const u8 batch_body[] = {1, AC_LOG_ENABLED, AC_BOOL, 0};
   const struct { u8 method; const u8 *body; usize len; } cases[] = {
     {AM_GET_CONFIG, get_body, sizeof get_body},
     {AM_SET_CONFIG, set_body, sizeof set_body},
+    {AM_SET_CONFIG_BATCH, batch_body, sizeof batch_body},
   };
 
   for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -593,6 +705,9 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_set_config_updates_one_value);
   tcase_add_test(tc, test_set_config_rejects_bad_data_without_change);
   tcase_add_test(tc, test_set_config_rejects_startup_only_change);
+  tcase_add_test(tc, test_batch_set_applies_all_values);
+  tcase_add_test(tc, test_batch_set_rejects_invalid_entry_atomically);
+  tcase_add_test(tc, test_batch_set_rejects_bad_framing_and_duplicates);
   tcase_add_test(tc, test_monitor_cannot_get_or_set_config);
   suite_add_tcase(s, tc);
   return s;

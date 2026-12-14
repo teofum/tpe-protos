@@ -22,6 +22,10 @@ typedef enum {
   AC_LOG_PATH = 0x0A,
 } admin_config_key;
 
+#define ADMIN_CONFIG_KEY_COUNT (AC_LOG_PATH + 1u)
+#define ADMIN_CONFIG_BATCH_MAX_WIRE_SIZE \
+  (1u + ADMIN_CONFIG_KEY_COUNT * ADMIN_CONFIG_MAX_WIRE_SIZE)
+
 typedef enum {
   AC_STRING = 0x01,
   AC_U32 = 0x02,
@@ -52,6 +56,14 @@ bool admin_config_decode(
   const u8 *data,
   usize len,
   admin_config_value *out
+);
+
+/** Decode the first entry in a byte sequence and report its wire length. */
+bool admin_config_decode_prefix(
+  const u8 *data,
+  usize len,
+  admin_config_value *out,
+  usize *consumed
 );
 
 #endif

@@ -75,44 +75,66 @@ bool admin_config_encode(
   return true;
 }
 
-bool admin_config_decode(
+bool admin_config_decode_prefix(
   const u8 *data,
   usize len,
-  admin_config_value *out
+  admin_config_value *out,
+  usize *consumed
 ) {
-  if (!data || !out || len < 3) return false;
+  if (!data || !out || !consumed || len < 3) return false;
 
   admin_config_type expected;
   if (!admin_config_key_type(data[0], &expected) || data[1] != expected)
     return false;
 
   admin_config_value value = {.key = data[0], .type = expected};
+  usize entry_len;
   switch (expected) {
   case AC_STRING: {
     u8 string_len = data[2];
     if (
-      string_len == 0 || len != (usize) 3 + string_len ||
+      string_len == 0 || len < (usize) 3 + string_len ||
       memchr(data + 3, '\0', string_len) != NULL
     ) return false;
     memcpy(value.value.string, data + 3, string_len);
     value.value.string[string_len] = '\0';
+    entry_len = 3 + string_len;
     break;
   }
   case AC_U32: {
-    if (len != 6) return false;
+    if (len < 6) return false;
     u32 network;
     memcpy(&network, data + 2, sizeof network);
     value.value.number = ntohl(network);
+    entry_len = 6;
     break;
   }
   case AC_BOOL:
-    if (len != 3 || data[2] > 1) return false;
+    if (data[2] > 1) return false;
     value.value.boolean = data[2] == 1;
+    entry_len = 3;
     break;
   default:
     return false;
   }
 
+  *out = value;
+  *consumed = entry_len;
+  return true;
+}
+
+bool admin_config_decode(
+  const u8 *data,
+  usize len,
+  admin_config_value *out
+) {
+  if (!out) return false;
+  admin_config_value value;
+  usize consumed;
+  if (
+    !admin_config_decode_prefix(data, len, &value, &consumed) || consumed != len
+  )
+    return false;
   *out = value;
   return true;
 }

@@ -377,11 +377,23 @@ START_TEST(test_config_response_validation) {
   get.data = (u8 *) valid;
   get.status = AR_BAD_REQUEST;
   ck_assert(!res_get_config(&get, &value));
+  const u8 trailing[] = {AC_LOG_ENABLED, AC_BOOL, 1, 0};
+  get.data = (u8 *) trailing;
+  get.dlen = sizeof trailing;
+  get.status = AR_SUCCESS;
+  ck_assert(!res_get_config(&get, &value));
 
   client_response set = {.method = AM_SET_CONFIG, .status = AR_SUCCESS};
   ck_assert(res_set_config(&set));
   set.dlen = 1;
   ck_assert(!res_set_config(&set));
+
+  client_response batch = {
+    .method = AM_SET_CONFIG_BATCH, .status = AR_SUCCESS
+  };
+  ck_assert(res_set_config_batch(&batch));
+  batch.status = AR_BAD_REQUEST;
+  ck_assert(!res_set_config_batch(&batch));
 }
 END_TEST
 
@@ -394,7 +406,8 @@ START_TEST(test_config_responses_update_client_state) {
   };
   response_write(AM_GET_CONFIG, AR_SUCCESS, body, sizeof body);
   response_write(AM_SET_CONFIG, AR_SUCCESS, NULL, 0);
-  for (unsigned i = 0; i < 4; i++) ck_assert(cl_select(cli));
+  response_write(AM_SET_CONFIG_BATCH, AR_SUCCESS, NULL, 0);
+  for (unsigned i = 0; i < 5; i++) ck_assert(cl_select(cli));
 
   ck_assert(res_handle_responses(cli, &state));
   ck_assert(state.has_config_value);

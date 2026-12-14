@@ -61,3 +61,36 @@ bool req_set_config(client *cli, const admin_config_value *value) {
   if (!success) free(req.data);
   return success;
 }
+
+bool req_set_config_batch(
+  client *cli, const admin_config_value *values, usize count
+) {
+  if (!cli || !values || count == 0 || count > ADMIN_CONFIG_KEY_COUNT)
+    return false;
+
+  u8 body[ADMIN_CONFIG_BATCH_MAX_WIRE_SIZE];
+  body[0] = (u8) count;
+  usize len = 1;
+  u32 seen = 0;
+  for (usize i = 0; i < count; i++) {
+    usize entry_len;
+    if (
+      !admin_config_encode(
+        &values[i], body + len, sizeof body - len, &entry_len
+      )
+    ) return false;
+
+    u32 key_bit = 1u << values[i].key;
+    if (seen & key_bit) return false;
+    seen |= key_bit;
+    len += entry_len;
+  }
+
+  client_request req;
+  u8 *data = _req_init(&req, AM_SET_CONFIG_BATCH, (u32) len);
+  memcpy(data, body, len);
+
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}

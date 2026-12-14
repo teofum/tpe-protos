@@ -96,6 +96,7 @@ METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
 0x01    LOGS          MONITOR       Trae logs del servidor (accesos, sesiones)
 0x03    GET CONFIG    ADMIN         Trae la configuración del servidor
 0x04    SET CONFIG    ADMIN         Modifica la configuración del servidor
+0x05    SET CONFIG BATCH  ADMIN     Modifica varias claves de forma atómica
 0x10    LIST USERS    MONITOR       Trae la lista de usuarios
 0x11    CREATE USER   ADMIN         Registra un nuevo usuario
 0x12    PASSWD USER   ADMIN         Cambia la contraseña de un usuario
@@ -186,3 +187,16 @@ SET CONFIG valida el cambio completo antes de aplicarlo. Las direcciones y
 puertos de escucha pueden leerse, pero no modificarse después del arranque;
 intentarlo devuelve BAD_REQUEST. Las modificaciones son en memoria y no se
 guardan automáticamente en el archivo de configuración.
+
+|- 0x05 SET CONFIG BATCH ----------------------------------------------------|
+
+REQUEST DATA: COUNT (1 byte) seguido de COUNT entradas KEY | TYPE | VALUE,
+codificadas exactamente como en SET CONFIG. COUNT DEBE estar entre 1 y 11;
+cada KEY puede aparecer una sola vez. DLEN DEBE terminar justo al final de la
+última entrada. En SUCCESS, RESPONSE DATA está vacío.
+
+El servidor toma una copia de la configuración vigente, aplica todas las
+entradas a esa copia y la valida una sola vez. Si cualquier entrada es inválida
+o intenta cambiar una dirección o puerto de escucha después del arranque,
+responde BAD_REQUEST y no cambia ninguna clave. La operación no guarda los
+cambios en el archivo de configuración.
