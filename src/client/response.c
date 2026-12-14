@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,7 +21,7 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   u64 *res_u64 = (u64 *) res->data;
 
   // Deserialize
-  data->total_sessions = ntohll(res_u64[0]);
+  data->total_sessions++; //= ntohll(res_u64[0]);
   data->current_sessions = ntohll(res_u64[1]);
   data->max_sessions = ntohll(res_u64[2]);
   data->relayed_bytes_c2r = ntohll(res_u64[3]);
@@ -41,6 +42,7 @@ static response_handler _dispatch[256] = {
 /* -- Error handler --------------------------------------------------------- */
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
+  cs->error = "Error response from server";
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }
@@ -59,6 +61,7 @@ bool res_handle_responses(client *cli, cs_client *cs) {
     if (!handler) {
       // Unhandled method, this could be a server bug or missing handler
       // What to do here?
+      cs->error = "Unhandled response from server";
       return false;
     }
     handler(&res, cli, cs);
