@@ -58,8 +58,8 @@ e2e:
 
 # Run server, admin client and random SOCKS traffic in the docker container
 # Locally: make all && .script/stats_demo.sh
-stats: $(SERVER) $(CLIENT)
-	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash .script/stats_demo.sh
+stats:
+	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
 
 build_tests: $(TEST_BINARIES)
 
