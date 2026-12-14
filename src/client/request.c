@@ -1,3 +1,5 @@
+#include <arpa/inet.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <client/client.h>
@@ -21,9 +23,11 @@ static u8 *_req_init(client_request *req, admin_method method, u32 dlen) {
   return req->data + REQUEST_HEADER_SIZE;
 }
 
-client_request req_stats() {
+bool req_stats(client *cli) {
   client_request req;
   _req_init(&req, AM_STATS, 0);
 
-  return req;
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
 }

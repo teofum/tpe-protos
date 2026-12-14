@@ -3,6 +3,6 @@
 
 #include <client/client.h>
 
-client_request req_stats();
+bool req_stats(client *cli);
 
 #endif
