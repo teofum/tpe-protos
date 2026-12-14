@@ -29,6 +29,11 @@ typedef struct cs_stats_data {
 
 typedef struct cs_stats {
   cs_stats_data data;
+
+  u32 r2c_history[128];
+  u32 c2r_history[128];
+  usize history_read, history_write;
+
   u32 timer, interval;
 } cs_stats;
 
