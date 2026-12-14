@@ -121,10 +121,10 @@ START_TEST(test_capture_and_round_trip_all_settings) {
   strcpy(settings.log_path, "  logs/#=\"access\"\\latest.log \t ");
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   ck_assert_int_eq(
-    auth_add_user(" alice:one ", " secret:#=\\\"\n\r\t "),
+    auth_add_user(" alice:one ", " secret:#=\\\"\n\r\t ", ROLE_ADMIN),
     AUTH_SUCCESS
   );
-  ck_assert_int_eq(auth_add_user("bob", "second"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "second", ROLE_MONITOR), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   config_file_error error = {.line = 10, .key = "stale", .system_errno = EIO};
 
@@ -153,20 +153,20 @@ START_TEST(test_empty_user_store_round_trip) {
 END_TEST
 
 START_TEST(test_capture_owns_settings_and_users) {
-  ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "original", ROLE_USER), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   server_config settings = config_get();
   settings.relay_timeout_seconds++;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   ck_assert_int_eq(auth_update_password("alice", "replacement"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_add_user("bob", "new"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "new", ROLE_USER), AUTH_SUCCESS);
   auth_shutdown();
   auth_init();
 
   _assert_save_ok(destination, &captured, NULL);
   config_file_data loaded = _load_saved(destination);
   _assert_data_eq(&captured, &loaded);
-  ck_assert_str_eq(loaded.users.users[0].password, "original");
+  ck_assert_str_eq(loaded.users.users[0].data.password, "original");
   ck_assert_uint_eq(loaded.users.count, 1);
   ck_assert_uint_eq(
     loaded.settings.relay_timeout_seconds,
@@ -178,7 +178,7 @@ START_TEST(test_capture_owns_settings_and_users) {
 END_TEST
 
 START_TEST(test_runtime_updates_require_explicit_save) {
-  ck_assert_int_eq(auth_add_user("alice", "original"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "original", ROLE_USER), AUTH_SUCCESS);
   config_file_data first = config_file_capture();
   _assert_save_ok(destination, &first, NULL);
   config_finish_startup();
@@ -257,7 +257,7 @@ START_TEST(test_all_credential_bytes_roundtrip) {
   }
   username[AUTH_MAX_CREDENTIAL_LENGTH] = '\0';
   password[AUTH_MAX_CREDENTIAL_LENGTH] = '\0';
-  ck_assert_int_eq(auth_add_user(username, password), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user(username, password, ROLE_ADMIN), AUTH_SUCCESS);
   server_config settings = config_get();
   memset(settings.log_path, ' ', sizeof(settings.log_path) - 1);
   settings.log_path[sizeof(settings.log_path) - 1] = '\0';
@@ -272,9 +272,12 @@ START_TEST(test_all_credential_bytes_roundtrip) {
 END_TEST
 
 START_TEST(test_save_preserves_snapshot_order) {
-  ck_assert_int_eq(auth_add_user("charlie", "c-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_add_user("alice", "a-pass"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_add_user("bob", "b-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(
+    auth_add_user("charlie", "c-pass", ROLE_ADMIN),
+    AUTH_SUCCESS
+  );
+  ck_assert_int_eq(auth_add_user("alice", "a-pass", ROLE_USER), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "b-pass", ROLE_MONITOR), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
 
   _assert_save_ok(destination, &captured, NULL);
@@ -286,9 +289,9 @@ START_TEST(test_save_preserves_snapshot_order) {
   char text[4096] = {0};
   ck_assert_uint_gt(fread(text, 1, sizeof(text) - 1, file), 0);
   ck_assert_int_eq(fclose(file), 0);
-  char *alice = strstr(text, "user=alice:a-pass\n");
-  char *bob = strstr(text, "user=bob:b-pass\n");
-  char *charlie = strstr(text, "user=charlie:c-pass\n");
+  char *alice = strstr(text, "user=alice:a-pass:USER\n");
+  char *bob = strstr(text, "user=bob:b-pass:MONITOR\n");
+  char *charlie = strstr(text, "user=charlie:c-pass:ADMIN\n");
   ck_assert_ptr_nonnull(alice);
   ck_assert_ptr_nonnull(bob);
   ck_assert_ptr_nonnull(charlie);
@@ -299,8 +302,8 @@ END_TEST
 
 START_TEST(test_invalid_settings_preserve_destination) {
   _write_original();
-  ck_assert_int_eq(auth_add_user("alice", "secret"), AUTH_SUCCESS);
-  ck_assert_int_eq(auth_add_user("bob", "other"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("alice", "secret", ROLE_USER), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("bob", "other", ROLE_USER), AUTH_SUCCESS);
   config_file_data captured = config_file_capture();
   captured.settings.socks_port = 0;
   config_file_error error;
@@ -336,6 +339,24 @@ START_TEST(test_invalid_arguments_preserve_destination) {
   actual_status = config_save_file(destination, &captured, NULL);
   ck_assert_int_eq(actual_status, CONFIG_FILE_INVALID_ARGUMENT);
   captured.users.count = 0;
+  _assert_original();
+  config_file_free(&captured);
+}
+END_TEST
+
+START_TEST(test_invalid_role_preserves_destination) {
+  _write_original();
+  ck_assert_int_eq(auth_add_user("alice", "secret", ROLE_USER), AUTH_SUCCESS);
+  config_file_data captured = config_file_capture();
+  captured.users.users[0].data.role = (auth_role) 7;
+  config_file_error error;
+  ck_assert_int_eq(
+    config_save_file(destination, &captured, &error),
+    CONFIG_FILE_INVALID_VALUE
+  );
+  ck_assert_uint_eq(error.line, 0);
+  ck_assert_int_eq(error.system_errno, 0);
+  ck_assert_str_eq(error.key, "");
   _assert_original();
   config_file_free(&captured);
 }
@@ -501,6 +522,7 @@ static Suite *_config_save_suite() {
   tcase_add_test(tc, test_save_preserves_snapshot_order);
   tcase_add_test(tc, test_invalid_settings_preserve_destination);
   tcase_add_test(tc, test_invalid_arguments_preserve_destination);
+  tcase_add_test(tc, test_invalid_role_preserves_destination);
   tcase_add_test(tc, test_missing_parent_directory);
   tcase_add_test(tc, test_rename_failure_cleans_temporary_file);
   tcase_add_test(tc, test_unwritable_directory_preserves_destination);

@@ -9,7 +9,7 @@
 #include <shared/stm.h>
 #include <shared/types.h>
 
-#define get_session(key) ((socks_session *) key->data)
+#define get_session(key) ((socks_session *)key->data)
 
 #define SOCKS_VER 0x05 // SOCKS protocol version
 #define AUTH_VER 0x01  // Username/Password auth version
@@ -17,6 +17,8 @@
 #define IPV4_LEN 4
 #define IPV6_LEN 16
 #define SOCKS_FQDN_CAPACITY 256u
+
+/* -- Types ----------------------------------------------------------------- */
 
 typedef enum {
   S5A_NONE = 0x00,
@@ -111,6 +113,8 @@ typedef struct {
   u64 bytes_remote_to_client;
 } socks_access_info;
 
+/* -- Session --------------------------------------------------------------- */
+
 struct socks_session {
   i32 client_fd, remote_fd; // Sockets
   u8 registered_fds;        // Registered with the selector; teardown at zero
@@ -160,12 +164,16 @@ static inline bool session_is_authenticated(const socks_session *session) {
   return session->access.auth_result == AUTH_SUCCESS;
 }
 
+/* -- Session API ----------------------------------------------------------- */
+
 bool session_add_remote(
   socks_session *session,
   fd_selector s,
   i32 remote_fd,
   fd_interest interest
 );
+
+/* -- Server API ------------------------------------------------------------ */
 
 /** Start the nonblocking SOCKS listener from the initialized config store.
  * IPv4/IPv6 literals are supported. On failure no listener is retained and
