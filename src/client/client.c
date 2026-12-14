@@ -51,6 +51,7 @@ struct client {
   fd_selector s;
   i32 fd;
   buffer in, out;
+  usize hs_recvd;
 
   char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
   char passwd[AUTH_MAX_CREDENTIAL_LENGTH + 1];
@@ -241,20 +242,27 @@ static void _recv_response_data(client *cli) {
 
 static void _handshake_recv(client *cli) {
   // Receive auth response
-  isize total_recvd = 0;
-  while (total_recvd < 6) {
-    isize recvd = bp_recv(&cli->in, cli->fd);
-    if (recvd == -1) assert(false);
-    if (recvd == 0) assert(false);
-    total_recvd += recvd;
+  isize recvd = bp_recv(&cli->in, cli->fd);
+  if (recvd == -1) {
+    if (errno == EAGAIN || errno == EWOULDBLOCK) return;
+    cli->error = safe_strdup(strerror(errno));
+    cl_disconnect(cli);
+  } else if (recvd == 0) {
+    cli->error = safe_strdup("Unexpected EOF; truncated server response");
+    cl_disconnect(cli);
   }
+  cli->hs_recvd += recvd;
+  if (cli->hs_recvd < 6) return;
 
   usize avail;
   u8 *read_ptr = buffer_read_ptr(&cli->in, &avail);
   assert(avail >= 6);
 
   i32 res = memcmp(read_ptr, admin_magic, ADMIN_MAGIC_LEN);
-  assert(res == 0);
+  if (res != 0) {
+    cli->error = safe_strdup("Unrecognized handshake response");
+    cl_disconnect(cli);
+  }
 
   cli->status = (admin_status) read_ptr[ADMIN_MAGIC_LEN];
   cli->role = (auth_role) read_ptr[ADMIN_MAGIC_LEN + 1];
@@ -367,6 +375,7 @@ static void client_close_handler(selector_key *key) {
   memset(cli->res_buffer, 0, sizeof(cli->res_buffer));
   memset(cli->req_buffer, 0, sizeof(cli->req_buffer));
 
+  cli->hs_recvd = 0;
   cli->role = 0;
   cli->state = CS_DISCONNECTED;
 }
