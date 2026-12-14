@@ -185,7 +185,7 @@ static bool _queue_response(client *cli) {
 }
 
 static void _recv_response_data(client *cli) {
-  if (cli->res_read == (cli->res_write + 1) % REQUEST_BUF_SIZE) {
+  if (cli->res_read == (cli->res_write + 1) % RESPONSE_BUF_SIZE) {
     selector_clear_interest(cli->s, cli->fd, OP_READ);
     return;
   }
