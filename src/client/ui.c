@@ -369,7 +369,7 @@ static bool _ui_textinput_impl(
         buf->len--;
       }
     } else if (isprint(_char)) {
-      if (buf->cur < buf->cap) {
+      if (buf->len < buf->cap) {
         if (buf->cur < buf->len) {
           char *at_cur = buf->buf + buf->cur;
           usize len = buf->len - buf->cur;
