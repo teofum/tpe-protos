@@ -21,6 +21,35 @@ typedef struct {
     } types[0];                                                                \
   }
 
+#define cb_init(cb, capacity)                                                  \
+  _cb_base_init(&(cb)->_cb, (capacity), sizeof((cb)->types->el_t))
+
+#define cb_free(cb) _cb_base_free(&(cb)->_cb)
+
+#define cb_pop(cb) _cb_base_pop(&(cb)->_cb)
+
+#define cb_append(cb, data)                                                    \
+  ({                                                                           \
+    typeof((cb)->types->el_ptr_t) _data = (data);                              \
+    _cb_base_append(&(cb)->_cb, _data);                                        \
+  })
+
+#define cb_append_val(cb, value)                                               \
+  ({                                                                           \
+    typeof((cb)->types->el_t) _value = (value);                                \
+    _cb_base_append(&(cb)->_cb, &_value);                                      \
+  })
+
+#define cb_peek(cb, offset)                                                    \
+  ((typeof((cb)->types->el_ptr_t)) _cb_base_peek(&(cb)->_cb, (offset)))
+
+#define cb_peek_back(cb, offset)                                               \
+  ((typeof((cb)->types->el_ptr_t)) _cb_base_peek_back(&(cb)->_cb, (offset)))
+
+#define cb_empty(cb) _cb_base_empty(&(cb)->_cb)
+
+#define cb_full(cb) _cb_base_full(&(cb)->_cb)
+
 void _cb_base_init(_cb_base *cb, usize capacity, usize el_size);
 void _cb_base_free(_cb_base *cb);
 
