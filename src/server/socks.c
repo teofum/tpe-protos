@@ -165,20 +165,25 @@ static const state_def session_states[N_SOCKS_STATES] = {
 
 /* -- Session lifecycle ----------------------------------------------------- */
 
+static i32
+_compare_session_id(const socks_session *const *slot, const u64 *session_id) {
+  u64 id = (*slot)->access.session_id;
+  if (id < *session_id) return -1;
+  if (id > *session_id) return 1;
+  return 0;
+}
+
 static void session_list_add(socks_server *srv, socks_session *session) {
   da_push(&srv->sessions, &session);
 }
 
 static void session_list_remove(socks_server *srv, socks_session *session) {
-  usize size = da_size(&srv->sessions);
-  for (usize i = 0; i < size; i++) {
-    socks_session **slot = da_get(&srv->sessions, i);
-    if (slot && *slot == session) {
-      da_remove_unordered(&srv->sessions, i);
-      return;
-    }
-  }
-  assert(false); // Session was not tracked
+  u64 id = session->access.session_id;
+  usize index = da_bsearch(&srv->sessions, &id, _compare_session_id);
+  assert(index < da_size(&srv->sessions));
+  socks_session **slot = da_get(&srv->sessions, index);
+  assert(slot != NULL && *slot == session);
+  da_remove(&srv->sessions, index);
 }
 
 static void session_destroy(socks_session *ses) {
@@ -325,6 +330,11 @@ socks_server *socks_init(fd_selector s) {
 
 usize socks_session_count(socks_server *srv) {
   return srv ? da_size(&srv->sessions) : 0;
+}
+
+usize socks_session_lower_bound(socks_server *srv, u64 session_id) {
+  if (!srv) return 0;
+  return da_bsearch(&srv->sessions, &session_id, _compare_session_id);
 }
 
 socks_session *socks_session_at(socks_server *srv, usize index) {

@@ -177,8 +177,12 @@ void socks_shutdown(socks_server *srv);
 /** Number of active SOCKS sessions. */
 usize socks_session_count(socks_server *srv);
 
-/** Session at the given list index, or NULL if out of range. Order is
- * unspecified and may change as sessions are added or removed. */
+/** Index of the first session with ID >= session_id, or the session count if
+ * none. The session list is sorted by ascending session ID. */
+usize socks_session_lower_bound(socks_server *srv, u64 session_id);
+
+/** Session at the given list index, or NULL if out of range. Sessions are
+ * sorted by ascending session ID and shift as sessions are added or removed. */
 socks_session *socks_session_at(socks_server *srv, usize index);
 
 #endif

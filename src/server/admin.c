@@ -16,6 +16,7 @@
 struct admin_server {
   i32 passive_fd;
   fd_selector selector;
+  socks_server *socks;
 };
 
 /* -- Session handlers ------------------------------------------------------ */
@@ -115,7 +116,8 @@ static void session_destroy(admin_session *ses) {
   free(ses);
 }
 
-static admin_session *session_new(i32 client_fd, fd_selector s) {
+static admin_session *
+session_new(i32 client_fd, fd_selector s, admin_server *srv) {
   // Set the client socket to nonblocking
   if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
@@ -123,6 +125,7 @@ static admin_session *session_new(i32 client_fd, fd_selector s) {
   admin_session *session = new(admin_session);
   *session = (admin_session){
     .client_fd = client_fd,
+    .socks = srv ? srv->socks : NULL,
     .request_status = AR_SUCCESS,
     .stm = {
       .max_state = N_ADMIN_STATES - 1,
@@ -159,7 +162,7 @@ static void passive_accept(selector_key *key) {
   if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
   // session_new takes ownership of client_fd, including registration failure.
-  session_new(client_fd, key->s);
+  session_new(client_fd, key->s, (admin_server *) key->data);
   return;
 
 on_error:
@@ -183,23 +186,31 @@ admin_server *admin_init(fd_selector s) {
     return NULL;
   }
 
+  // Create the server before the listener so passive_accept can reach it
+  admin_server *srv = new(admin_server);
+  *srv = (admin_server){
+    .passive_fd = -1,
+    .selector = s,
+  };
+
   // Initialize passive socket to accept connections
   i32 passive = init_passive(
     cfg.admin_address,
     cfg.admin_port,
     s,
     &passive_handler,
-    NULL
+    srv
   );
-  if (passive == -1) return NULL;
-
-  // Create the server
-  admin_server *srv = new(admin_server);
-  *srv = (admin_server){
-    .passive_fd = passive,
-    .selector = s,
-  };
+  if (passive == -1) {
+    free(srv);
+    return NULL;
+  }
+  srv->passive_fd = passive;
   return srv;
+}
+
+void admin_set_socks_server(admin_server *srv, socks_server *socks) {
+  if (srv) srv->socks = socks;
 }
 
 void admin_shutdown(admin_server *srv) {

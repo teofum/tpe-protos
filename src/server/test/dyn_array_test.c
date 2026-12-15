@@ -88,6 +88,27 @@ START_TEST(test_bsearch_pointer_elements) {
 }
 END_TEST
 
+START_TEST(test_remove_preserves_order) {
+  dyn_array(int) array;
+  da_init(&array);
+  int values[] = {1, 2, 3, 4};
+  for (usize i = 0; i < N(values); i++) { da_push(&array, &values[i]); }
+
+  da_remove(&array, 1);
+  ck_assert_uint_eq(da_size(&array), 3);
+  ck_assert_int_eq(*da_get(&array, 0), 1);
+  ck_assert_int_eq(*da_get(&array, 1), 3);
+  ck_assert_int_eq(*da_get(&array, 2), 4);
+
+  da_remove(&array, 0);
+  ck_assert_uint_eq(da_size(&array), 2);
+  ck_assert_int_eq(*da_get(&array, 0), 3);
+  ck_assert_int_eq(*da_get(&array, 1), 4);
+
+  da_free(&array);
+}
+END_TEST
+
 static Suite *_dyn_array_suite() {
   Suite *s = suite_create("dyn_array");
   TCase *tc = tcase_create("bsearch");
@@ -95,6 +116,7 @@ static Suite *_dyn_array_suite() {
   tcase_add_test(tc, test_bsearch_lower_bound);
   tcase_add_test(tc, test_bsearch_returns_first_duplicate);
   tcase_add_test(tc, test_bsearch_pointer_elements);
+  tcase_add_test(tc, test_remove_preserves_order);
   suite_add_tcase(s, tc);
   return s;
 }

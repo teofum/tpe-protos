@@ -89,7 +89,7 @@ void _da_base_remove(_da_base *da, usize i) {
   for (usize j = i + 1; j < da->size; j++) {
     usize j_offset = j * da->el_size;
     usize prev_offset = (j - 1) * da->el_size;
-    memcpy(da->data + j_offset, da->data + prev_offset, da->el_size);
+    memcpy(da->data + prev_offset, da->data + j_offset, da->el_size);
   }
   da->size--;
 }
