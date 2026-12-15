@@ -11,6 +11,7 @@
 #include "client_ui.h"
 
 #define HIST_BYTES_SCALE (1024 * 16)
+#define STATS_WINDOW_WIDTH 40
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -44,25 +45,25 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 13}, "Login");
+  ui_window((rect){0, 0, 50, 13}, "login");
   {
     ui_tabindex_update(ti);
 
     rect r = {0, 0, 0};
-    if (ui_textinput(r, "Username", &l->uname, ui_tabitem(ti, 0) && active))
+    if (ui_textinput(r, "username", &l->uname, ui_tabitem(ti, 0) && active))
       ui_tabindex_next(ti);
 
     r.y += 4;
-    if (ui_maskedinput(r, "Password", &l->passwd, ui_tabitem(ti, 1) && active))
+    if (ui_maskedinput(r, "password", &l->passwd, ui_tabitem(ti, 1) && active))
       ui_tabindex_next(ti);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
-    ret = ui_button((rect){-1, 0, 12}, "Log in", ui_tabitem(ti, 2) && active);
+    ret = ui_button((rect){-1, -1, 12}, "log in", ui_tabitem(ti, 2) && active);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
-    *quit = ui_button((rect){1, 0, 12}, "Exit", ui_tabitem(ti, 3) && active);
+    *quit = ui_button((rect){1, -1, 12}, "exit", ui_tabitem(ti, 3) && active);
   }
   ui_frame_end();
 
@@ -79,38 +80,66 @@ static u32 _get_history_r2c(void *data, usize i) {
   return cb_peek_back(hist, i)->r2c / HIST_BYTES_SCALE;
 }
 
+static void _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit) {
+  static const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+  usize i;
+  for (i = 0; i < 5 && bytes >= 1024 * 16; i++) bytes = bytes >> 10;
+  *out = bytes;
+  *out_unit = units[i];
+}
+
 void cui_stats(cs_stats *l) {
-  ui_frame_begin((rect){0, 0, 0, 24}, UI_FRAME_BORDER, (vec2i){0, 0});
-  ui_anchor(UI_END, UI_CENTER);
+  i16 w = STATS_WINDOW_WIDTH;
+
+  ui_frame_begin((rect){0, 0, 0, 20}, UI_FRAME_BORDER, (vec2i){0, 0});
   {
+    ui_text((rect){1, -1}, "┐     ┌");
+    ui_text((rect){2, -1}, "stats");
+    ui_anchor(UI_END, UI_CENTER);
+
+    ui_origin_next(UI_END, UI_START);
+    ui_hline(-1, 0, 0);
+    ui_text((rect){-w - 32, 0}, "client→remote");
+    ui_text((rect){-w - 18, 0}, "▲▼");
+    ui_text((rect){-w - 15, 0}, "remote→client");
+
     usize hlen = cb_len(&l->history);
-
-    ui_origin_next(UI_END, UI_START);
-    ui_hline(0, 0, 0);
-    ui_origin_next(UI_END, UI_START);
-    ui_text((rect){-32, 0}, "client⇢remote▲▼remote⇢client");
-
     ui_origin_next(UI_END, UI_END);
-    ui_histogram((rect){-30, -1, 0, 5}, hlen, &l->history, _get_history_c2r);
+    ui_histogram((rect){-w - 1, -1, 0, 5}, hlen, &l->history, _get_history_c2r);
     ui_origin_next(UI_END, UI_START);
-    ui_histogram((rect){-30, 1, 0, 5}, hlen, &l->history, _get_history_r2c);
+    ui_histogram((rect){-w - 1, 1, 0, 5}, hlen, &l->history, _get_history_r2c);
 
     ui_origin_next(UI_START, UI_CENTER);
-    ui_frame_begin((rect){-29, 0, 31, 20}, UI_FRAME_BORDER, (vec2i){2, 1});
+    ui_frame_begin((rect){-w, 0, w, 5}, UI_FRAME_BORDER, (vec2i){1, 0});
     ui_anchor(UI_START, UI_START);
     {
+      ui_text((rect){0, -1}, "┐        ┌");
+      ui_text((rect){1, -1}, "sessions");
+
       i16 y = 0;
-      ui_text((rect){0, y++}, "SESSIONS");
-      ui_text((rect){2, y++}, "Total: %lu", l->data.total_sessions);
-      ui_text((rect){2, y++}, "Current: %lu", l->data.current_sessions);
-      ui_text((rect){2, y++}, "Max: %lu", l->data.max_sessions);
-      y++;
-      ui_text((rect){0, y++}, "BYTES RELAYED");
-      ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
-      ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
+      ui_text((rect){0, y++}, "current: %3lu", l->data.current_sessions);
+      ui_text((rect){0, y++}, "max:     %3lu", l->data.max_sessions);
+      ui_text((rect){0, y++}, "total:   %3lu", l->data.total_sessions);
+
+      ui_text((rect){14, -1}, "┐            ┌");
+      ui_text((rect){15, -1}, "data relayed");
+
+      u64 number;
+      const char *unit;
+      y = 0;
+      _human_readable_bytes(l->data.relayed_bytes_c2r, &number, &unit);
+      ui_text((rect){14, y++}, "to remote: %6lu %s", number, unit);
+      _human_readable_bytes(l->data.relayed_bytes_r2c, &number, &unit);
+      ui_text((rect){14, y++}, "to client: %6lu %s", number, unit);
+
+      ui_anchor_next(UI_START, UI_CENTER);
+      ui_text((rect){-2, 0}, "┤");
     }
     ui_anchor(UI_END, UI_CENTER);
     ui_frame_end();
+
+    ui_anchor_next(UI_START, UI_CENTER);
+    ui_text((rect){-1, 0}, "├");
   }
   ui_anchor(UI_START, UI_START);
   ui_frame_end();

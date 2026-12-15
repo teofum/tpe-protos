@@ -61,6 +61,8 @@ void ui_anchor_next(ui_align halign, ui_align valign);
 void ui_origin(ui_align halign, ui_align valign);
 void ui_origin_next(ui_align halign, ui_align valign);
 
+vec2i ui_avail(vec2i origin);
+
 /* -- UI Drawing Primitives ------------------------------------------------- */
 
 void ui_hline(i16 x0, i16 y0, i16 w);

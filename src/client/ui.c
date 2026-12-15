@@ -62,9 +62,9 @@ static rect _align(
   rect c = _frame != NULL ? _frame->bounds : ui_screen_bounds();
 
   r.x += c.x;
-  if (hanchor != UI_START) r.x += hanchor == UI_CENTER ? c.w / 2 : c.w - 1;
+  if (hanchor != UI_START) r.x += hanchor == UI_CENTER ? c.w / 2 : c.w;
   r.y += c.y;
-  if (vanchor != UI_START) r.y += vanchor == UI_CENTER ? c.h / 2 : c.h - 1;
+  if (vanchor != UI_START) r.y += vanchor == UI_CENTER ? c.h / 2 : c.h;
 
   if (r.w <= 0) r.w += horigin == UI_END ? (r.x - c.x) + 1 : c.w - (r.x - c.x);
   if (r.h <= 0) r.h += vorigin == UI_END ? (r.y - c.y) + 1 : c.h - (r.y - c.y);
@@ -216,6 +216,18 @@ void ui_origin_next(ui_align halign, ui_align valign) {
   _vorigin_t = valign;
 }
 
+vec2i ui_avail(vec2i v) {
+  rect c = _frame != NULL ? _frame->bounds : ui_screen_bounds();
+
+  if (_hanchor_t != UI_START) v.x += _hanchor_t == UI_CENTER ? c.w / 2 : c.w;
+  if (_vanchor_t != UI_START) v.y += _vanchor_t == UI_CENTER ? c.h / 2 : c.h;
+
+  v.y = _horigin_t == UI_END ? v.x + 1 : c.w - v.x;
+  v.y = _vorigin_t == UI_END ? v.y + 1 : c.h - v.y;
+
+  return v;
+}
+
 /* -- UI Drawing Primitives ------------------------------------------------- */
 
 void ui_hline(i16 x0, i16 y0, i16 w) {
@@ -278,9 +290,9 @@ void ui_window(rect r, const char *title) {
     // mvaddch(titlebar.y, titlebar.x + 1, ACS_RTEE);
     // mvaddch(titlebar.y, titlebar.x + 4 + strlen(title), ACS_LTEE);
 
-    attr_set(A_NORMAL, COLOR_WHITE + 16, NULL);
+    // attr_set(A_NORMAL, COLOR_WHITE + 16, NULL);
     move(titlebar.y, titlebar.x + 2);
-    printw(" %s ", title);
+    printw("┐%s┌", title);
   }
 }
 
