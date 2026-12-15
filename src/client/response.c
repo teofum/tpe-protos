@@ -37,7 +37,7 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   // Calculate deltas for history
   cs_stats_data *prev_data = &cs->stats.data;
   u64 delta_c2r = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r;
-  u64 delta_r2c = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r;
+  u64 delta_r2c = new_data.relayed_bytes_r2c - prev_data->relayed_bytes_r2c;
 
   // Adjust for elapsed time to get actual bytes/second
   u64 interval = timer_get_interval(&cs->stats.timer);
