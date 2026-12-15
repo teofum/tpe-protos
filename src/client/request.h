@@ -6,6 +6,7 @@
 
 bool req_stats(client *cli);
 bool req_get_config(client *cli, admin_config_key key);
+bool req_get_config_batch(client *cli);
 bool req_set_config(client *cli, const admin_config_value *value);
 /** Queue one atomic update of 1..ADMIN_CONFIG_KEY_COUNT distinct keys. */
 bool req_set_config_batch(

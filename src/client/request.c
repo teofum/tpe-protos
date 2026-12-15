@@ -46,6 +46,16 @@ bool req_get_config(client *cli, admin_config_key key) {
   return success;
 }
 
+bool req_get_config_batch(client *cli) {
+  if (!cli) return false;
+  client_request req;
+  _req_init(&req, AM_GET_CONFIG_BATCH, 0);
+
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}
+
 bool req_set_config(client *cli, const admin_config_value *value) {
   if (!cli || !value) return false;
 

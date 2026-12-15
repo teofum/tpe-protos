@@ -338,6 +338,13 @@ START_TEST(test_get_and_set_config_wire_requests) {
   ck_assert_uint_eq(got, sizeof get_expected);
   ck_assert_mem_eq(received, get_expected, got);
 
+  ck_assert(req_get_config_batch(cli));
+  ck_assert(cl_select(cli));
+  got = server_drain(received, sizeof received);
+  const u8 get_batch_expected[] = {AM_GET_CONFIG_BATCH, 0, 0, 0, 0};
+  ck_assert_uint_eq(got, sizeof get_batch_expected);
+  ck_assert_mem_eq(received, get_batch_expected, got);
+
   admin_config_value value = {
     .key = AC_LOG_PATH, .type = AC_STRING, .value.string = "new.log"
   };
@@ -358,6 +365,7 @@ END_TEST
 START_TEST(test_invalid_config_request_is_not_queued) {
   client *cli = client_ready();
   ck_assert(!req_get_config(cli, 0xFF));
+  ck_assert(!req_get_config(cli, 0x01));
   ck_assert(!req_get_config(cli, 0x100));
 
   admin_config_value value = {
@@ -366,7 +374,7 @@ START_TEST(test_invalid_config_request_is_not_queued) {
   ck_assert(!req_set_config(cli, &value));
   value.key = 0x100;
   value.type = AC_STRING;
-  strcpy(value.value.string, "path");
+  memcpy(value.value.string, "path", sizeof "path");
   ck_assert(!req_set_config(cli, &value));
   u8 received[16];
   ck_assert_uint_eq(server_drain(received, sizeof received), 0);
