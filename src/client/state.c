@@ -1,11 +1,13 @@
 #include <shared/circular_buffer.h>
 #include <shared/mem.h>
+#include <shared/timer.h>
 
 #include "state.h"
 
 #define LOGIN_UI_ITEMS 4
 
-#define STATS_INTERVAL 2000
+#define STATS_INTERVAL_DEFAULT 2000
+#define STATS_HISTORY_SIZE 256
 
 static void _init_login(cs_login *login) {
   ui_textbuf_init(&login->uname, AUTH_MAX_CREDENTIAL_LENGTH);
@@ -19,8 +21,13 @@ static void _destroy_login(cs_login *login) {
 }
 
 static void _init_stats(cs_stats *stats) {
-  timer_init(&stats->timer, STATS_INTERVAL, TIMER_ENABLED);
-  cb_init(&stats->history, 256);
+  timer_init(&stats->timer, STATS_INTERVAL_DEFAULT, TIMER_ENABLED);
+  cb_init(&stats->history, STATS_HISTORY_SIZE);
+}
+
+static void _destroy_stats(cs_stats *stats) {
+  timer_set_mode(&stats->timer, TIMER_DISABLED);
+  cb_free(&stats->history);
 }
 
 cs_client *cs_init() {
@@ -36,6 +43,7 @@ void cs_destroy(cs_client *cs) {
   if (!cs) return;
 
   _destroy_login(&cs->login);
+  _destroy_stats(&cs->stats);
 
   free(cs);
 }
