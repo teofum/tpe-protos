@@ -372,6 +372,8 @@ selector_status selector_unregister_fd(fd_selector s, const int fd) {
 
   item->interest = OP_NOOP;
   items_update_fdset_for_fd(s, item);
+  FD_CLR(fd, &s->slave_r);
+  FD_CLR(fd, &s->slave_w);
 
   memset(item, 0x00, sizeof(*item));
   item_init(item);
@@ -460,30 +462,32 @@ static void handle_iteration(fd_selector s) {
 
   for (int i = 0; i <= n; i++) {
     struct item *item = s->fds + i;
-    if (ITEM_USED(item)) {
-      key.fd = item->fd;
-      key.data = item->data;
-      if (FD_ISSET(item->fd, &s->slave_r)) {
-        if (OP_READ & item->interest) {
-          if (0 == item->handler->handle_read) {
-            assert(("OP_READ arrived but no handler. bug!" == 0));
-          } else {
-            item->handler->handle_read(&key);
-          }
-        }
+    if (!ITEM_USED(item)) { continue; }
+
+    key.fd = i;
+    key.data = item->data;
+    if (FD_ISSET(i, &s->slave_r) && (OP_READ & item->interest)) {
+      if (item->handler->handle_read == 0) {
+        assert(("OP_READ arrived but no handler. bug!" == 0));
+      } else {
+        item->handler->handle_read(&key);
       }
-      if (FD_ISSET(item->fd, &s->slave_w)) {
-        if (OP_WRITE & item->interest) {
-          if (0 == item->handler->handle_write) {
-            assert(("OP_WRITE arrived but no handler. bug!" == 0));
-          } else {
-            item->handler->handle_write(&key);
-          }
-        }
+    }
+
+    // handle_read puede haber cerrado el fd, por lo que hay que volver a
+    // chequear si sigue en uso
+    if (!ITEM_USED(item)) { continue; }
+
+    if (FD_ISSET(i, &s->slave_w) && (OP_WRITE & item->interest)) {
+      if (item->handler->handle_write == 0) {
+        assert(("OP_WRITE arrived but no handler. bug!" == 0));
+      } else {
+        item->handler->handle_write(&key);
       }
     }
   }
 }
+
 
 static void handle_block_notifications(fd_selector s) {
   struct selector_key key = {
