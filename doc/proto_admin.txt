@@ -225,7 +225,9 @@ REQUEST DATA
 | 8    |
 +------+
 
-- ID: ID de la sesión a terminar.
+- ID: ID de la sesión a terminar. Si la sesión no existe el servidor DEBE
+  retornar 0x00 SUCCESS y no hacer nada. Si el valor es 0 DEBE responder con
+  BAD_REQUEST.
 
 RESPONSE DATA
 No lleva datos.
