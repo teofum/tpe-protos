@@ -5,9 +5,6 @@
 
 #include <shared/types.h>
 
-wchar_t _braille(u8 dots); // REMOVE THIS
-#define BRAILLE(dots) ((wchar_t[]) {_braille((dots)), 0})
-
 /* -- Types ----------------------------------------------------------------- */
 
 typedef struct vec2i {
@@ -64,6 +61,12 @@ void ui_anchor_next(ui_align halign, ui_align valign);
 void ui_origin(ui_align halign, ui_align valign);
 void ui_origin_next(ui_align halign, ui_align valign);
 
+/* -- UI Drawing Primitives ------------------------------------------------- */
+
+void ui_hline(i16 x0, i16 y0, i16 w);
+void ui_vline(i16 x0, i16 y0, i16 h);
+void ui_rect(rect r);
+
 /* -- UI Widgets ------------------------------------------------------------ */
 
 void ui_frame_begin(rect r, ui_frame_style style, vec2i padding);
@@ -78,5 +81,12 @@ bool ui_button(rect r, const char *label, bool active);
 
 bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active);
 bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active);
+
+void ui_histogram(
+  rect r,
+  usize data_len,
+  void *data,
+  u32 (*getter)(void *, usize)
+);
 
 #endif

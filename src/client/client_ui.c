@@ -2,13 +2,15 @@
 #include <stdbool.h>
 #include <wchar.h>
 
+#include <client/client.h>
 #include <client/state.h>
 #include <client/ui.h>
+#include <shared/circular_buffer.h>
+#include <shared/types.h>
 
-#include "client/client.h"
 #include "client_ui.h"
-#include "shared/circular_buffer.h"
-#include "shared/utils.h"
+
+#define HIST_BYTES_SCALE (1024 * 16)
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -67,51 +69,42 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
   return ret;
 }
 
+static u32 _get_history_c2r(void *data, usize i) {
+  cbuffer(cs_stats_history) *hist = data;
+  return cb_peek_back(hist, i)->c2r / HIST_BYTES_SCALE;
+}
+
+static u32 _get_history_r2c(void *data, usize i) {
+  cbuffer(cs_stats_history) *hist = data;
+  return cb_peek_back(hist, i)->r2c / HIST_BYTES_SCALE;
+}
+
 void cui_stats(cs_stats *l) {
-  i16 y = 0;
-  ui_text((rect){0, y++}, "SESSIONS");
-  ui_text((rect){2, y++}, "Total: %lu", l->data.total_sessions);
-  ui_text((rect){2, y++}, "Current: %lu", l->data.current_sessions);
-  ui_text((rect){2, y++}, "Max: %lu", l->data.max_sessions);
-  y++;
-  ui_text((rect){0, y++}, "BYTES RELAYED");
-  ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
-  ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
+  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){0, 0});
+  {
+    i16 y = 0;
+    ui_text((rect){0, y++}, "SESSIONS");
+    ui_text((rect){2, y++}, "Total: %lu", l->data.total_sessions);
+    ui_text((rect){2, y++}, "Current: %lu", l->data.current_sessions);
+    ui_text((rect){2, y++}, "Max: %lu", l->data.max_sessions);
+    y++;
+    ui_text((rect){0, y++}, "BYTES RELAYED");
+    ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
+    ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
 
-  ui_text((rect){0, y++}, "HISTORY");
-  usize history_len = cb_len(&l->history);
-  ui_text((rect){2, y++}, "len: %lu", history_len);
+    ui_anchor(UI_START, UI_CENTER);
+    {
+      usize hlen = cb_len(&l->history);
 
-  u32 col2 = 0;
-  i16 x = 70;
-  i16 y0 = 10;
-  i16 h = 5;
-  u32 scale_per_dot = 1024 * 16;
-  for_range(i, 0, history_len) {
-    cs_stats_history *hist = cb_peek_back(&l->history, i);
-    if (i % 2) {
-      u32 col1 = hist->c2r / scale_per_dot;
-      for_range(j, 0, h) {
-        i16 y = y0 - j;
-        u32 col1_dots = (1 << (min(col1 - min(col1, 4 * j), 4))) - 1;
-        u32 col2_dots = (1 << (min(col2 - min(col2, 4 * j), 4))) - 1;
-        u8 dots = col1_dots << 4 | col2_dots;
-        dots = reverse_bits_u8(dots);
-        mvaddwstr(y, x - i / 2, BRAILLE(dots));
-      }
-    } else {
-      col2 = hist->c2r / scale_per_dot;
-      if (i == history_len - 1) {
-        for_range(j, 0, h) {
-          i16 y = y0 - j;
-          u32 col2_dots = (1 << (min(col2 - min(col2, 4 * j), 4))) - 1;
-          u8 dots = col2_dots;
-          dots = reverse_bits_u8(dots);
-          mvaddwstr(y, x - i / 2, BRAILLE(dots));
-        }
-      }
+      ui_hline(0, 0, 0);
+      ui_origin_next(UI_END, UI_END);
+      ui_histogram((rect){60, -1, 32, 5}, hlen, &l->history, _get_history_c2r);
+      ui_origin_next(UI_END, UI_START);
+      ui_histogram((rect){60, 1, 32, 5}, hlen, &l->history, _get_history_r2c);
     }
+    ui_anchor(UI_START, UI_START);
   }
+  ui_frame_end();
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {

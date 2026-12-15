@@ -18,7 +18,7 @@
 #define R_URCORNER L"╮"
 #define R_LLCORNER L"╰"
 #define R_LRCORNER L"╯"
-// #define BRAILLE(dots) ((wchar_t[]){_braille((dots)), 0})
+#define BRAILLE(dots) ((wchar_t[]){_braille((dots)), 0})
 
 typedef struct ui_frame ui_frame;
 struct ui_frame {
@@ -47,7 +47,7 @@ static ui_align _vorigin_t = UI_START;
  * - Bits 0-3 map to the left column, top to bottom
  * - Bits 4-7 map to the right column, top to bottom
  */
-wchar_t _braille(u8 dots) {
+static wchar_t _braille(u8 dots) {
   return 0x2800u | ((dots) & 0x07u) | (((dots) & 0x08u) << 3) |
          (((dots) & 0x70u) >> 1) | ((dots) & 0x80u);
 }
@@ -214,6 +214,22 @@ void ui_origin(ui_align halign, ui_align valign) {
 void ui_origin_next(ui_align halign, ui_align valign) {
   _horigin_t = halign;
   _vorigin_t = valign;
+}
+
+/* -- UI Drawing Primitives ------------------------------------------------- */
+
+void ui_hline(i16 x0, i16 y0, i16 w) {
+  rect r = _align_default((rect){x0, y0, w, 1});
+  _hline(r.y, r.x, r.w);
+}
+
+void ui_vline(i16 x0, i16 y0, i16 h) {
+  rect r = _align_default((rect){x0, y0, 1, h});
+  _vline(r.y, r.x, r.h);
+}
+
+void ui_rect(rect r) {
+  _rect(_align_default(r));
 }
 
 /* -- Frames ---------------------------------------------------------------- */
@@ -408,4 +424,58 @@ bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
 
 bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active) {
   return _ui_textinput_impl(r, label, buf, active, '*');
+}
+
+/* -- Histogram ------------------------------------------------------------- */
+
+static void _hist_col_b(i16 y0, i16 h, i16 x, u32 lval, u32 rval) {
+  for_range(j, 0, h) {
+    i16 y = y0 - j;
+    u32 ldots = (1 << (min(lval - min(lval, 4 * j), 4))) - 1;
+    u32 rdots = (1 << (min(rval - min(rval, 4 * j), 4))) - 1;
+    u8 dots = ldots << 4 | rdots;
+    dots = reverse_bits_u8(dots);
+    mvaddwstr(y, x, BRAILLE(dots));
+  }
+}
+
+static void _hist_col_t(i16 y0, i16 h, i16 x, u32 lval, u32 rval) {
+  for_range(j, 0, h) {
+    i16 y = y0 + j;
+    u32 ldots = (1 << (min(lval - min(lval, 4 * j), 4))) - 1;
+    u32 rdots = (1 << (min(rval - min(rval, 4 * j), 4))) - 1;
+    u8 dots = rdots << 4 | ldots;
+    mvaddwstr(y, x, BRAILLE(dots));
+  }
+}
+
+void ui_histogram(
+  rect r,
+  usize data_len,
+  void *data,
+  u32 (*getter)(void *, usize)
+) {
+  bool top_aligned = _vorigin_t == UI_START;
+  bool left_aligned = _horigin_t == UI_START;
+  r = _align_default(r);
+  attr_set(A_NORMAL, COLOR_YELLOW, NULL);
+
+  void (*col_fn)(i16, i16, i16, u32, u32) =
+    top_aligned ? _hist_col_t : _hist_col_b;
+
+  i16 x0 = left_aligned ? r.x : r.x + r.w;
+  i16 y0 = top_aligned ? r.y : r.y + r.h;
+  i16 h = r.h;
+  u32 rval = 0;
+
+  data_len = min(data_len, r.w * 2);
+  for_range(i, 0, data_len) {
+    u32 x = left_aligned ? x0 + i / 2 : x0 - i / 2;
+    if (i % 2) {
+      col_fn(y0, h, x, getter(data, i), rval);
+    } else {
+      rval = getter(data, i);
+      if (i == data_len - 1) col_fn(y0, h, x, 0, rval);
+    }
+  }
 }

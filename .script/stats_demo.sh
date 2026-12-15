@@ -20,8 +20,8 @@ ADMIN_PORT="${ADMIN_PORT:-1081}"
 
 SIM_USER="${SIM_USER:-username}"
 SIM_PASS="${SIM_PASS:-password}"
-ADMIN_USER="${ADMIN_USER:-monitor}"
-ADMIN_PASS="${ADMIN_PASS:-monitor}"
+ADMIN_USER="${ADMIN_USER:-foo}"
+ADMIN_PASS="${ADMIN_PASS:-foo}"
 SIM_WORKERS="${SIM_WORKERS:-6}"
 
 for file in "$SERVER_BIN" "$CLIENT_BIN" "$SIMULATOR"; do
