@@ -6,10 +6,11 @@
 #include <client/state.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
+#include <shared/socks_types.h>
+#include <shared/timer.h>
 #include <shared/types.h>
 
 #include "client_ui.h"
-#include "shared/socks_types.h"
 
 #define HIST_SCALE (1024 * 8)
 #define STATS_WINDOW_WIDTH 42
@@ -126,8 +127,33 @@ void cui_stats(cs_stats *l) {
     ui_text((rect){1, -1}, "┐     ┌");
     ui_color_next(COLOR_WIN_TITLE);
     ui_text_a((rect){2, -1}, A_BOLD, "stats");
-    ui_anchor(UI_END, UI_CENTER);
 
+    // Timer interval adjust
+    u64 iv = timer_get_interval(&l->timer);
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-10, -1}, "┐       ┌");
+    ui_color_next(iv < STATS_TIMER_MAX ? COLOR_HIGHLIGHT : COLOR_DIM);
+    ui_text_a((rect){-3, -1}, iv < STATS_TIMER_MAX ? A_BOLD : A_NORMAL, "+");
+    ui_color_next(iv > STATS_TIMER_MIN ? COLOR_HIGHLIGHT : COLOR_DIM);
+    ui_text_a((rect){-9, -1}, iv > STATS_TIMER_MIN ? A_BOLD : A_NORMAL, "-");
+    ui_origin_next(UI_END, UI_START);
+    ui_text(
+      (rect){-4, -1},
+      "%lu%s",
+      iv >= 1000 ? iv / 1000 : iv,
+      iv >= 1000 ? "s " : "ms"
+    );
+
+    i32 c = ui_char();
+    if (iv > STATS_TIMER_MIN && c == '-') {
+      timer_set_interval(&l->timer, iv / 2);
+    } else if (iv < STATS_TIMER_MAX && c == '+') {
+      timer_set_interval(&l->timer, iv * 2);
+    }
+
+    // Relayed data histogram
+    ui_anchor(UI_END, UI_CENTER);
     ui_origin_next(UI_END, UI_START);
     ui_color_next(COLOR_WIN_BORDER);
     ui_hline(-1, 0, 0);
@@ -141,6 +167,7 @@ void cui_stats(cs_stats *l) {
     ui_origin_next(UI_END, UI_START);
     ui_histogram((rect){-w - 1, 1, 0, 0}, hlen, &l->history, _get_history_r2c);
 
+    // Basic stats window
     ui_origin_next(UI_START, UI_CENTER);
     ui_frame_begin((rect){-w, 0, w, 7}, UI_FRAME_BORDER, (vec2i){1, 0});
     ui_anchor(UI_START, UI_START);

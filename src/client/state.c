@@ -6,7 +6,7 @@
 
 #define LOGIN_UI_ITEMS 4
 
-#define STATS_INTERVAL_DEFAULT 2000
+#define STATS_TIMER_DEFAULT 1000
 #define STATS_HISTORY_SIZE 256
 
 static void _init_login(cs_login *login) {
@@ -21,7 +21,7 @@ static void _destroy_login(cs_login *login) {
 }
 
 static void _init_stats(cs_stats *stats) {
-  timer_init(&stats->timer, STATS_INTERVAL_DEFAULT, TIMER_ENABLED);
+  timer_init(&stats->timer, STATS_TIMER_DEFAULT, TIMER_ENABLED);
   cb_init(&stats->history, STATS_HISTORY_SIZE);
 }
 

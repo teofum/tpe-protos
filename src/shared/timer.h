@@ -25,6 +25,9 @@ void timer_init(timer *t, u64 interval_ms, timer_mode mode);
 /* Sets the timer interval in milliseconds. */
 void timer_set_interval(timer *t, u64 interval_ms);
 
+/* Gets the timer interval in milliseconds. */
+u64 timer_get_interval(timer *t);
+
 /* Sets the timer mode. */
 void timer_set_mode(timer *t, timer_mode mode);
 

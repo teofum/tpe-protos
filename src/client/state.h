@@ -8,6 +8,9 @@
 #include <shared/timer.h>
 #include <shared/types.h>
 
+#define STATS_TIMER_MIN 125
+#define STATS_TIMER_MAX 8000
+
 /* -- UI state -------------------------------------------------------------- */
 
 typedef struct cs_login {
