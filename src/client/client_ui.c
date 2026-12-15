@@ -10,7 +10,7 @@
 
 #include "client_ui.h"
 
-#define HIST_BYTES_SCALE (1024 * 16)
+#define HIST_BYTES_SCALE (1024 * 128)
 #define STATS_WINDOW_WIDTH 40
 
 /* -- Main entrypoint ------------------------------------------------------- */
@@ -110,7 +110,7 @@ void cui_stats(cs_stats *l) {
     ui_histogram((rect){-w - 1, 1, 0, 5}, hlen, &l->history, _get_history_r2c);
 
     ui_origin_next(UI_START, UI_CENTER);
-    ui_frame_begin((rect){-w, 0, w, 5}, UI_FRAME_BORDER, (vec2i){1, 0});
+    ui_frame_begin((rect){-w, 0, w, 7}, UI_FRAME_BORDER, (vec2i){1, 0});
     ui_anchor(UI_START, UI_START);
     {
       ui_text((rect){0, -1}, "┐        ┌");
@@ -134,6 +134,10 @@ void cui_stats(cs_stats *l) {
 
       ui_anchor_next(UI_START, UI_CENTER);
       ui_text((rect){-2, 0}, "┤");
+
+      ui_anchor(UI_START, UI_END);
+      ui_text((rect){0, -1}, "load");
+      ui_progress((rect){5, -1, 32}, l->data.current_sessions, 512);
     }
     ui_anchor(UI_END, UI_CENTER);
     ui_frame_end();

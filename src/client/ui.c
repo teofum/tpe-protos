@@ -492,3 +492,20 @@ void ui_histogram(
     }
   }
 }
+
+/* -- Progress bar ---------------------------------------------------------- */
+
+void ui_progress(rect r, u64 val, u64 max) {
+  static const char *blocks[] = {" ", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"};
+
+  r.h = 1;
+  r = _align_default(r);
+
+  attr_set(A_NORMAL, COLOR_BLUE, NULL);
+  u64 vmax = r.w * 8;
+  u64 vval = vmax * val / max;
+  for_range(x, 0, r.w) {
+    u64 lval = min(8, vval - min(vval, x * 8));
+    mvaddstr(r.y, r.x + x, blocks[lval]);
+  }
+}

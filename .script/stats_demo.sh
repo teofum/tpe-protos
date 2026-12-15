@@ -22,7 +22,7 @@ SIM_USER="${SIM_USER:-username}"
 SIM_PASS="${SIM_PASS:-password}"
 ADMIN_USER="${ADMIN_USER:-foo}"
 ADMIN_PASS="${ADMIN_PASS:-foo}"
-SIM_WORKERS="${SIM_WORKERS:-6}"
+SIM_WORKERS="${SIM_WORKERS:-80}"
 
 for file in "$SERVER_BIN" "$CLIENT_BIN" "$SIMULATOR"; do
   if [[ ! -e "$file" ]]; then

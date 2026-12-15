@@ -91,4 +91,6 @@ void ui_histogram(
   u32 (*getter)(void *, usize)
 );
 
+void ui_progress(rect r, u64 val, u64 max);
+
 #endif
