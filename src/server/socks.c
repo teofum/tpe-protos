@@ -42,6 +42,7 @@ typedef enum {
   TP_NONE,      // No timeout in this state
   TP_KEEP,      // Keep the previous state's deadline (same phase)
   TP_HANDSHAKE, // New deadline: handshake_timeout_seconds
+  TP_CONNECT,   // New deadline: connect_timeout_seconds, per attempt
   TP_RELAY,     // New deadline: relay_timeout_seconds, restarted on progress
 } timeout_policy;
 
@@ -52,7 +53,7 @@ static const timeout_policy state_timeouts[N_SOCKS_STATES] = {
   [ST_AUTH_REPLY] = TP_KEEP,
   [ST_REQUEST] = TP_HANDSHAKE,
   [ST_RESOLVE] = TP_NONE, // TODO: DNS timeout
-  [ST_CONNECT] = TP_NONE, // TODO: connect timeout
+  [ST_CONNECT] = TP_CONNECT,
   [ST_SOCKS_REPLY] = TP_HANDSHAKE,
   [ST_RELAY] = TP_RELAY,
   [ST_ERROR] = TP_NONE,
@@ -71,6 +72,9 @@ static void session_apply_timeout(socks_session *ses, socks_state st) {
     break;
   case TP_HANDSHAKE:
     ses->deadline = deadline_after(now, cfg.handshake_timeout_seconds);
+    break;
+  case TP_CONNECT:
+    ses->deadline = deadline_after(now, cfg.connect_timeout_seconds);
     break;
   case TP_RELAY:
     ses->deadline = deadline_after(now, cfg.relay_timeout_seconds);
@@ -115,16 +119,14 @@ static void session_finish(selector_key *key) {
 static void
 session_after_event(selector_key *key, socks_state prev, socks_state st) {
   socks_session *ses = get_session(key);
-  bool progress = ses->relay_progress;
-  ses->relay_progress = false;
+  bool restart = ses->timeout_restart;
+  ses->timeout_restart = false;
 
   if (st == ST_ERROR || st == ST_DONE) {
     session_finish(key); // Frees ses
     return;
   }
-  if (st != prev || (st == ST_RELAY && progress)) {
-    session_apply_timeout(ses, st);
-  }
+  if (st != prev || restart) { session_apply_timeout(ses, st); }
 }
 
 static void session_read_handler(selector_key *key) {
@@ -225,6 +227,7 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_arrival = sh_connect_begin,
     .on_departure = sh_connect_end,
     .on_write_ready = sh_connect_write,
+    .on_timeout = sh_connect_timeout,
   },
   [ST_SOCKS_REPLY] = {
     .state = ST_SOCKS_REPLY,
