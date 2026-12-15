@@ -60,6 +60,27 @@ void *_da_base_next(_da_base *da, void *v) {
   return da->data + offset;
 }
 
+usize _da_base_bsearch(
+  _da_base *da,
+  const void *key,
+  _da_base_compare_fn compare
+) {
+  assert(compare != NULL);
+
+  usize lo = 0;
+  usize hi = da->size;
+  while (lo < hi) {
+    usize mid = lo + (hi - lo) / 2;
+    const void *el = (const u8 *) da->data + mid * da->el_size;
+    i32 res = compare(el, key);
+    if (res < 0)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  return lo;
+}
+
 void _da_base_remove(_da_base *da, usize i) {
   if (i >= da->size) return;
 
