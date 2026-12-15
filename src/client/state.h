@@ -14,6 +14,11 @@ typedef struct cs_login {
   ui_tabindex ti;
 } cs_login;
 
+typedef struct {
+  char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_role role;
+} cs_user;
+
 /* -- Main state ------------------------------------------------------------ */
 
 /**
@@ -26,6 +31,10 @@ typedef struct cs_client {
   admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
   bool has_config_snapshot;
   bool config_set_acknowledged;
+  cs_user *users;
+  usize user_count;
+  bool has_user_list;
+  bool user_change_acknowledged;
   // TODO ...
 
   const char *error;

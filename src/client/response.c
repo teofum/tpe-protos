@@ -1,3 +1,4 @@
+#include <arpa/inet.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,6 +41,50 @@ static bool _res_get_config_batch(
     offset += entry_len;
   }
   return offset == res->dlen;
+}
+
+static bool _res_list_users(
+  const client_response *res, cs_user **users, usize *count
+) {
+  if (!res || !users || !count || res->method != AM_LIST_USERS ||
+      res->status != AR_SUCCESS || !res->data || res->dlen < sizeof(u32))
+    return false;
+
+  u32 network_count;
+  memcpy(&network_count, res->data, sizeof network_count);
+  usize n = ntohl(network_count);
+  if (n > (res->dlen - sizeof(u32)) / 3) return false;
+  cs_user *parsed = n ? calloc(n, sizeof(*parsed)) : NULL;
+  if (n && !parsed) return false;
+
+  usize offset = sizeof(u32);
+  for (usize i = 0; i < n; i++) {
+    if (offset >= res->dlen) goto invalid;
+    u8 length = res->data[offset++];
+    if (length == 0 || length >= res->dlen - offset) goto invalid;
+    if (memchr(res->data + offset, '\0', length)) goto invalid;
+    memcpy(parsed[i].username, res->data + offset, length);
+    parsed[i].username[length] = '\0';
+    offset += length;
+    parsed[i].role = res->data[offset++];
+    if (!auth_role_is_valid(parsed[i].role)) goto invalid;
+  }
+  if (offset != res->dlen) goto invalid;
+
+  *users = parsed;
+  *count = n;
+  return true;
+
+invalid:
+  free(parsed);
+  return false;
+}
+
+static bool _res_user_change(const client_response *res) {
+  if (!res || res->status != AR_SUCCESS || res->dlen != 0 || res->data)
+    return false;
+  return res->method == AM_CREATE_USER || res->method == AM_PASSWD_USER ||
+         res->method == AM_GRANT_USER || res->method == AM_DELETE_USER;
 }
 
 typedef bool (*response_handler)(
@@ -100,12 +145,44 @@ static bool _handle_set_config_batch(
   return true;
 }
 
+static bool _handle_list_users(
+  client *cli, cs_client *cs, const client_response *res
+) {
+  (void) cli;
+  cs_user *users;
+  usize count;
+  if (!_res_list_users(res, &users, &count)) return false;
+  free(cs->users);
+  cs->users = users;
+  cs->user_count = count;
+  cs->has_user_list = true;
+  return true;
+}
+
+static bool _handle_user_change(
+  client *cli, cs_client *cs, const client_response *res
+) {
+  (void) cli;
+  if (!_res_user_change(res)) return false;
+  free(cs->users);
+  cs->users = NULL;
+  cs->user_count = 0;
+  cs->has_user_list = false;
+  cs->user_change_acknowledged = true;
+  return true;
+}
+
 static response_handler _dispatch[256] = {
   [AM_STATS] = _handle_stats,
   [AM_GET_CONFIG] = _handle_get_config,
   [AM_GET_CONFIG_BATCH] = _handle_get_config_batch,
   [AM_SET_CONFIG] = _handle_set_config,
   [AM_SET_CONFIG_BATCH] = _handle_set_config_batch,
+  [AM_LIST_USERS] = _handle_list_users,
+  [AM_CREATE_USER] = _handle_user_change,
+  [AM_PASSWD_USER] = _handle_user_change,
+  [AM_GRANT_USER] = _handle_user_change,
+  [AM_DELETE_USER] = _handle_user_change,
   // TODO other methods go here...
 };
 

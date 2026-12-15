@@ -28,5 +28,7 @@ void cs_destroy(cs_client *cs) {
 
   _destroy_login(&cs->login);
 
+  free(cs->users);
+
   free(cs);
 }

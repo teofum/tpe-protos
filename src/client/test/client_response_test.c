@@ -444,6 +444,71 @@ START_TEST(test_config_responses_update_client_state) {
 }
 END_TEST
 
+START_TEST(test_user_list_response_validation) {
+  client *cli = client_ready();
+  cs_client state = {0};
+  const u8 valid[] = {0, 0, 0, 2, 3, 'b', 'o', 'b', ROLE_USER,
+                      4, 't', 'e', 's', 't', ROLE_ADMIN};
+  response_write(AM_LIST_USERS, AR_SUCCESS, valid, sizeof valid);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert_uint_eq(state.user_count, 2);
+  ck_assert_str_eq(state.users[0].username, "bob");
+  ck_assert_int_eq(state.users[1].role, ROLE_ADMIN);
+
+  const u8 empty[] = {0, 0, 0, 0};
+  response_write(AM_LIST_USERS, AR_SUCCESS, empty, sizeof empty);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert_uint_eq(state.user_count, 0);
+  ck_assert_ptr_null(state.users);
+
+  const u8 bad_count[] = {0, 0, 0, 2, 3, 'b', 'o', 'b', ROLE_USER};
+  const u8 bad_role[] = {0, 0, 0, 1, 3, 'b', 'o', 'b', 0xff};
+  const u8 nul_name[] = {0, 0, 0, 1, 3, 'b', 0, 'b', ROLE_USER};
+  const u8 trailing[] = {0, 0, 0, 0, 0};
+  const struct { const u8 *body; usize len; } cases[] = {
+    {bad_count, sizeof bad_count}, {bad_role, sizeof bad_role},
+    {nul_name, sizeof nul_name}, {trailing, sizeof trailing},
+  };
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    response_write(AM_LIST_USERS, AR_SUCCESS, cases[i].body, cases[i].len);
+    for (unsigned j = 0; j < 3; j++) ck_assert(cl_select(cli));
+    ck_assert(!res_handle_responses(cli, &state));
+    ck_assert_uint_eq(state.user_count, 0);
+  }
+
+  const u8 unexpected[] = {0};
+  response_write(AM_DELETE_USER, AR_SUCCESS, unexpected, sizeof unexpected);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(!res_handle_responses(cli, &state));
+  ck_assert(!state.user_change_acknowledged);
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_user_responses_update_client_state) {
+  client *cli = client_ready();
+  cs_client state = {0};
+  const u8 body[] = {0, 0, 0, 1, 3, 'b', 'o', 'b', ROLE_MONITOR};
+  response_write(AM_LIST_USERS, AR_SUCCESS, body, sizeof body);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert(state.has_user_list);
+  ck_assert_uint_eq(state.user_count, 1);
+  ck_assert_str_eq(state.users[0].username, "bob");
+
+  response_write(AM_CREATE_USER, AR_SUCCESS, NULL, 0);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert(state.user_change_acknowledged);
+  ck_assert(!state.has_user_list);
+  ck_assert_ptr_null(state.users);
+  free(state.users);
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_response_suite() {
@@ -462,6 +527,8 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_config_response_validation);
   tcase_add_test(tc, test_get_config_batch_response_updates_snapshot);
   tcase_add_test(tc, test_config_responses_update_client_state);
+  tcase_add_test(tc, test_user_list_response_validation);
+  tcase_add_test(tc, test_user_responses_update_client_state);
 
   suite_add_tcase(s, tc);
   return s;
