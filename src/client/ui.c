@@ -495,8 +495,8 @@ static void _hist_col_b(i16 y0, i16 h, i16 x, u32 lval, u32 rval) {
     u32 rdots = (1 << (min(rval - min(rval, 4 * j), 4))) - 1;
     u8 dots = ldots << 4 | rdots;
     dots = reverse_bits_u8(dots);
-    u32 r = min(j * 2, 5) * h / 5;
-    u32 g = min(10 - j * 2, 5) * h / 5;
+    u32 r = min(j * 2, h) * 5 / h;
+    u32 g = min(h * 2 - j * 2, h) * 5 / h;
     attr_set(A_BOLD, RGB(max(0, min(r, 5)), max(0, min(g, 5)), 2), NULL);
     mvaddwstr(y, x, BRAILLE(dots));
   }

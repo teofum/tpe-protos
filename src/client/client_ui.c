@@ -10,7 +10,7 @@
 
 #include "client_ui.h"
 
-#define HIST_BYTES_SCALE (1024 * 64)
+#define HIST_BYTES_SCALE (1024 * 128)
 #define STATS_WINDOW_WIDTH 40
 
 /* -- Main entrypoint ------------------------------------------------------- */
@@ -91,7 +91,7 @@ static void _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit) {
 void cui_stats(cs_stats *l) {
   i16 w = STATS_WINDOW_WIDTH;
 
-  ui_frame_begin((rect){0, 0, 0, 20}, UI_FRAME_BORDER, (vec2i){0, 0});
+  ui_frame_begin((rect){0, 0, 0, 15}, UI_FRAME_BORDER, (vec2i){0, 0});
   {
     ui_color_next(COLOR_WIN_BORDER);
     ui_text((rect){1, -1}, "┐     ┌");
@@ -108,9 +108,9 @@ void cui_stats(cs_stats *l) {
 
     usize hlen = cb_len(&l->history);
     ui_origin_next(UI_END, UI_END);
-    ui_histogram((rect){-w - 1, -1, 0, 5}, hlen, &l->history, _get_history_c2r);
+    ui_histogram((rect){-w - 1, -1, 0, 6}, hlen, &l->history, _get_history_c2r);
     ui_origin_next(UI_END, UI_START);
-    ui_histogram((rect){-w - 1, 1, 0, 5}, hlen, &l->history, _get_history_r2c);
+    ui_histogram((rect){-w - 1, 1, 0, 6}, hlen, &l->history, _get_history_r2c);
 
     ui_origin_next(UI_START, UI_CENTER);
     ui_frame_begin((rect){-w, 0, w, 7}, UI_FRAME_BORDER, (vec2i){1, 0});
@@ -145,7 +145,7 @@ void cui_stats(cs_stats *l) {
 
       ui_anchor(UI_START, UI_END);
       ui_text((rect){0, -1}, "load");
-      ui_progress((rect){5, -1, 32}, l->data.current_sessions, 128);
+      ui_progress((rect){5, -1, 32}, l->data.current_sessions, 512);
     }
     ui_anchor(UI_END, UI_CENTER);
     ui_frame_end();
