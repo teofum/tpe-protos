@@ -26,10 +26,34 @@ void cui_main(client *cli, cs_client *cs) {
     }
     break;
   case CS_READY: {
-    ui_frame_begin((rect){0, 0, 0, 15}, UI_FRAME_NONE, (vec2i){0, 0});
+    vec2i avail = ui_avail((vec2i){0, 0});
+    i16 h = avail.y >= 30 ? 15 : 0;
+    i16 w = avail.x >= 80 ? 30 : 0;
+
+    ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
     cui_stats(&cs->stats);
     ui_frame_end();
-  } break;
+
+    if (avail.y >= 30) {
+      if (avail.x >= 80) {
+        ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+        ui_rect((rect){0, 0}); // Placeholder
+        // cui_stats(&cs->stats);
+        ui_frame_end();
+      }
+      ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+      ui_rect((rect){0, 0}); // Placeholder
+      // cui_stats(&cs->stats);
+      ui_frame_end();
+    }
+    break;
+  }
+  case CS_CONNECT:
+  case CS_HANDSHAKE:
+    ui_anchor_next(UI_CENTER, UI_CENTER);
+    ui_origin_next(UI_CENTER, UI_CENTER);
+    ui_text((rect){0, 0}, "Connecting...");
+    break;
   default:
     break;
   }

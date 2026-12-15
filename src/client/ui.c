@@ -248,7 +248,7 @@ vec2i ui_avail(vec2i v) {
   if (_hanchor_t != UI_START) v.x += _hanchor_t == UI_CENTER ? c.w / 2 : c.w;
   if (_vanchor_t != UI_START) v.y += _vanchor_t == UI_CENTER ? c.h / 2 : c.h;
 
-  v.y = _horigin_t == UI_END ? v.x + 1 : c.w - v.x;
+  v.x = _horigin_t == UI_END ? v.x + 1 : c.w - v.x;
   v.y = _vorigin_t == UI_END ? v.y + 1 : c.h - v.y;
 
   return v;
