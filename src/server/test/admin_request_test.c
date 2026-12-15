@@ -419,7 +419,7 @@ START_TEST(test_get_config_returns_each_key) {
   fixture_init(&f);
   fixture_admin(&f);
 
-  for (u8 key = AC_SOCKS_ADDRESS; key <= AC_LOG_PATH; key++) {
+  for (u8 key = ADMIN_CONFIG_FIRST_KEY; key <= AC_LOG_PATH; key++) {
     u8 request[8];
     usize n = build_request(request, AM_GET_CONFIG, &key, 1);
     fixture_buffer_put(&f, request, n);
@@ -432,8 +432,6 @@ START_TEST(test_get_config_returns_each_key) {
       f.session.response_data, f.session.response_dlen, &value
     ));
     ck_assert_uint_eq(value.key, key);
-    if (key == AC_SOCKS_PORT)
-      ck_assert_uint_eq(value.value.number, CONFIG_DEFAULT_SOCKS_PORT);
     if (key == AC_LOG_ENABLED) ck_assert(value.value.boolean);
     if (key == AC_LOG_PATH)
       ck_assert_str_eq(value.value.string, CONFIG_DEFAULT_LOG_PATH);
@@ -446,12 +444,51 @@ START_TEST(test_get_config_returns_each_key) {
 }
 END_TEST
 
+START_TEST(test_get_config_batch_returns_all_mutable_keys) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  u8 request[8];
+  usize n = build_request(request, AM_GET_CONFIG_BATCH, NULL, 0);
+  fixture_buffer_put(&f, request, n);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+
+  const u8 *data = f.session.response_data;
+  usize len = f.session.response_dlen;
+  ck_assert_uint_eq(data[0], ADMIN_CONFIG_KEY_COUNT);
+  usize offset = 1;
+  for (u8 key = ADMIN_CONFIG_FIRST_KEY; key <= AC_LOG_PATH; key++) {
+    admin_config_value value;
+    usize consumed;
+    ck_assert(admin_config_decode_prefix(
+      data + offset, len - offset, &value, &consumed
+    ));
+    ck_assert_uint_eq(value.key, key);
+    if (key == AC_LOG_ENABLED) ck_assert(value.value.boolean);
+    if (key == AC_LOG_PATH)
+      ck_assert_str_eq(value.value.string, CONFIG_DEFAULT_LOG_PATH);
+    offset += consumed;
+  }
+  ck_assert_uint_eq(offset, len);
+  _expect_response(&f, AM_GET_CONFIG_BATCH, AR_SUCCESS, len, false, AS_REQUEST);
+
+  const u8 extra[] = {0};
+  fixture_config_request(
+    &f, AM_GET_CONFIG_BATCH, extra, sizeof extra, AR_BAD_REQUEST
+  );
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_get_config_rejects_invalid_key_or_length) {
   admin_fixture f;
   fixture_init(&f);
   fixture_admin(&f);
 
-  const u8 unknown[] = {0xFF};
+  const u8 unknown[] = {0x01};
   const u8 extra[] = {AC_LOG_ENABLED, 0};
   const struct { const u8 *data; usize len; } cases[] = {
     {NULL, 0}, {unknown, sizeof unknown}, {extra, sizeof extra},
@@ -543,13 +580,13 @@ START_TEST(test_set_config_rejects_bad_data_without_change) {
 }
 END_TEST
 
-START_TEST(test_set_config_rejects_startup_only_change) {
+START_TEST(test_set_config_rejects_listening_key) {
   admin_fixture f;
   fixture_init(&f);
   fixture_admin(&f);
   config_finish_startup();
 
-  const u8 body[] = {AC_SOCKS_PORT, AC_U32, 0, 0, 0x04, 0x39};
+  const u8 body[] = {0x01, AC_U32, 0, 0, 0x04, 0x39};
   u8 request[16];
   usize n = build_request(request, AM_SET_CONFIG, body, sizeof body);
   fixture_buffer_put(&f, request, n);
@@ -609,13 +646,13 @@ START_TEST(test_batch_set_rejects_invalid_entry_atomically) {
   );
 
   config_finish_startup();
-  const u8 startup_only[] = {
+  const u8 listening_key[] = {
     2,
     AC_LOG_ENABLED, AC_BOOL, 0,
-    AC_SOCKS_PORT, AC_U32, 0, 0, 0x04, 0x39,
+    0x01, AC_U32, 0, 0, 0x04, 0x39,
   };
   fixture_config_request(
-    &f, AM_SET_CONFIG_BATCH, startup_only, sizeof startup_only, AR_BAD_REQUEST
+    &f, AM_SET_CONFIG_BATCH, listening_key, sizeof listening_key, AR_BAD_REQUEST
   );
   ck_assert(config_get().log_enabled);
   ck_assert_uint_eq(config_get().socks_port, CONFIG_DEFAULT_SOCKS_PORT);
@@ -665,6 +702,7 @@ START_TEST(test_monitor_cannot_get_or_set_config) {
   const u8 batch_body[] = {1, AC_LOG_ENABLED, AC_BOOL, 0};
   const struct { u8 method; const u8 *body; usize len; } cases[] = {
     {AM_GET_CONFIG, get_body, sizeof get_body},
+    {AM_GET_CONFIG_BATCH, NULL, 0},
     {AM_SET_CONFIG, set_body, sizeof set_body},
     {AM_SET_CONFIG_BATCH, batch_body, sizeof batch_body},
   };
@@ -701,10 +739,11 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_eof_closes_without_response);
   tcase_add_test(tc, test_partial_request_then_eof_closes_without_response);
   tcase_add_test(tc, test_get_config_returns_each_key);
+  tcase_add_test(tc, test_get_config_batch_returns_all_mutable_keys);
   tcase_add_test(tc, test_get_config_rejects_invalid_key_or_length);
   tcase_add_test(tc, test_set_config_updates_one_value);
   tcase_add_test(tc, test_set_config_rejects_bad_data_without_change);
-  tcase_add_test(tc, test_set_config_rejects_startup_only_change);
+  tcase_add_test(tc, test_set_config_rejects_listening_key);
   tcase_add_test(tc, test_batch_set_applies_all_values);
   tcase_add_test(tc, test_batch_set_rejects_invalid_entry_atomically);
   tcase_add_test(tc, test_batch_set_rejects_bad_framing_and_duplicates);

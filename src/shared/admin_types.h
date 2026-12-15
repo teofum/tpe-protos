@@ -15,6 +15,7 @@ typedef enum {
   AM_GET_CONFIG = 0x03,
   AM_SET_CONFIG = 0x04,
   AM_SET_CONFIG_BATCH = 0x05,
+  AM_GET_CONFIG_BATCH = 0x06,
   /* User management */
   AM_LIST_USERS = 0x10,
   AM_CREATE_USER = 0x11,

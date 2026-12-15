@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise GET/SET CONFIG against a real admin listener on loopback."""
+"""Exercise GET/SET CONFIG and batch methods on a real admin listener."""
 
 import os
 import socket
@@ -106,8 +106,7 @@ def run(server):
 
                     request(admin, 0x04, b"\x09\x03\x02", 5)
                     request(admin, 0x03, b"\x09", 0, b"\x09\x03\x00")
-                    port_value = b"\x01\x02" + struct.pack("!I", socks_port)
-                    request(admin, 0x03, b"\x01", 0, port_value)
+                    request(admin, 0x03, b"\x01", 5)
 
                     new_relay_size = b"\x05\x02" + struct.pack("!I", 32768)
                     invalid_timeout = b"\x06\x02" + struct.pack("!I", 0)
@@ -120,9 +119,9 @@ def run(server):
                         b"\x05\x02" + struct.pack("!I", 16384),
                     )
 
-                    changed_port = b"\x01\x02" + struct.pack("!I", socks_port - 1)
+                    listening_key = b"\x01\x02" + struct.pack("!I", socks_port - 1)
                     request(
-                        admin, 0x05, b"\x02" + new_relay_size + changed_port,
+                        admin, 0x05, b"\x02" + new_relay_size + listening_key,
                         5,
                     )
                     request(
@@ -141,12 +140,21 @@ def run(server):
                         admin, 0x04,
                         b"\x01\x02" + struct.pack("!I", socks_port - 1), 5,
                     )
-                    request(admin, 0x03, b"\x01", 0, port_value)
+                    request(admin, 0x03, b"\x01", 5)
+
+                    batch = b"\x07"
+                    for key, number in ((4, 512), (5, 32768), (6, 30),
+                                        (7, 30), (8, 120)):
+                        batch += bytes([key, 2]) + struct.pack("!I", number)
+                    batch += b"\x09\x03\x00\x0a\x01\x09batch.log"
+                    request(admin, 0x06, b"", 0, batch)
+                    request(admin, 0x06, b"\x00", 5)
 
                 with connect_admin(admin_port, "monitor", "pass", 1) as monitor:
                     request(monitor, 0x03, b"\x09", 3)
                     request(monitor, 0x04, b"\x09\x03\x01", 3)
                     request(monitor, 0x05, b"\x01\x09\x03\x01", 3)
+                    request(monitor, 0x06, b"", 3)
 
                 with connect_admin(admin_port, long_user, "pass", 2) as max_user:
                     request(max_user, 0x03, b"\x09", 0, b"\x09\x03\x00")

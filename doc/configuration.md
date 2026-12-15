@@ -11,8 +11,9 @@ does not enable any users; its example user records are comments.
 `main.c` parses command-line options, initializes the config and auth stores,
 loads an explicitly selected configuration file, and starts the SOCKS and
 admin listeners. It does not automatically look for `server.conf` or the sample
-file. The admin server supports GET CONFIG and SET CONFIG. The administration
-client has request builders and response parsers for these methods; its TUI
+file. The admin server supports GET CONFIG, GET CONFIG BATCH, SET CONFIG and
+SET CONFIG BATCH. The administration client has request builders and response
+parsers for these methods; its TUI
 currently shows only the login screen. Timeout enforcement remains pending.
 
 ## File format
@@ -203,8 +204,8 @@ The live stores belong to the server thread. Use `config_get()` to obtain an
 owned copy, change fields on that copy, and pass it to `config_update()`. The
 whole candidate is validated before replacement. A rejected update leaves the
 live settings unchanged. The admin protocol exposes one-key GET CONFIG and SET
-CONFIG operations, plus an atomic SET CONFIG BATCH operation; see
-[proto_admin.txt](proto_admin.txt).
+CONFIG operations, plus GET CONFIG BATCH and atomic SET CONFIG BATCH
+operations; see [proto_admin.txt](proto_admin.txt).
 
 | Setting | Runtime behavior |
 | --- | --- |

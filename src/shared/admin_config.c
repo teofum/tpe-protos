@@ -7,13 +7,9 @@ bool admin_config_key_type(admin_config_key key, admin_config_type *out_type) {
   if (!out_type) return false;
 
   switch (key) {
-  case AC_SOCKS_ADDRESS:
-  case AC_ADMIN_ADDRESS:
   case AC_LOG_PATH:
     *out_type = AC_STRING;
     return true;
-  case AC_SOCKS_PORT:
-  case AC_ADMIN_PORT:
   case AC_HANDSHAKE_BUFFER_SIZE:
   case AC_RELAY_BUFFER_SIZE:
   case AC_HANDSHAKE_TIMEOUT_SECONDS:
