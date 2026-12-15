@@ -110,10 +110,11 @@ static u32 _get_history_r2c(void *data, usize i, u16 h) {
   return cb_peek_back(hist, i)->r2c / 1024 * h / HIST_SCALE;
 }
 
-static void _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit) {
+static void
+_human_readable_bytes(u64 bytes, u64 *out, const char **out_unit, u64 scale) {
   static const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
   usize i;
-  for (i = 0; i < 5 && bytes >= 1024 * 16; i++) bytes = bytes >> 10;
+  for (i = 0; i < 5 && bytes >= 1024 * scale; i++) bytes = bytes >> 10;
   *out = bytes;
   *out_unit = units[i];
 }
@@ -190,10 +191,24 @@ void cui_stats(cs_stats *l) {
       u64 number;
       const char *unit;
       y = 0;
-      _human_readable_bytes(l->data.relayed_bytes_c2r, &number, &unit);
-      ui_text((rect){16, y++}, "to remote: %6lu %s", number, unit);
-      _human_readable_bytes(l->data.relayed_bytes_r2c, &number, &unit);
-      ui_text((rect){16, y++}, "to client: %6lu %s", number, unit);
+      ui_color_next(COLOR_DIM);
+      ui_text((rect){16, y++}, "to remote   to client");
+      _human_readable_bytes(l->data.relayed_bytes_c2r, &number, &unit, 16);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){16, y}, "%6lu %s", number, unit);
+      _human_readable_bytes(l->data.relayed_bytes_r2c, &number, &unit, 16);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){28, y++}, "%6lu %s", number, unit);
+
+      cs_stats_history *h0 = cb_peek_back(&l->history, 0);
+      number = 0;
+      unit = "B";
+      if (h0) _human_readable_bytes(h0->c2r, &number, &unit, 2);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){16, y}, "%4lu %s/s", number, unit);
+      if (h0) _human_readable_bytes(h0->r2c, &number, &unit, 2);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){28, y++}, "%4lu %s/s", number, unit);
 
       ui_anchor_next(UI_START, UI_CENTER);
       ui_color_next(COLOR_WIN_BORDER);
