@@ -264,6 +264,110 @@ static admin_status _mh_set_config_batch(admin_session *session) {
   return config_update(&cfg) == CONFIG_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
 }
 
+// User fields are length-prefixed bytes. Credentials must not contain NUL,
+// because the auth store uses C strings.
+static bool _read_user_field(
+  const asd_request *request, usize *offset,
+  char out[AUTH_MAX_CREDENTIAL_LENGTH + 1]
+) {
+  if (*offset >= request->data_len) return false;
+  u8 length = request->data[(*offset)++];
+  if (length == 0 || length > request->data_len - *offset) return false;
+  if (memchr(request->data + *offset, '\0', length)) return false;
+  memcpy(out, request->data + *offset, length);
+  out[length] = '\0';
+  *offset += length;
+  return true;
+}
+
+static bool _read_user_role(
+  const asd_request *request, usize *offset, auth_role *out
+) {
+  if (*offset >= request->data_len) return false;
+  *out = request->data[(*offset)++];
+  return auth_role_is_valid(*out);
+}
+
+static admin_status _mh_list_users(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  if (request->data_len != 0) return AR_BAD_REQUEST;
+
+  auth_users_snapshot users = auth_get_users();
+  usize length = sizeof(u32);
+  for (usize i = 0; i < users.count; i++) {
+    length += 1 + strlen(users.users[i].username) + 1;
+    if (length > ADMIN_MAX_DLEN) {
+      auth_free_users_snapshot(&users);
+      return AR_SERVFAIL;
+    }
+  }
+
+  u8 *data = safe_calloc(1, length);
+  u32 count = htonl((u32) users.count);
+  memcpy(data, &count, sizeof count);
+  usize offset = sizeof count;
+  for (usize i = 0; i < users.count; i++) {
+    const auth_user *user = &users.users[i];
+    usize name_len = strlen(user->username);
+    data[offset++] = (u8) name_len;
+    memcpy(data + offset, user->username, name_len);
+    offset += name_len;
+    data[offset++] = user->data.role;
+  }
+  auth_free_users_snapshot(&users);
+  session->response_data = data;
+  session->response_dlen = (u32) length;
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_create_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_role role;
+  usize offset = 0;
+  if (!_read_user_field(request, &offset, name) ||
+      !_read_user_field(request, &offset, password) ||
+      !_read_user_role(request, &offset, &role) || offset != request->data_len)
+    return AR_BAD_REQUEST;
+  return auth_add_user(name, password, role) == AUTH_SUCCESS ? AR_SUCCESS
+                                                           : AR_BAD_REQUEST;
+}
+
+static admin_status _mh_passwd_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  usize offset = 0;
+  if (!_read_user_field(request, &offset, name) ||
+      !_read_user_field(request, &offset, password) ||
+      offset != request->data_len)
+    return AR_BAD_REQUEST;
+  return auth_update_password(name, password) == AUTH_SUCCESS ? AR_SUCCESS
+                                                             : AR_BAD_REQUEST;
+}
+
+static admin_status _mh_grant_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_role role;
+  usize offset = 0;
+  if (!_read_user_field(request, &offset, name) ||
+      !_read_user_role(request, &offset, &role) || offset != request->data_len)
+    return AR_BAD_REQUEST;
+  return auth_update_role(name, role) == AUTH_SUCCESS ? AR_SUCCESS
+                                                    : AR_BAD_REQUEST;
+}
+
+static admin_status _mh_delete_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  usize offset = 0;
+  if (!_read_user_field(request, &offset, name) || offset != request->data_len)
+    return AR_BAD_REQUEST;
+  return auth_delete_user(name) == AUTH_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
+}
+
 static ar_method_handler _method_dispatch[256] = {
   [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
   [AM_GET_CONFIG] = {
@@ -278,6 +382,21 @@ static ar_method_handler _method_dispatch[256] = {
   [AM_SET_CONFIG_BATCH] = {
     .type = MH_BLOCKING, .fn = _mh_set_config_batch, .min_role = ROLE_ADMIN
   },
+  [AM_LIST_USERS] = {
+    .type = MH_BLOCKING, .fn = _mh_list_users, .min_role = ROLE_MONITOR
+  },
+  [AM_CREATE_USER] = {
+    .type = MH_BLOCKING, .fn = _mh_create_user, .min_role = ROLE_ADMIN
+  },
+  [AM_PASSWD_USER] = {
+    .type = MH_BLOCKING, .fn = _mh_passwd_user, .min_role = ROLE_ADMIN
+  },
+  [AM_GRANT_USER] = {
+    .type = MH_BLOCKING, .fn = _mh_grant_user, .min_role = ROLE_ADMIN
+  },
+  [AM_DELETE_USER] = {
+    .type = MH_BLOCKING, .fn = _mh_delete_user, .min_role = ROLE_ADMIN
+  },
   // TODO other methods go here...
 };
 
@@ -287,7 +406,7 @@ static admin_status _check_method(admin_method method, admin_session *session) {
 
   auth_role role;
   auth_result res = auth_get_role(session->user, &role);
-  if (res != AUTH_SUCCESS) return AR_SERVFAIL;
+  if (res != AUTH_SUCCESS) return AR_UNAUTHORIZED;
   if (role < handler.min_role) return AR_UNAUTHORIZED;
   return AR_SUCCESS;
 }

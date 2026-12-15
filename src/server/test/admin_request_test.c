@@ -725,6 +725,99 @@ START_TEST(test_monitor_cannot_get_or_set_config) {
 }
 END_TEST
 
+START_TEST(test_user_methods_change_auth_store_and_list_without_passwords) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 create[] = {3, 'b', 'o', 'b', 6, 's', 'e', 'c', 'r', 'e', 't', ROLE_USER};
+  fixture_config_request(&f, AM_CREATE_USER, create, sizeof create, AR_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("bob", "secret", ROLE_USER, NULL), AUTH_SUCCESS);
+
+  u8 request[8];
+  usize n = build_request(request, AM_LIST_USERS, NULL, 0);
+  fixture_buffer_put(&f, request, n);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  const u8 expected[] = {
+    0, 0, 0, 2,
+    3, 'b', 'o', 'b', ROLE_USER,
+    4, 't', 'e', 's', 't', ROLE_ADMIN,
+  };
+  ck_assert_uint_eq(f.session.response_dlen, sizeof expected);
+  ck_assert_mem_eq(f.session.response_data, expected, sizeof expected);
+  _expect_response(&f, AM_LIST_USERS, AR_SUCCESS, sizeof expected, false, AS_REQUEST);
+
+  const u8 passwd[] = {3, 'b', 'o', 'b', 3, 'n', 'e', 'w'};
+  fixture_config_request(&f, AM_PASSWD_USER, passwd, sizeof passwd, AR_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("bob", "secret", ROLE_USER, NULL), AUTH_PASSWD_INCORRECT);
+  ck_assert_int_eq(auth_authenticate("bob", "new", ROLE_USER, NULL), AUTH_SUCCESS);
+
+  const u8 grant[] = {3, 'b', 'o', 'b', ROLE_MONITOR};
+  fixture_config_request(&f, AM_GRANT_USER, grant, sizeof grant, AR_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("bob", "new", ROLE_MONITOR, NULL), AUTH_SUCCESS);
+
+  const u8 delete_user[] = {3, 'b', 'o', 'b'};
+  fixture_config_request(&f, AM_DELETE_USER, delete_user, sizeof delete_user, AR_SUCCESS);
+  ck_assert_int_eq(auth_authenticate("bob", "new", ROLE_USER, NULL), AUTH_USER_NOT_FOUND);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_user_methods_reject_malformed_and_missing_users) {
+  admin_fixture f;
+  fixture_init(&f);
+  fixture_admin(&f);
+
+  const u8 zero_name[] = {0};
+  const u8 truncated[] = {3, 'b'};
+  const u8 nul_name[] = {3, 'b', 0, 'b'};
+  const u8 missing_role[] = {3, 'b', 'o', 'b', 1, 'p'};
+  const u8 bad_role[] = {3, 'b', 'o', 'b', 1, 'p', 0xff};
+  const u8 trailing[] = {3, 'b', 'o', 'b', 0};
+  const struct { admin_method method; const u8 *body; usize len; } cases[] = {
+    {AM_LIST_USERS, zero_name, sizeof zero_name},
+    {AM_CREATE_USER, NULL, 0},
+    {AM_CREATE_USER, missing_role, sizeof missing_role},
+    {AM_CREATE_USER, bad_role, sizeof bad_role},
+    {AM_PASSWD_USER, nul_name, sizeof nul_name},
+    {AM_GRANT_USER, truncated, sizeof truncated},
+    {AM_DELETE_USER, trailing, sizeof trailing},
+    {AM_DELETE_USER, zero_name, sizeof zero_name},
+  };
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++)
+    fixture_config_request(&f, cases[i].method, cases[i].body, cases[i].len, AR_BAD_REQUEST);
+
+  const u8 bob[] = {3, 'b', 'o', 'b'};
+  fixture_config_request(&f, AM_DELETE_USER, bob, sizeof bob, AR_BAD_REQUEST);
+  const u8 create[] = {4, 't', 'e', 's', 't', 1, 'p', ROLE_USER};
+  fixture_config_request(&f, AM_CREATE_USER, create, sizeof create, AR_BAD_REQUEST);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_user_methods_enforce_current_role) {
+  admin_fixture f;
+  fixture_init(&f);
+  const u8 delete_user[] = {4, 't', 'e', 's', 't'};
+  fixture_config_request(&f, AM_DELETE_USER, delete_user, sizeof delete_user, AR_UNAUTHORIZED);
+
+  u8 request[8];
+  usize n = build_request(request, AM_LIST_USERS, NULL, 0);
+  fixture_buffer_put(&f, request, n);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  _expect_response(&f, AM_LIST_USERS, AR_SUCCESS, 10, false, AS_REQUEST);
+
+  fixture_admin(&f);
+  fixture_config_request(&f, AM_DELETE_USER, delete_user, sizeof delete_user, AR_SUCCESS);
+  fixture_config_request(&f, AM_LIST_USERS, NULL, 0, AR_UNAUTHORIZED);
+  fixture_destroy(&f);
+}
+END_TEST
+
 static Suite *_admin_request_suite() {
   Suite *s = suite_create("server_admin_request");
   TCase *tc = tcase_create("request_states");
@@ -748,6 +841,9 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_batch_set_rejects_invalid_entry_atomically);
   tcase_add_test(tc, test_batch_set_rejects_bad_framing_and_duplicates);
   tcase_add_test(tc, test_monitor_cannot_get_or_set_config);
+  tcase_add_test(tc, test_user_methods_change_auth_store_and_list_without_passwords);
+  tcase_add_test(tc, test_user_methods_reject_malformed_and_missing_users);
+  tcase_add_test(tc, test_user_methods_enforce_current_role);
   suite_add_tcase(s, tc);
   return s;
 }

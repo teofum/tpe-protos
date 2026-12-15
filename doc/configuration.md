@@ -281,8 +281,8 @@ network command implemented by this module yet.
 
 ## Next steps
 
-1. **Remaining admin integration.** Connect user commands and an explicit SAVE
-   command to the existing APIs. Report save completion after the worker
-   finishes.
+1. **Remaining admin integration.** Connect an explicit SAVE command to the
+   existing APIs. Report save completion after the worker finishes. User
+   commands already update the in-memory auth store.
 2. **Timeout integration.** Read current timeout settings when arming timers
    for new connection and relay phases.

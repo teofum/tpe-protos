@@ -102,7 +102,7 @@ METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
 0x11    CREATE USER   ADMIN         Registra un nuevo usuario
 0x12    PASSWD USER   ADMIN         Cambia la contraseña de un usuario
 0x13    GRANT USER    ADMIN         Cambia los permisos de un usuario
-0x14    SUSPEND USER  ADMIN         Deshabilita (o rehabilita) un usuario
+0x14    DELETE USER   ADMIN         Elimina un usuario
 0x20    LIST SESSION  MONITOR       Trae la lista de sesiones activas
 0x21    KILL SESSION  ADMIN         Termina una sesión activa
 
@@ -233,3 +233,42 @@ RESPONSE DATA en SUCCESS:
 
 COUNT siempre es 7. Las entradas se codifican como en SET CONFIG y aparecen
 en orden ascendente de KEY (0x04 a 0x0A). No se permiten bytes extra.
+
+|- 0x10 LIST USERS ----------------------------------------------------------|
+
+REQUEST DATA: vacío.
+
+RESPONSE DATA en SUCCESS: COUNT (4 bytes, orden de red), seguido de COUNT
+entradas ULEN | UNAME | ROLE. ULEN ocupa 1 byte y está entre 1 y 255; UNAME
+ocupa ULEN bytes; ROLE ocupa 1 byte y usa los valores del AUTH RESPONSE. Las
+entradas están ordenadas por nombre de usuario. Las contraseñas no se envían.
+Para una lista vacía, COUNT es cero y DLEN es 4. No se permiten bytes extra.
+
+|- 0x11 CREATE USER ---------------------------------------------------------|
+
+REQUEST DATA: ULEN | UNAME | PLEN | PASSWD | ROLE. Los campos de nombre y
+contraseña usan los largos y la codificación del AUTH REQUEST. ROLE debe ser
+USER, MONITOR o ADMIN. En SUCCESS, RESPONSE DATA está vacío.
+
+|- 0x12 PASSWD USER ---------------------------------------------------------|
+
+REQUEST DATA: ULEN | UNAME | PLEN | PASSWD. Cambia la contraseña del usuario
+indicado. En SUCCESS, RESPONSE DATA está vacío.
+
+|- 0x13 GRANT USER ----------------------------------------------------------|
+
+REQUEST DATA: ULEN | UNAME | ROLE. Cambia el rol del usuario indicado. En
+SUCCESS, RESPONSE DATA está vacío.
+
+|- 0x14 DELETE USER ---------------------------------------------------------|
+
+REQUEST DATA: ULEN | UNAME. Elimina el usuario indicado. En SUCCESS, RESPONSE
+DATA está vacío.
+
+Para los cinco métodos, ULEN y PLEN deben estar entre 1 y 255; los campos no
+pueden contener bytes NUL ni sobrar bytes al final. Los datos mal formados, un
+rol inválido, un usuario ya existente en CREATE o inexistente en los demás
+métodos devuelven BAD_REQUEST con DATA vacío. Los cambios afectan las próximas
+autenticaciones; las sesiones ya abiertas no se cierran. El servidor revisa el
+rol vigente del solicitante en cada request. Los cambios son en memoria y no
+se guardan automáticamente en el archivo de configuración.
