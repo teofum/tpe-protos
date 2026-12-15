@@ -172,11 +172,11 @@ lo cual este orden es equivalente a ordenar por tiempo de aceptación.
 
 RESPONSE DATA
 
-+-------+--------+----------------+
-| PSIZE | CURSOR | RECORDS        |
-+-------+--------+----------------+
-| 1     | 8      | [PSIZE] * ???? |
-+-------+--------+----------------+
++-------+--------+---------------+
+| PSIZE | CURSOR | RECORDS       |
++-------+--------+---------------+
+| 1     | 8      | [PSIZE] * 800 |
++-------+--------+---------------+
 
 - PSIZE: cantidad de registros retornados, <= PMAX del request.
 - CURSOR: ID del primer registro NO retornado, si existe. Un valor de 0 indica
@@ -188,13 +188,13 @@ RESPONSE DATA
 +----+-------+-------+----------+-------+-------+----------+-------/
 | ID | STATE | CATYP | CADDR    | CPORT | RATYP | RADDR    | RPORT /
 +----+-------+-------+----------+-------+-------+----------+-------/
-| 8  | 1     | 1     | Variable | 2     | 1     | Variable | 2     /
+| 8  | 1     | 1     | 1-256    | 2     | 1     | 1-256    | 2     /
 +----+-------+-------+----------+-------+-------+----------+-------/
-/------+--------+
-/ ULEN | UNAME  |
-/------+--------+
-/ 1    | [ULEN] |
-/------+--------+
+/------+--------+-----+
+/ ULEN | UNAME  | RSV |
+/------+--------+-----+
+/ 1    | [ULEN] | Var |
+/------+--------+-----+
 
 - ID: el ID de la sesión.
 - STATE: estado actual de la sesión:
@@ -213,3 +213,4 @@ RESPONSE DATA
   formato definido para requests SOCKS5 por RFC1928.
 - ULEN: largo del nombre de usuario, 1-255.
 - UNAME: nombre de usuario, sin null terminator.
+- RSV: padding lleno de 0, de tamaño necesario para llenar 800 bytes.
