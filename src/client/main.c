@@ -2,16 +2,20 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <curses.h>
 
 #include <client/client.h>
 #include <client/client_ui.h>
+#include <client/request.h>
+#include <client/response.h>
 #include <client/state.h>
 #include <client/ui.h>
 #include <shared/admin_types.h>
 #include <shared/auth.h>
 #include <shared/mem.h>
+#include <shared/timer.h>
 #include <shared/types.h>
 
 int main(int argc, char *const *argv) {
@@ -21,7 +25,16 @@ int main(int argc, char *const *argv) {
 
   while (!cs->exit_requested) {
     cl_select(cli);
-    cs->error = cl_error(cli);
+    const char *cli_error = cl_error(cli);
+    if (!cs->error && cli_error) {
+      cs->error = strdup(cli_error);
+      cl_clear_error(cli);
+    }
+
+    bool stats_due = timer_update(&cs->stats.timer);
+    if (cl_state(cli) == CS_READY && stats_due) req_stats(cli);
+
+    res_handle_responses(cli, cs);
 
     cui_main(cli, cs);
   }

@@ -10,7 +10,8 @@ i32 init_passive(
   const char *addr,
   u16 port,
   fd_selector s,
-  fd_handler *handler
+  fd_handler *handler,
+  void *data
 ) {
   i32 passive = -1;
   struct sockaddr_storage sa;
@@ -32,7 +33,7 @@ i32 init_passive(
   if (listen(passive, SOMAXCONN) != 0) goto on_error;
 
   // Register the passive socket with the selector
-  selector_status ss = selector_register(s, passive, handler, OP_READ, NULL);
+  selector_status ss = selector_register(s, passive, handler, OP_READ, data);
   if (ss != SELECTOR_SUCCESS) {
     switch (ss) {
     case SELECTOR_ENOMEM:

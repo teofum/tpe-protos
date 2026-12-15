@@ -93,6 +93,7 @@ static socks_state _read(
   isize recvd = bp_recv(buffer, from_fd);
   if (recvd < 0) return errno == EAGAIN ? ST_RELAY : ST_ERROR;
   if (recvd == 0) return _on_eof(from_fd, session, s);
+  session->timeout_restart = true;
 
   if (!buffer_can_write(buffer)) selector_clear_interest(s, from_fd, OP_READ);
   if (buffer_can_read(buffer)) selector_append_interest(s, to_fd, OP_WRITE);
@@ -128,6 +129,7 @@ static socks_state _write(
   isize sent = bp_send(buffer, to_fd);
   if (out_sent) *out_sent = sent;
   if (sent <= 0) return (sent < 0 && errno == EAGAIN) ? ST_RELAY : ST_ERROR;
+  session->timeout_restart = true;
 
   if (!buffer_can_read(buffer)) {
     selector_clear_interest(s, to_fd, OP_WRITE);
