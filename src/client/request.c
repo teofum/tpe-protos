@@ -104,3 +104,62 @@ bool req_set_config_batch(
   if (!success) free(req.data);
   return success;
 }
+
+static u8 *_write_user_field(u8 *out, const char *value) {
+  usize length = strlen(value);
+  *out++ = (u8) length;
+  memcpy(out, value, length);
+  return out + length;
+}
+
+static bool _req_user(
+  client *cli, admin_method method, const char *username,
+  const char *password, auth_role role
+) {
+  if (!cli || !username || !auth_credential_is_valid(username)) return false;
+  bool has_password = method == AM_CREATE_USER || method == AM_PASSWD_USER;
+  bool has_role = method == AM_CREATE_USER || method == AM_GRANT_USER;
+  if (has_password && (!password || !auth_credential_is_valid(password)))
+    return false;
+  if (has_role && !auth_role_is_valid(role)) return false;
+
+  usize length = 1 + strlen(username);
+  if (has_password) length += 1 + strlen(password);
+  if (has_role) length++;
+  client_request req;
+  u8 *out = _req_init(&req, method, (u32) length);
+  out = _write_user_field(out, username);
+  if (has_password) out = _write_user_field(out, password);
+  if (has_role) *out = role;
+
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}
+
+bool req_list_users(client *cli) {
+  if (!cli) return false;
+  client_request req;
+  _req_init(&req, AM_LIST_USERS, 0);
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}
+
+bool req_create_user(
+  client *cli, const char *username, const char *password, auth_role role
+) {
+  return _req_user(cli, AM_CREATE_USER, username, password, role);
+}
+
+bool req_passwd_user(client *cli, const char *username, const char *password) {
+  return _req_user(cli, AM_PASSWD_USER, username, password, ROLE_USER);
+}
+
+bool req_grant_user(client *cli, const char *username, auth_role role) {
+  return _req_user(cli, AM_GRANT_USER, username, NULL, role);
+}
+
+bool req_delete_user(client *cli, const char *username) {
+  return _req_user(cli, AM_DELETE_USER, username, NULL, ROLE_USER);
+}

@@ -423,6 +423,61 @@ START_TEST(test_batch_set_config_rejects_duplicate_keys) {
 }
 END_TEST
 
+static void assert_queued_wire(client *cli, const u8 *expected, usize len) {
+  ck_assert(cl_select(cli));
+  u8 received[64];
+  ck_assert_uint_le(len, sizeof received);
+  usize got = server_drain(received, sizeof received);
+  ck_assert_uint_eq(got, len);
+  ck_assert_mem_eq(received, expected, len);
+}
+
+START_TEST(test_user_method_wire_requests) {
+  client *cli = client_ready();
+  ck_assert(req_list_users(cli));
+  const u8 list[] = {AM_LIST_USERS, 0, 0, 0, 0};
+  assert_queued_wire(cli, list, sizeof list);
+
+  ck_assert(req_create_user(cli, "bob", "secret", ROLE_MONITOR));
+  const u8 create[] = {
+    AM_CREATE_USER, 0, 0, 0, 12,
+    3, 'b', 'o', 'b', 6, 's', 'e', 'c', 'r', 'e', 't', ROLE_MONITOR,
+  };
+  assert_queued_wire(cli, create, sizeof create);
+
+  ck_assert(req_passwd_user(cli, "bob", "new"));
+  const u8 passwd[] = {
+    AM_PASSWD_USER, 0, 0, 0, 8,
+    3, 'b', 'o', 'b', 3, 'n', 'e', 'w',
+  };
+  assert_queued_wire(cli, passwd, sizeof passwd);
+
+  ck_assert(req_grant_user(cli, "bob", ROLE_ADMIN));
+  const u8 grant[] = {AM_GRANT_USER, 0, 0, 0, 5, 3, 'b', 'o', 'b', ROLE_ADMIN};
+  assert_queued_wire(cli, grant, sizeof grant);
+
+  ck_assert(req_delete_user(cli, "bob"));
+  const u8 del[] = {AM_DELETE_USER, 0, 0, 0, 4, 3, 'b', 'o', 'b'};
+  assert_queued_wire(cli, del, sizeof del);
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_invalid_user_requests_are_not_queued) {
+  client *cli = client_ready();
+  ck_assert(!req_create_user(cli, "", "pw", ROLE_USER));
+  ck_assert(!req_create_user(cli, "bob", "", ROLE_USER));
+  ck_assert(!req_create_user(cli, "bob", "pw", 0xff));
+  ck_assert(!req_create_user(cli, NULL, "pw", ROLE_USER));
+  ck_assert(!req_passwd_user(cli, "bob", NULL));
+  ck_assert(!req_grant_user(cli, "bob", 0xff));
+  ck_assert(!req_delete_user(cli, NULL));
+  u8 received[16];
+  ck_assert_uint_eq(server_drain(received, sizeof received), 0);
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -439,6 +494,8 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_invalid_config_request_is_not_queued);
   tcase_add_test(tc, test_batch_set_config_wire_request);
   tcase_add_test(tc, test_batch_set_config_rejects_duplicate_keys);
+  tcase_add_test(tc, test_user_method_wire_requests);
+  tcase_add_test(tc, test_invalid_user_requests_are_not_queued);
 
   suite_add_tcase(s, tc);
   return s;
