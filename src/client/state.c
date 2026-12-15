@@ -19,10 +19,7 @@ static void _destroy_login(cs_login *login) {
 }
 
 static void _init_stats(cs_stats *stats) {
-  *stats = (cs_stats){
-    .interval = STATS_INTERVAL,
-    .timer = STATS_INTERVAL,
-  };
+  timer_init(&stats->timer, STATS_INTERVAL, TIMER_ENABLED);
   cb_init(&stats->history, 256);
 }
 
