@@ -9,6 +9,7 @@
 #include <shared/types.h>
 
 #include "client_ui.h"
+#include "shared/socks_types.h"
 
 #define HIST_SCALE (1024 * 8)
 #define STATS_WINDOW_WIDTH 42
@@ -27,18 +28,17 @@ void cui_main(client *cli, cs_client *cs) {
     break;
   case CS_READY: {
     vec2i avail = ui_avail((vec2i){0, 0});
-    i16 h = avail.y >= 30 ? 15 : 0;
+    i16 h = avail.y >= 32 ? 15 : 0;
     i16 w = avail.x >= 80 ? 30 : 0;
 
     ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
     cui_stats(&cs->stats);
     ui_frame_end();
 
-    if (avail.y >= 30) {
+    if (avail.y >= 32) {
       if (avail.x >= 80) {
         ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-        ui_rect((rect){0, 0}); // Placeholder
-        // cui_stats(&cs->stats);
+        cui_stats_breakdown(&cs->stats);
         ui_frame_end();
       }
       ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
@@ -181,6 +181,45 @@ void cui_stats(cs_stats *l) {
     ui_text((rect){-1, 0}, "├");
   }
   ui_anchor(UI_START, UI_START);
+  ui_frame_end();
+}
+
+void cui_stats_breakdown(cs_stats *l) {
+  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){1, 0});
+  {
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){0, -1}, "┐              ┌");
+    ui_color_next(COLOR_WIN_TITLE);
+    ui_text_a((rect){1, -1}, A_BOLD, "session status");
+
+    u64 finished = l->data.total_sessions - l->data.current_sessions;
+    i16 y = 0;
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "finished total");
+    ui_color_next(finished > 0 ? COLOR_DEFAULT : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", finished);
+    y++;
+    for (socks_status s = 0; s < N_SOCKS_STATUSES; s++) {
+      u32 color = s == S5R_SERVFAIL ? RGB(5, 1, 1) : COLOR_DEFAULT;
+      ui_color_next(COLOR_DIM);
+      ui_text((rect){0, y}, "%s", socks_status_name[s]);
+      ui_color_next(l->data.replies_by_status[s] > 0 ? color : COLOR_DIM);
+      ui_text((rect){20, y++}, "%6lu", l->data.replies_by_status[s]);
+    }
+    y++;
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "auth failed");
+    ui_color_next(l->data.auth_fail_sessions > 0 ? COLOR_DEFAULT : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", l->data.auth_fail_sessions);
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "handshake failed");
+    ui_color_next(l->data.no_method_sessions > 0 ? COLOR_DEFAULT : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", l->data.no_method_sessions);
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "aborted");
+    ui_color_next(l->data.aborted_sessions > 0 ? RGB(5, 3, 1) : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", l->data.aborted_sessions);
+  }
   ui_frame_end();
 }
 

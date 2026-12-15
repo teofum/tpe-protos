@@ -14,4 +14,6 @@ typedef enum {
   N_SOCKS_STATUSES,
 } socks_status;
 
+extern const char *socks_status_name[N_SOCKS_STATUSES];
+
 #endif
