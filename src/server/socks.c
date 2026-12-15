@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/dyn_array.h>
 #include <server/init.h>
 #include <server/metrics_store.h>
 #include <server/session_access.h>
@@ -33,6 +34,7 @@
 struct socks_server {
   i32 passive_fd;
   fd_selector selector;
+  dyn_array(socks_session *) sessions;
 };
 
 /* -- Session handlers ------------------------------------------------------ */
@@ -163,7 +165,25 @@ static const state_def session_states[N_SOCKS_STATES] = {
 
 /* -- Session lifecycle ----------------------------------------------------- */
 
+static void session_list_add(socks_server *srv, socks_session *session) {
+  da_push(&srv->sessions, &session);
+}
+
+static void session_list_remove(socks_server *srv, socks_session *session) {
+  usize size = da_size(&srv->sessions);
+  for (usize i = 0; i < size; i++) {
+    socks_session **slot = da_get(&srv->sessions, i);
+    if (slot && *slot == session) {
+      da_remove_unordered(&srv->sessions, i);
+      return;
+    }
+  }
+  assert(false); // Session was not tracked
+}
+
 static void session_destroy(socks_session *ses) {
+  assert(ses->server != NULL);
+  session_list_remove(ses->server, ses);
   met_session_destroyed(ses);
 
   if (ses->client_fd != -1) close(ses->client_fd);
@@ -178,14 +198,19 @@ static void session_destroy(socks_session *ses) {
   free(ses);
 }
 
-static socks_session *
-session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
+static socks_session *session_new(
+  i32 client_fd,
+  const struct sockaddr *client_addr,
+  fd_selector s,
+  socks_server *srv
+) {
   // Set the client socket to nonblocking
   if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
   // Create session
   socks_session *session = new(socks_session);
   *session = (socks_session){
+    .server = srv,
     .client_fd = client_fd,
     .remote_fd = -1,
     .registered_fds = 1,
@@ -202,6 +227,7 @@ session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
   socks_session_init_buffers(session);
   stm_init(&session->stm);
   met_session_created();
+  session_list_add(srv, session);
 
   // Register session with the selector
   selector_status ss =
@@ -245,7 +271,12 @@ static void passive_accept(selector_key *key) {
   if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
   // session_new takes ownership of client_fd, including registration failure.
-  session_new(client_fd, (struct sockaddr *) &client_addr, key->s);
+  session_new(
+    client_fd,
+    (struct sockaddr *) &client_addr,
+    key->s,
+    (socks_server *) key->data
+  );
   return;
 
 on_error:
@@ -267,23 +298,56 @@ socks_server *socks_init(fd_selector s) {
     return NULL;
   }
 
-  // Initialize passive socket to accept connections
-  i32 passive =
-    init_passive(cfg.socks_address, cfg.socks_port, s, &passive_handler);
-  if (passive == -1) return NULL;
-
-  // Create the server
+  // Create the server before the listener so passive_accept can reach it
   socks_server *srv = new(socks_server);
   *srv = (socks_server){
-    .passive_fd = passive,
+    .passive_fd = -1,
     .selector = s,
   };
+  da_init(&srv->sessions);
+
+  // Initialize passive socket to accept connections
+  i32 passive = init_passive(
+    cfg.socks_address,
+    cfg.socks_port,
+    s,
+    &passive_handler,
+    srv
+  );
+  if (passive == -1) {
+    da_free(&srv->sessions);
+    free(srv);
+    return NULL;
+  }
+  srv->passive_fd = passive;
   return srv;
+}
+
+usize socks_session_count(socks_server *srv) {
+  return srv ? da_size(&srv->sessions) : 0;
+}
+
+socks_session *socks_session_at(socks_server *srv, usize index) {
+  if (!srv) return NULL;
+  socks_session **slot = da_get(&srv->sessions, index);
+  return slot ? *slot : NULL;
 }
 
 void socks_shutdown(socks_server *srv) {
   if (!srv) return;
   selector_unregister_fd(srv->selector, srv->passive_fd);
   close(srv->passive_fd);
+
+  while (da_size(&srv->sessions) > 0) {
+    socks_session *session = NULL;
+    socks_session **slot =
+      da_get(&srv->sessions, da_size(&srv->sessions) - 1);
+    if (slot) session = *slot;
+    assert(session != NULL);
+    selector_key key = {.s = srv->selector, .data = session};
+    session_finish(&key);
+  }
+
+  da_free(&srv->sessions);
   free(srv);
 }

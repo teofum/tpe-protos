@@ -432,6 +432,49 @@ START_TEST(test_session_metrics_lifecycle) {
 }
 END_TEST
 
+START_TEST(test_tracks_active_sessions) {
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  ck_assert_uint_eq(socks_session_count(test_server), 0);
+  ck_assert_ptr_null(socks_session_at(test_server, 0));
+
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  ck_assert_uint_eq(socks_session_count(test_server), 1);
+  socks_session *first = socks_session_at(test_server, 0);
+  ck_assert_ptr_nonnull(first);
+  ck_assert_uint_gt(first->access.session_id, 0);
+  ck_assert_ptr_null(socks_session_at(test_server, 1));
+
+  int second_fd = _try_connect(AF_INET, "127.0.0.1", port);
+  ck_assert_int_ge(second_fd, 0);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  ck_assert_uint_eq(socks_session_count(test_server), 2);
+  socks_session *a = socks_session_at(test_server, 0);
+  socks_session *b = socks_session_at(test_server, 1);
+  ck_assert_ptr_nonnull(a);
+  ck_assert_ptr_nonnull(b);
+  ck_assert_ptr_ne(a, b);
+  socks_session *second = a == first ? b : a;
+
+  u64 first_id = first->access.session_id;
+  close(client_fd);
+  client_fd = -1;
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  ck_assert_uint_eq(socks_session_count(test_server), 1);
+  ck_assert_ptr_eq(socks_session_at(test_server, 0), second);
+  ck_assert_ptr_null(socks_session_at(test_server, 1));
+  ck_assert_uint_ne(second->access.session_id, first_id);
+
+  close(second_fd);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  ck_assert_uint_eq(socks_session_count(test_server), 0);
+  ck_assert_ptr_null(socks_session_at(test_server, 0));
+}
+END_TEST
+
 static Suite *_server_config_suite() {
   Suite *s = suite_create("server_config_integration");
   TCase *tc = tcase_create("configured_startup");
@@ -448,6 +491,7 @@ static Suite *_server_config_suite() {
   tcase_add_test(tc, test_shutdown_closes_active_sessions);
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
   tcase_add_test(tc, test_session_metrics_lifecycle);
+  tcase_add_test(tc, test_tracks_active_sessions);
   suite_add_tcase(s, tc);
   return s;
 }

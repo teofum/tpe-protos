@@ -104,6 +104,7 @@ typedef struct {
 /* -- Session --------------------------------------------------------------- */
 
 struct socks_session {
+  socks_server *server;     // Server that owns this session
   i32 client_fd, remote_fd; // Sockets
   u8 registered_fds;        // Registered with the selector; teardown at zero
   buffer hs_in, hs_out;     // Handshake buffers
@@ -170,7 +171,14 @@ bool session_add_remote(
  */
 socks_server *socks_init(fd_selector s);
 
-/** Unregister and close the listener. NULL is harmless. */
+/** Unregister and close the listener and active sessions. NULL is harmless. */
 void socks_shutdown(socks_server *srv);
+
+/** Number of active SOCKS sessions. */
+usize socks_session_count(socks_server *srv);
+
+/** Session at the given list index, or NULL if out of range. Order is
+ * unspecified and may change as sessions are added or removed. */
+socks_session *socks_session_at(socks_server *srv, usize index);
 
 #endif
