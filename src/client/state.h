@@ -1,6 +1,7 @@
 #ifndef CLIENT_STATE_HEADER
 #define CLIENT_STATE_HEADER
 
+#include "shared/auth.h"
 #include <client/client.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
@@ -11,14 +12,18 @@
 #define STATS_TIMER_MIN 125
 #define STATS_TIMER_MAX 8000
 
+#define SESSIONS_MAX 64
+
 /* -- UI state -------------------------------------------------------------- */
 
+/** Login */
 typedef struct cs_login {
   ui_textbuf uname;
   ui_textbuf passwd;
   ui_tabindex ti;
 } cs_login;
 
+/** Stats */
 typedef struct {
   u64 total_sessions;
   u64 current_sessions, max_sessions;
@@ -42,6 +47,44 @@ typedef struct {
   cbuffer(cs_stats_history) history;
 } cs_stats;
 
+/** Sessions */
+typedef enum {
+  SS_HANDSHAKE = 0x00,
+  SS_AUTH = 0x01,
+  SS_REQUEST = 0x02,
+  SS_RESOLVING = 0x03,
+  SS_CONNECTING = 0x04,
+  SS_REPLY = 0x05,
+  SS_RELAY = 0x06,
+  SS_CLOSING = 0xFF,
+} cs_session_state;
+
+typedef struct {
+  u64 session_id;
+  cs_session_state state;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+
+  socks_address_type client_atype;
+  union {
+    char client_addr[SOCKS_FQDN_CAPACITY];
+    char client_fqdn[SOCKS_FQDN_CAPACITY];
+  };
+  u16 client_port;
+
+  socks_address_type remote_atype;
+  union {
+    char remote_addr[SOCKS_FQDN_CAPACITY];
+    char remote_fqdn[SOCKS_FQDN_CAPACITY];
+  };
+  u16 remote_port;
+} cs_session_record;
+
+typedef struct {
+  cs_session_record records[SESSIONS_MAX];
+  usize n_records;
+  u64 cursor;
+} cs_sessions;
+
 /* -- Main state ------------------------------------------------------------ */
 
 /**
@@ -50,6 +93,7 @@ typedef struct {
 typedef struct cs_client {
   cs_login login;
   cs_stats stats;
+  cs_sessions sessions;
 
   const char *error;
   bool exit_requested;

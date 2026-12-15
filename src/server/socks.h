@@ -17,7 +17,6 @@
 
 #define IPV4_LEN 4
 #define IPV6_LEN 16
-#define SOCKS_FQDN_CAPACITY 256u
 
 /* -- Types ----------------------------------------------------------------- */
 
@@ -33,12 +32,6 @@ typedef enum {
   S5CMD_BIND = 0x02,
   S5CMD_UDP_ASSOC = 0x03,
 } socks_cmd;
-
-typedef enum {
-  S5ADDR_IPV4 = 0x01,
-  S5ADDR_DNAME = 0x03,
-  S5ADDR_IPV6 = 0x04,
-} socks_address_type;
 
 typedef struct socks_address {
   socks_address_type type;
