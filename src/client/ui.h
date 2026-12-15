@@ -5,6 +5,35 @@
 
 #include <shared/types.h>
 
+/* -- Color ----------------------------------------------------------------- */
+
+#define BLACK 0
+#define RED 1
+#define GREEN 2
+#define YELLOW 3
+#define BLUE 4
+#define MAGENTA 5
+#define CYAN 6
+#define WHITE 7
+
+#define BRIGHT(c) ((c) + 8)
+
+#define RGB(r, g, b) ((r) * 36 + (g) * 6 + (b) + 16)
+
+#define GREY(i) ((i) + 232)
+
+#define BG(c) ((c) << 8)
+#define PAIR(fg, bg) (BG(bg) | (fg))
+
+/* -- Semantic color -------------------------------------------------------- */
+
+#define COLOR_DEFAULT GREY(20)
+#define COLOR_DIM GREY(14)
+#define COLOR_HIGHLIGHT RGB(5, 2, 2)
+
+#define COLOR_WIN_BORDER GREY(10)
+#define COLOR_WIN_TITLE WHITE
+
 /* -- Types ----------------------------------------------------------------- */
 
 typedef struct vec2i {
@@ -63,6 +92,9 @@ void ui_origin_next(ui_align halign, ui_align valign);
 
 vec2i ui_avail(vec2i origin);
 
+void ui_color(u32 color_pair);
+void ui_color_next(u32 color_pair);
+
 /* -- UI Drawing Primitives ------------------------------------------------- */
 
 void ui_hline(i16 x0, i16 y0, i16 w);
@@ -77,6 +109,7 @@ void ui_frame_end();
 void ui_window(rect r, const char *title);
 
 void ui_text(rect r, const char *fmt, ...);
+void ui_text_a(rect r, i32 attr, const char *fmt, ...);
 void ui_text_wrap(rect r, const char *fmt, ...);
 
 bool ui_button(rect r, const char *label, bool active);

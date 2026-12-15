@@ -10,7 +10,7 @@
 
 #include "client_ui.h"
 
-#define HIST_BYTES_SCALE (1024 * 128)
+#define HIST_BYTES_SCALE (1024 * 64)
 #define STATS_WINDOW_WIDTH 40
 
 /* -- Main entrypoint ------------------------------------------------------- */
@@ -93,11 +93,14 @@ void cui_stats(cs_stats *l) {
 
   ui_frame_begin((rect){0, 0, 0, 20}, UI_FRAME_BORDER, (vec2i){0, 0});
   {
+    ui_color_next(COLOR_WIN_BORDER);
     ui_text((rect){1, -1}, "┐     ┌");
-    ui_text((rect){2, -1}, "stats");
+    ui_color_next(COLOR_WIN_TITLE);
+    ui_text_a((rect){2, -1}, A_BOLD, "stats");
     ui_anchor(UI_END, UI_CENTER);
 
     ui_origin_next(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
     ui_hline(-1, 0, 0);
     ui_text((rect){-w - 32, 0}, "client→remote");
     ui_text((rect){-w - 18, 0}, "▲▼");
@@ -113,16 +116,20 @@ void cui_stats(cs_stats *l) {
     ui_frame_begin((rect){-w, 0, w, 7}, UI_FRAME_BORDER, (vec2i){1, 0});
     ui_anchor(UI_START, UI_START);
     {
+      ui_color_next(COLOR_WIN_BORDER);
       ui_text((rect){0, -1}, "┐        ┌");
-      ui_text((rect){1, -1}, "sessions");
+      ui_color_next(COLOR_WIN_TITLE);
+      ui_text_a((rect){1, -1}, A_BOLD, "sessions");
 
       i16 y = 0;
       ui_text((rect){0, y++}, "current: %3lu", l->data.current_sessions);
       ui_text((rect){0, y++}, "max:     %3lu", l->data.max_sessions);
       ui_text((rect){0, y++}, "total:   %3lu", l->data.total_sessions);
 
+      ui_color_next(COLOR_WIN_BORDER);
       ui_text((rect){14, -1}, "┐            ┌");
-      ui_text((rect){15, -1}, "data relayed");
+      ui_color_next(COLOR_WIN_TITLE);
+      ui_text_a((rect){15, -1}, A_BOLD, "data relayed");
 
       u64 number;
       const char *unit;
@@ -133,16 +140,18 @@ void cui_stats(cs_stats *l) {
       ui_text((rect){14, y++}, "to client: %6lu %s", number, unit);
 
       ui_anchor_next(UI_START, UI_CENTER);
+      ui_color_next(COLOR_WIN_BORDER);
       ui_text((rect){-2, 0}, "┤");
 
       ui_anchor(UI_START, UI_END);
       ui_text((rect){0, -1}, "load");
-      ui_progress((rect){5, -1, 32}, l->data.current_sessions, 512);
+      ui_progress((rect){5, -1, 32}, l->data.current_sessions, 128);
     }
     ui_anchor(UI_END, UI_CENTER);
     ui_frame_end();
 
     ui_anchor_next(UI_START, UI_CENTER);
+    ui_color_next(COLOR_WIN_BORDER);
     ui_text((rect){-1, 0}, "├");
   }
   ui_anchor(UI_START, UI_START);

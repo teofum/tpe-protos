@@ -39,6 +39,9 @@ static ui_align _vorigin = UI_START;
 static ui_align _horigin_t = UI_START;
 static ui_align _vorigin_t = UI_START;
 
+static u32 _color = COLOR_DEFAULT;
+static u32 _color_t = COLOR_DEFAULT;
+
 /* -- Internal drawing helpers ---------------------------------------------- */
 
 /**
@@ -112,6 +115,12 @@ static void _rect(rect r) {
   mvaddwstr(y2, x2, R_LRCORNER);
 }
 
+static u32 _default_color() {
+  u32 c = _color_t;
+  _color_t = _color;
+  return c;
+}
+
 /* -- UI module lifecycle --------------------------------------------------- */
 
 void ui_init() {
@@ -122,17 +131,34 @@ void ui_init() {
   keypad(stdscr, true);  // Enable non-char keys
   curs_set(false);       // Hide terminal cursor
 
+  static i16 rgb_lv[] = {0, 370, 530, 680, 840, 1000};
+  static i16 grey_lv[] = {30,  70,  100, 140, 180, 220, 260, 300,
+                          340, 370, 400, 460, 500, 540, 580, 620,
+                          660, 700, 740, 780, 820, 850, 890, 930};
+
   if (has_colors()) {
     start_color();
 
-    //     for (int i = 0; i < 9; i++) {
-    //       int16_t v = 300 + i * 50;
-    //       init_color(C_GRAY + i, v, v, v);
-    //       init_pair(CP_GRAYSCALE + i, C_GRAY + i, COLOR_BLACK);
-    //     }
-    //
-    for (int i = 1; i < 16; i++) init_pair(i, i, COLOR_BLACK);
-    for (int i = 1; i < 16; i++) init_pair(i + 16, COLOR_BLACK, i);
+    // Initialize RGB and grayscale colors
+    if (can_change_color()) {
+      for (i32 r = 0; r < 6; r++) {
+        for (i32 g = 0; g < 6; g++) {
+          for (i32 b = 0; b < 6; b++) {
+            init_color(RGB(r, g, b), rgb_lv[r], rgb_lv[g], rgb_lv[b]);
+          }
+        }
+      }
+
+      for (i32 i = 0; i < 24; i++) {
+        init_color(GREY(i), grey_lv[i], grey_lv[i], grey_lv[i]);
+      }
+    }
+
+    for (i32 fg = 0; fg < 256; fg++) {
+      for (i32 bg = 0; bg < 256; bg++) {
+        init_extended_pair(fg + (bg << 8), fg, bg);
+      }
+    }
   }
 }
 
@@ -228,19 +254,30 @@ vec2i ui_avail(vec2i v) {
   return v;
 }
 
+void ui_color(u32 color_pair) {
+  _color = _color_t = color_pair;
+}
+
+void ui_color_next(u32 color_pair) {
+  _color_t = color_pair;
+}
+
 /* -- UI Drawing Primitives ------------------------------------------------- */
 
 void ui_hline(i16 x0, i16 y0, i16 w) {
   rect r = _align_default((rect){x0, y0, w, 1});
+  attr_set(A_NORMAL, _default_color(), NULL);
   _hline(r.y, r.x, r.w);
 }
 
 void ui_vline(i16 x0, i16 y0, i16 h) {
   rect r = _align_default((rect){x0, y0, 1, h});
+  attr_set(A_NORMAL, _default_color(), NULL);
   _vline(r.y, r.x, r.h);
 }
 
 void ui_rect(rect r) {
+  attr_set(A_NORMAL, _default_color(), NULL);
   _rect(_align_default(r));
 }
 
@@ -250,7 +287,7 @@ void ui_frame_begin(rect r, ui_frame_style style, vec2i padding) {
   rect frect = _align_default(r);
 
   if (style != UI_FRAME_NONE) {
-    attr_set(A_NORMAL, COLOR_WHITE, NULL);
+    attr_set(A_NORMAL, COLOR_WIN_BORDER, NULL);
     _clear_rect(frect);
   }
 
@@ -281,24 +318,22 @@ void ui_frame_end() {
 void ui_window(rect r, const char *title) {
   ui_frame_begin(r, UI_FRAME_BORDER, (vec2i){2, 1});
 
-  attr_set(A_NORMAL, COLOR_WHITE, NULL);
-
   ui_anchor_next(UI_START, UI_START);
   rect titlebar = _align_default((rect){-3, -2, r.w + 6, 1});
 
   if (title) {
-    // mvaddch(titlebar.y, titlebar.x + 1, ACS_RTEE);
-    // mvaddch(titlebar.y, titlebar.x + 4 + strlen(title), ACS_LTEE);
+    mvaddstr(titlebar.y, titlebar.x + 1, "┐");
+    mvaddstr(titlebar.y, titlebar.x + 2 + strlen(title), "┌");
 
-    // attr_set(A_NORMAL, COLOR_WHITE + 16, NULL);
+    attr_set(A_BOLD, COLOR_WIN_TITLE, NULL);
     move(titlebar.y, titlebar.x + 2);
-    printw("┐%s┌", title);
+    printw("%s", title);
   }
 }
 
 /* -- Text ------------------------------------------------------------------ */
 
-void _vtext(rect r, bool wrap, bool active, const char *fmt, va_list args) {
+void _vtext(rect r, bool wrap, i32 attr, const char *fmt, va_list args) {
   char *str = NULL;
   i32 len = vasprintf(&str, fmt, args);
   assert(len != -1);
@@ -309,7 +344,7 @@ void _vtext(rect r, bool wrap, bool active, const char *fmt, va_list args) {
 
   if (r.w == 0 && !wrap) r.w = len;
   r = _align_default(r);
-  attr_set(A_NORMAL, COLOR_WHITE + (active ? 16 : 0), NULL);
+  attr_set(attr, _default_color(), NULL);
   if (wrap) {
     // TODO
   } else {
@@ -326,14 +361,21 @@ void _vtext(rect r, bool wrap, bool active, const char *fmt, va_list args) {
 void ui_text(rect r, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  _vtext(r, false, false, fmt, args);
+  _vtext(r, false, A_NORMAL, fmt, args);
+  va_end(args);
+}
+
+void ui_text_a(rect r, i32 attr, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  _vtext(r, false, attr, fmt, args);
   va_end(args);
 }
 
 void ui_text_wrap(rect r, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  _vtext(r, true, false, fmt, args);
+  _vtext(r, true, A_NORMAL, fmt, args);
   va_end(args);
 }
 
@@ -343,7 +385,8 @@ bool ui_button(rect r, const char *label, bool active) {
   r.h = 1;
   r = _align_default(r);
 
-  attr_set(A_NORMAL, active ? COLOR_RED + 16 : COLOR_WHITE, NULL);
+  i32 pair = active ? BG(COLOR_HIGHLIGHT) : COLOR_DIM;
+  attr_set(A_NORMAL, 0, &pair);
   if (active) {
     _clear_rect(r);
   } else {
@@ -351,6 +394,8 @@ bool ui_button(rect r, const char *label, bool active) {
     mvaddch(r.y, r.x + r.w - 1, ']');
   }
 
+  pair = active ? BG(COLOR_HIGHLIGHT) : COLOR_DEFAULT;
+  attr_set(A_NORMAL, 0, &pair);
   r.x += 2;
   r.w -= 4;
   usize len = strlen(label);
@@ -379,19 +424,20 @@ static bool _ui_textinput_impl(
 
   bool ret = false;
 
-  u16 cpair = active ? COLOR_RED : COLOR_WHITE;
-  attr_set(A_NORMAL, cpair, NULL);
+  attr_set(A_NORMAL, active ? COLOR_HIGHLIGHT : COLOR_DIM, NULL);
   _rect(r);
+
+  if (label) {
+    move(r.y, r.x);
+    printw("%s ", label);
+  }
+
+  attr_set(A_NORMAL, COLOR_DEFAULT, NULL);
   move(r.y + 1, r.x + 1);
   if (mask) {
     for (u32 i = 0; i < buf->len; i++) addch(mask);
   } else {
     printw("%s", buf->buf);
-  }
-
-  if (label) {
-    move(r.y, r.x);
-    printw("%s ", label);
   }
 
   if (active) {
@@ -422,7 +468,8 @@ static bool _ui_textinput_impl(
       }
     }
 
-    attr_set(A_NORMAL, cpair + 16, NULL);
+    i32 pair = BG(COLOR_DEFAULT);
+    attr_set(A_NORMAL, 0, &pair);
     char cur_char = buf->buf[buf->cur];
     mvaddch(r.y + 1, r.x + 1 + buf->cur, cur_char == 0 ? ' ' : cur_char);
   }
@@ -448,6 +495,9 @@ static void _hist_col_b(i16 y0, i16 h, i16 x, u32 lval, u32 rval) {
     u32 rdots = (1 << (min(rval - min(rval, 4 * j), 4))) - 1;
     u8 dots = ldots << 4 | rdots;
     dots = reverse_bits_u8(dots);
+    u32 r = min(j * 2, 5) * h / 5;
+    u32 g = min(10 - j * 2, 5) * h / 5;
+    attr_set(A_BOLD, RGB(max(0, min(r, 5)), max(0, min(g, 5)), 2), NULL);
     mvaddwstr(y, x, BRAILLE(dots));
   }
 }
@@ -458,6 +508,9 @@ static void _hist_col_t(i16 y0, i16 h, i16 x, u32 lval, u32 rval) {
     u32 ldots = (1 << (min(lval - min(lval, 4 * j), 4))) - 1;
     u32 rdots = (1 << (min(rval - min(rval, 4 * j), 4))) - 1;
     u8 dots = rdots << 4 | ldots;
+    u32 r = min(j * 2, h) * 5 / h;
+    u32 g = min(h * 2 - j * 2, h) * 5 / h;
+    attr_set(A_BOLD, RGB(max(0, min(r, 5)), max(0, min(g, 5)), 2), NULL);
     mvaddwstr(y, x, BRAILLE(dots));
   }
 }
@@ -471,7 +524,6 @@ void ui_histogram(
   bool top_aligned = _vorigin_t == UI_START;
   bool left_aligned = _horigin_t == UI_START;
   r = _align_default(r);
-  attr_set(A_NORMAL, COLOR_YELLOW, NULL);
 
   void (*col_fn)(i16, i16, i16, u32, u32) =
     top_aligned ? _hist_col_t : _hist_col_b;
@@ -501,11 +553,13 @@ void ui_progress(rect r, u64 val, u64 max) {
   r.h = 1;
   r = _align_default(r);
 
-  attr_set(A_NORMAL, COLOR_BLUE, NULL);
   u64 vmax = r.w * 8;
   u64 vval = vmax * val / max;
   for_range(x, 0, r.w) {
     u64 lval = min(8, vval - min(vval, x * 8));
+    u32 red = min(x * 2, r.w) * 5 / r.w;
+    u32 grn = min(r.w * 2 - x * 2, r.w) * 5 / r.w;
+    attr_set(A_BOLD, RGB(max(0, min(red, 5)), max(0, min(grn, 5)), 2), NULL);
     mvaddstr(r.y, r.x + x, blocks[lval]);
   }
 }
