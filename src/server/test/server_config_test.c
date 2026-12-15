@@ -447,6 +447,15 @@ START_TEST(test_tracks_active_sessions) {
   ck_assert_ptr_nonnull(first);
   ck_assert_uint_gt(first->access.session_id, 0);
   ck_assert_ptr_null(socks_session_at(test_server, 1));
+  ck_assert_uint_eq(socks_session_lower_bound(test_server, 0), 0);
+  ck_assert_uint_eq(
+    socks_session_lower_bound(test_server, first->access.session_id),
+    0
+  );
+  ck_assert_uint_eq(
+    socks_session_lower_bound(test_server, first->access.session_id + 1),
+    1
+  );
 
   int second_fd = _try_connect(AF_INET, "127.0.0.1", port);
   ck_assert_int_ge(second_fd, 0);
@@ -456,8 +465,18 @@ START_TEST(test_tracks_active_sessions) {
   socks_session *b = socks_session_at(test_server, 1);
   ck_assert_ptr_nonnull(a);
   ck_assert_ptr_nonnull(b);
+  ck_assert_ptr_eq(a, first);
   ck_assert_ptr_ne(a, b);
-  socks_session *second = a == first ? b : a;
+  ck_assert_uint_lt(a->access.session_id, b->access.session_id);
+  ck_assert_uint_eq(
+    socks_session_lower_bound(test_server, a->access.session_id + 1),
+    1
+  );
+  ck_assert_uint_eq(
+    socks_session_lower_bound(test_server, b->access.session_id + 1),
+    2
+  );
+  socks_session *second = b;
 
   u64 first_id = first->access.session_id;
   close(client_fd);
@@ -467,11 +486,20 @@ START_TEST(test_tracks_active_sessions) {
   ck_assert_ptr_eq(socks_session_at(test_server, 0), second);
   ck_assert_ptr_null(socks_session_at(test_server, 1));
   ck_assert_uint_ne(second->access.session_id, first_id);
+  ck_assert_uint_eq(
+    socks_session_lower_bound(test_server, second->access.session_id),
+    0
+  );
+  ck_assert_uint_eq(
+    socks_session_lower_bound(test_server, second->access.session_id + 1),
+    1
+  );
 
   close(second_fd);
   ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
   ck_assert_uint_eq(socks_session_count(test_server), 0);
   ck_assert_ptr_null(socks_session_at(test_server, 0));
+  ck_assert_uint_eq(socks_session_lower_bound(test_server, 0), 0);
 }
 END_TEST
 

@@ -103,6 +103,7 @@ i32 main(i32 argc, char **argv) {
     auth_shutdown();
     return 1;
   }
+  admin_set_socks_server(asrv, srv);
 
   config_finish_startup();
   report_access_log_error(access_log_init());
