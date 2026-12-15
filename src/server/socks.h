@@ -135,6 +135,8 @@ struct socks_session {
   bool did_resolve;         // Connection involved DNS resolve
   socks_server *srv;
   socks_session *prev, *next; // Doubly linked list of sessions in the server
+  bool relay_progress; // Set by relay on every successful read/write. socks.c
+                       // consumes it to restart the inactivity timeout.
 
   // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
   // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT
