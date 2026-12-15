@@ -7,6 +7,7 @@
 #include <shared/types.h>
 
 typedef void (*_da_base_destructor)(void *);
+typedef i32 (*_da_base_compare_fn)(const void *, const void *);
 
 typedef struct {
   usize el_size;
@@ -52,6 +53,16 @@ typedef struct {
 
 #define da_get(da, i) (EL_PTR(da)) _da_base_get(&(da)->_da, i)
 
+#define da_bsearch(da, key, compare)                                           \
+  ({                                                                           \
+    typeof(key) _key = (key);                                                  \
+    _da_base_bsearch(                                                          \
+      &(da)->_da,                                                              \
+      (const void *) _key,                                                     \
+      (_da_base_compare_fn) (compare)                                          \
+    );                                                                         \
+  })
+
 #define da_next(da, el)                                                        \
   ({                                                                           \
     EL_PTR(da) _el = (el);                                                     \
@@ -85,6 +96,17 @@ void _da_base_free(_da_base *da);
 void _da_base_push(_da_base *da, void *v);
 void *_da_base_get(_da_base *da, usize i);
 void *_da_base_next(_da_base *da, void *v);
+
+/** Return the lowest index whose element compares greater than or equal to
+ * key (lower bound), or the array size if no element does. The array MUST be
+ * sorted according to compare. compare receives a pointer to the element and
+ * the key pointer. A negative result means element < key, zero means equal and
+ * a positive result means element > key. */
+usize _da_base_bsearch(
+  _da_base *da,
+  const void *key,
+  _da_base_compare_fn compare
+);
 
 void _da_base_remove(_da_base *da, usize i);
 void _da_base_remove_unordered(_da_base *da, usize i);
