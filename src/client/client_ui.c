@@ -43,6 +43,9 @@ void cui_main(client *cli, cs_client *cs) {
       }
       ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
       ui_rect((rect){0, 0}); // Placeholder
+      ui_anchor_next(UI_CENTER, UI_CENTER);
+      ui_origin_next(UI_CENTER, UI_CENTER);
+      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
       // cui_stats(&cs->stats);
       ui_frame_end();
     }
@@ -52,7 +55,7 @@ void cui_main(client *cli, cs_client *cs) {
   case CS_HANDSHAKE:
     ui_anchor_next(UI_CENTER, UI_CENTER);
     ui_origin_next(UI_CENTER, UI_CENTER);
-    ui_text((rect){0, 0}, "Connecting...");
+    ui_text((rect){0, 0, 0, 1}, "Connecting...");
     break;
   default:
     break;
