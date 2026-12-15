@@ -17,7 +17,6 @@
 
 #define IPV4_LEN 4
 #define IPV6_LEN 16
-#define SOCKS_FQDN_CAPACITY 256u
 
 /* -- Types ----------------------------------------------------------------- */
 
@@ -33,12 +32,6 @@ typedef enum {
   S5CMD_BIND = 0x02,
   S5CMD_UDP_ASSOC = 0x03,
 } socks_cmd;
-
-typedef enum {
-  S5ADDR_IPV4 = 0x01,
-  S5ADDR_DNAME = 0x03,
-  S5ADDR_IPV6 = 0x04,
-} socks_address_type;
 
 typedef struct socks_address {
   socks_address_type type;
@@ -105,6 +98,7 @@ typedef struct {
 /* -- Session --------------------------------------------------------------- */
 
 struct socks_session {
+  socks_server *server;     // Server that owns this session
   i32 client_fd, remote_fd; // Sockets
   u8 registered_fds;        // Registered with the selector; teardown at zero
   buffer hs_in, hs_out;     // Handshake buffers
@@ -122,8 +116,6 @@ struct socks_session {
   struct timespec replied_at;         // Client reply sent
   struct timespec deadline; // For the current state. DEADLINE_NONE = none
   bool did_resolve;         // Connection involved DNS resolve
-  socks_server *srv;
-  socks_session *prev, *next; // Doubly linked list of sessions in the server
   bool timeout_restart; // Set by a state to ask socks.c to restart the current
                         // state's timeout RELAY: data moved; CONNECT: new
                         // attempt started. Consumed per event
@@ -178,11 +170,22 @@ bool session_add_remote(
  */
 socks_server *socks_init(fd_selector s);
 
-/** Unregister and close the listener and every active session. NULL is
- * harmless. */
+/** Unregister and close the listener and active sessions. NULL is harmless. */
 void socks_shutdown(socks_server *srv);
+
+/** Number of active SOCKS sessions. */
+usize socks_session_count(socks_server *srv);
+
+/** Index of the first session with ID >= session_id, or the session count if
+ * none. The session list is sorted by ascending session ID. */
+usize socks_session_lower_bound(socks_server *srv, u64 session_id);
+
+/** Session at the given list index, or NULL if out of range. Sessions are
+ * sorted by ascending session ID and shift as sessions are added or removed. */
+socks_session *socks_session_at(socks_server *srv, usize index);
 
 /** Run the timeout transition of every session whose deadline expired. Call
  * once per main loop iteration, after selector_select(). NULL is harmless. */
 void socks_check_timeouts(socks_server *srv);
+
 #endif

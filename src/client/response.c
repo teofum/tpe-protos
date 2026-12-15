@@ -1,3 +1,4 @@
+#include <arpa/inet.h>
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,8 +55,148 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   *prev_data = new_data;
 }
 
+#define SESSION_LIST_HEADER_SIZE (1u + sizeof(u64))
+#define SESSION_RECORD_SIZE 800u
+
+static bool _parse_session_state(u8 raw, cs_session_state *state) {
+  switch (raw) {
+  case SS_HANDSHAKE:
+  case SS_AUTH:
+  case SS_REQUEST:
+  case SS_RESOLVING:
+  case SS_CONNECTING:
+  case SS_REPLY:
+  case SS_RELAY:
+  case SS_CLOSING:
+    *state = (cs_session_state) raw;
+    return true;
+  default:
+    return false;
+  }
+}
+
+static bool _parse_session_address(
+  const u8 **cursor,
+  const u8 *end,
+  socks_address_type *out_atype,
+  char *out_addr,
+  char *out_fqdn,
+  u16 *out_port
+) {
+  const u8 *p = *cursor;
+  if (p >= end) return false;
+
+  u8 raw_atype = *p++;
+  switch (raw_atype) {
+  case S5ADDR_IPV4:
+    if ((usize) (end - p) < 4) return false;
+    if (!inet_ntop(AF_INET, p, out_addr, SOCKS_FQDN_CAPACITY)) return false;
+    p += 4;
+    *out_atype = S5ADDR_IPV4;
+    break;
+  case S5ADDR_IPV6:
+    if ((usize) (end - p) < 16) return false;
+    if (!inet_ntop(AF_INET6, p, out_addr, SOCKS_FQDN_CAPACITY)) return false;
+    p += 16;
+    *out_atype = S5ADDR_IPV6;
+    break;
+  case S5ADDR_DNAME: {
+    if (p >= end) return false;
+    u8 len = *p++;
+    if ((usize) (end - p) < len) return false;
+    memcpy(out_fqdn, p, len);
+    out_fqdn[len] = '\0';
+    p += len;
+    *out_atype = S5ADDR_DNAME;
+    break;
+  }
+  default:
+    return false;
+  }
+
+  if ((usize) (end - p) < sizeof(u16)) return false;
+  u16 port_net;
+  memcpy(&port_net, p, sizeof port_net);
+  *out_port = ntohs(port_net);
+  p += sizeof port_net;
+
+  *cursor = p;
+  return true;
+}
+
+static bool _parse_session_record(const u8 *data, cs_session_record *record) {
+  memset(record, 0, sizeof *record);
+  const u8 *p = data;
+  const u8 *end = data + SESSION_RECORD_SIZE;
+
+  u64 id_net;
+  memcpy(&id_net, p, sizeof id_net);
+  record->session_id = ntohll(id_net);
+  p += sizeof id_net;
+
+  if (p >= end || !_parse_session_state(*p++, &record->state)) return false;
+  if (!_parse_session_address(
+        &p,
+        end,
+        &record->client_atype,
+        record->client_addr,
+        record->client_fqdn,
+        &record->client_port
+      ))
+    return false;
+  if (!_parse_session_address(
+        &p,
+        end,
+        &record->remote_atype,
+        record->remote_addr,
+        record->remote_fqdn,
+        &record->remote_port
+      ))
+    return false;
+
+  if (p >= end) return false;
+  u8 ulen = *p++;
+  if ((usize) (end - p) < ulen) return false;
+  memcpy(record->uname, p, ulen);
+  record->uname[ulen] = '\0';
+  p += ulen;
+
+  for (; p < end; p++) {
+    if (*p != 0) return false;
+  }
+  return true;
+}
+
+static void _handle_sessions(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  if (!res->data || res->dlen < SESSION_LIST_HEADER_SIZE) return;
+
+  const u8 *data = res->data;
+  u8 psize = data[0];
+  if (psize > SESSIONS_MAX) return;
+  if (
+    res->dlen != SESSION_LIST_HEADER_SIZE + (usize) psize * SESSION_RECORD_SIZE
+  )
+    return;
+
+  cs_sessions parsed = {0};
+  u64 cursor_net;
+  memcpy(&cursor_net, data + 1, sizeof cursor_net);
+  parsed.cursor = ntohll(cursor_net);
+  parsed.n_records = psize;
+
+  for (usize i = 0; i < psize; i++) {
+    const u8 *record_data =
+      data + SESSION_LIST_HEADER_SIZE + i * SESSION_RECORD_SIZE;
+    if (!_parse_session_record(record_data, &parsed.records[i])) return;
+  }
+
+  cs->sessions = parsed;
+}
+
 static response_handler _dispatch[256] = {
   [AM_STATS] = _handle_stats,
+  [AM_LIST_SESSION] = _handle_sessions,
   // TODO other methods go here...
 };
 

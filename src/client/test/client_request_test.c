@@ -1,3 +1,4 @@
+#include <arpa/inet.h>
 #include <check.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -7,8 +8,11 @@
 #include <unistd.h>
 
 #include <client/client.h>
+#include <client/request.h>
+#include <client/state.h>
 #include <shared/admin_types.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
 /*
  * The client hardcodes its transport setup (TCP socket to localhost:1081).
@@ -325,6 +329,33 @@ START_TEST(test_request_after_queue_drains_is_sent) {
 }
 END_TEST
 
+START_TEST(test_req_sessions_builds_list_request) {
+  client *cli = client_ready();
+
+  const u64 cursor = 0x0102030405060708ull;
+  ck_assert(req_sessions(cli, cursor));
+
+  ck_assert(cl_select(cli));
+  u8 received[32];
+  usize n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 9);
+  ck_assert_uint_eq(received[0], AM_LIST_SESSION);
+
+  u32 dlen_net;
+  memcpy(&dlen_net, received + 1, sizeof dlen_net);
+  ck_assert_uint_eq(ntohl(dlen_net), 9);
+  ck_assert_uint_eq(received[5], SESSIONS_MAX);
+
+  u64 cursor_net;
+  memcpy(&cursor_net, received + 6, sizeof cursor_net);
+  ck_assert_uint_eq(ntohll(cursor_net), cursor);
+
+  ck_assert(!req_sessions(NULL, 0));
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -337,6 +368,7 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_partial_send_resumes_at_correct_offset);
   tcase_add_test(tc, test_send_eagain_retries_same_request);
   tcase_add_test(tc, test_request_after_queue_drains_is_sent);
+  tcase_add_test(tc, test_req_sessions_builds_list_request);
 
   suite_add_tcase(s, tc);
   return s;

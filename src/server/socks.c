@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
+#include <server/dyn_array.h>
 #include <server/init.h>
 #include <server/metrics_store.h>
 #include <server/session_access.h>
@@ -33,7 +34,7 @@
 struct socks_server {
   i32 passive_fd;
   fd_selector selector;
-  socks_session *sessions; // Doubly linked list of sessions in the server
+  dyn_array(socks_session *) sessions;
 };
 
 /* -- Timeout policy -------------------------------------------------------- */
@@ -84,25 +85,6 @@ static void session_apply_timeout(socks_session *ses, socks_state st) {
 
 
 /* -- Session handlers ------------------------------------------------------ */
-
-static void session_link(socks_server *srv, socks_session *ses) {
-  ses->srv = srv;
-  ses->prev = NULL;
-  ses->next = srv->sessions;
-  if (srv->sessions != NULL) { srv->sessions->prev = ses; }
-  srv->sessions = ses;
-}
-
-static void session_unlink(socks_session *ses) {
-  if (!ses->srv) return;
-  if (ses->prev)
-    ses->prev->next = ses->next;
-  else
-    ses->srv->sessions = ses->next;
-  if (ses->next) ses->next->prev = ses->prev;
-  ses->srv = NULL;
-  ses->prev = ses->next = NULL;
-}
 
 static void session_destroy(socks_session *ses);
 
@@ -253,8 +235,30 @@ static const state_def session_states[N_SOCKS_STATES] = {
 
 /* -- Session lifecycle ----------------------------------------------------- */
 
+static i32
+_compare_session_id(const socks_session *const *slot, const u64 *session_id) {
+  u64 id = (*slot)->access.session_id;
+  if (id < *session_id) return -1;
+  if (id > *session_id) return 1;
+  return 0;
+}
+
+static void session_list_add(socks_server *srv, socks_session *session) {
+  da_push(&srv->sessions, &session);
+}
+
+static void session_list_remove(socks_server *srv, socks_session *session) {
+  u64 id = session->access.session_id;
+  usize index = da_bsearch(&srv->sessions, &id, _compare_session_id);
+  assert(index < da_size(&srv->sessions));
+  socks_session **slot = da_get(&srv->sessions, index);
+  assert(slot != NULL && *slot == session);
+  da_remove(&srv->sessions, index);
+}
+
 static void session_destroy(socks_session *ses) {
-  session_unlink(ses);
+  assert(ses->server != NULL);
+  session_list_remove(ses->server, ses);
   met_session_destroyed(ses);
 
   if (ses->client_fd != -1) close(ses->client_fd);
@@ -283,6 +287,7 @@ static socks_session *session_new(
   struct timespec now = get_monotonic_time();
   socks_session *session = new(socks_session);
   *session = (socks_session){
+    .server = srv,
     .client_fd = client_fd,
     .remote_fd = -1,
     .registered_fds = 1,
@@ -300,6 +305,7 @@ static socks_session *session_new(
   socks_session_init_buffers(session);
   stm_init(&session->stm);
   met_session_created();
+  session_list_add(srv, session);
 
   // Register session with the selector
   selector_status ss =
@@ -309,7 +315,6 @@ static socks_session *session_new(
     return NULL;
   }
 
-  session_link(srv, session);
   return session;
 }
 
@@ -366,47 +371,61 @@ socks_server *socks_init(fd_selector s) {
     return NULL;
   }
 
-  // Create the server
+  // Create the server before the listener so passive_accept can reach it
   socks_server *srv = new(socks_server);
   *srv = (socks_server){
     .passive_fd = -1,
     .selector = s,
-    .sessions = NULL,
   };
+  da_init(&srv->sessions);
 
   // Initialize passive socket to accept connections
-  srv->passive_fd =
+  i32 passive =
     init_passive(cfg.socks_address, cfg.socks_port, s, &passive_handler, srv);
-  if (srv->passive_fd == -1) {
+  if (passive == -1) {
     i32 err = errno;
+    da_free(&srv->sessions);
     free(srv);
     errno = err;
     return NULL;
   }
-
+  srv->passive_fd = passive;
   return srv;
+}
+
+usize socks_session_count(socks_server *srv) {
+  return srv ? da_size(&srv->sessions) : 0;
+}
+
+usize socks_session_lower_bound(socks_server *srv, u64 session_id) {
+  if (!srv) return 0;
+  return da_bsearch(&srv->sessions, &session_id, _compare_session_id);
+}
+
+socks_session *socks_session_at(socks_server *srv, usize index) {
+  if (!srv) return NULL;
+  socks_session **slot = da_get(&srv->sessions, index);
+  return slot ? *slot : NULL;
 }
 
 void socks_shutdown(socks_server *srv) {
   if (!srv) return;
 
-  // Close remaining sessions while srv is alive.
-  socks_session *ses = srv->sessions;
-  while (ses) {
-    socks_session *next = ses->next;
-    selector_key key = {
-      .s = srv->selector,
-      .fd = ses->client_fd,
-      .data = ses,
-    };
+  selector_unregister_fd(srv->selector, srv->passive_fd);
+  close(srv->passive_fd);
+
+  while (da_size(&srv->sessions) > 0) {
+    socks_session *session = NULL;
+    socks_session **slot = da_get(&srv->sessions, da_size(&srv->sessions) - 1);
+    if (slot) session = *slot;
+    assert(session != NULL);
+    selector_key key = {.s = srv->selector, .data = session};
     session_finish(&key);
-    ses = next;
   }
 
   resolve_wait_workers(); // Wait for any DNS worker threads to finish
 
-  selector_unregister_fd(srv->selector, srv->passive_fd);
-  close(srv->passive_fd);
+  da_free(&srv->sessions);
   free(srv);
 }
 
@@ -434,12 +453,12 @@ void socks_check_timeouts(socks_server *srv) {
   if (!srv) return;
 
   struct timespec now = get_monotonic_time();
-  socks_session *ses = srv->sessions;
-  while (ses) {
-    socks_session *next = ses->next; // ses may be freed by session_timeout
-    if (deadline_expired(ses->deadline, now)) {
+  // Iterate backwards: a timed-out session may be removed, and ordered removal
+  // shifts only elements after the removed index.
+  for (usize i = da_size(&srv->sessions); i > 0; i--) {
+    socks_session *ses = socks_session_at(srv, i - 1);
+    if (ses != NULL && deadline_expired(ses->deadline, now)) {
       session_timeout(ses, srv->selector);
     }
-    ses = next;
   }
 }

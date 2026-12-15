@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include <shared/circular_buffer.h>
 #include <shared/mem.h>
 #include <shared/timer.h>
@@ -30,11 +32,16 @@ static void _destroy_stats(cs_stats *stats) {
   cb_free(&stats->history);
 }
 
+static void _init_sessions(cs_sessions *sessions) {
+  memset(sessions, 0, sizeof(cs_sessions));
+}
+
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
 
   _init_login(&cs->login);
   _init_stats(&cs->stats);
+  _init_sessions(&cs->sessions);
 
   return cs;
 }
