@@ -127,7 +127,7 @@ _authenticate_and_record(socks_session *session, const sd_auth *sd) {
   const char *username = (const char *) sd->uname;
   strlcpy(session->access.username, username, sizeof session->access.username);
   session->access.auth_result =
-    auth_authenticate(username, (const char *) sd->passwd);
+    auth_authenticate(username, (const char *) sd->passwd, ROLE_USER, NULL);
 }
 
 /* -- Handlers -------------------------------------------------------------- */

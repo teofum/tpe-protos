@@ -75,7 +75,10 @@ static server_config _expected_file_settings() {
 }
 
 static config_file_data _existing_output() {
-  auth_user user = {.username = "saved", .password = "original"};
+  auth_user user = {
+    .username = "saved",
+    .data = {.password = "original", .role = ROLE_USER},
+  };
   config_startup_options options = {
     .overrides = {
       .fields = CONFIG_OVERRIDE_SOCKS_PORT,
@@ -95,7 +98,8 @@ _assert_existing_output(const config_file_data *out, const auth_user *users) {
   ck_assert_ptr_eq(out->users.users, users);
   ck_assert_uint_eq(out->users.count, 1);
   ck_assert_str_eq(out->users.users[0].username, "saved");
-  ck_assert_str_eq(out->users.users[0].password, "original");
+  ck_assert_str_eq(out->users.users[0].data.password, "original");
+  ck_assert_int_eq(out->users.users[0].data.role, ROLE_USER);
 }
 
 START_TEST(test_build_without_auth_store) {
@@ -275,7 +279,10 @@ START_TEST(test_invalid_file_precedes_override) {
   ck_assert_uint_eq(error.file.details.line, 3);
   ck_assert_str_eq(error.file.details.key, "socks_port");
   _assert_existing_output(&out, users);
-  ck_assert_int_eq(auth_authenticate("pending", "secret"), AUTH_USER_NOT_FOUND);
+  ck_assert_int_eq(
+    auth_authenticate("pending", "secret", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
   config_file_free(&out);
 }
 END_TEST
@@ -305,8 +312,8 @@ END_TEST
 START_TEST(test_merge_file_and_cli_users) {
   _write_text("user=alice:file-pass\nuser=charlie:file-c\n");
   auth_user cli[] = {
-    {.username = "delta", .password = "cli-d"},
-    {.username = "bob", .password = "cli-b"},
+    {.username = "delta", .data = {.password = "cli-d", .role = ROLE_ADMIN}},
+    {.username = "bob", .data = {.password = "cli-b", .role = ROLE_MONITOR}},
   };
   config_startup_options options = {
     .file_path = test_path,
@@ -316,13 +323,17 @@ START_TEST(test_merge_file_and_cli_users) {
   _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 4);
   ck_assert_str_eq(out.users.users[0].username, "alice");
-  ck_assert_str_eq(out.users.users[0].password, "file-pass");
+  ck_assert_str_eq(out.users.users[0].data.password, "file-pass");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_USER);
   ck_assert_str_eq(out.users.users[1].username, "bob");
-  ck_assert_str_eq(out.users.users[1].password, "cli-b");
+  ck_assert_str_eq(out.users.users[1].data.password, "cli-b");
+  ck_assert_int_eq(out.users.users[1].data.role, ROLE_MONITOR);
   ck_assert_str_eq(out.users.users[2].username, "charlie");
-  ck_assert_str_eq(out.users.users[2].password, "file-c");
+  ck_assert_str_eq(out.users.users[2].data.password, "file-c");
+  ck_assert_int_eq(out.users.users[2].data.role, ROLE_USER);
   ck_assert_str_eq(out.users.users[3].username, "delta");
-  ck_assert_str_eq(out.users.users[3].password, "cli-d");
+  ck_assert_str_eq(out.users.users[3].data.password, "cli-d");
+  ck_assert_int_eq(out.users.users[3].data.role, ROLE_ADMIN);
   ck_assert_str_eq(cli[0].username, "delta");
   config_file_free(&out);
 }
@@ -333,14 +344,17 @@ START_TEST(test_cli_user_matching_file_is_atomic) {
     "socks_port=1085\nuser=aaron:file-a\n"
     "user=alice:file-pass\nuser=charlie:file-c\n"
   );
-  ck_assert_int_eq(auth_add_user("alice", "live-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(
+    auth_add_user("alice", "live-pass", ROLE_USER),
+    AUTH_SUCCESS
+  );
   config_file_data before = config_file_capture();
   auth_user cli[] = {
-    {.username = "delta", .password = "cli-d"},
-    {.username = "alice", .password = "cli-a"},
-    {.username = "bob", .password = "cli-b"},
+    {.username = "delta", .data = {.password = "cli-d", .role = ROLE_USER}},
+    {.username = "alice", .data = {.password = "cli-a", .role = ROLE_USER}},
+    {.username = "bob", .data = {.password = "cli-b", .role = ROLE_USER}},
   };
-  if (_i == 0) strcpy(cli[1].password, "file-pass");
+  if (_i == 0) strcpy(cli[1].data.password, "file-pass");
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {.users = cli, .user_count = N(cli)},
@@ -358,7 +372,10 @@ START_TEST(test_cli_user_matching_file_is_atomic) {
   ck_assert_uint_eq(error.user_index, 2);
   config_file_data after = config_file_capture();
   _assert_data_eq(&before, &after);
-  ck_assert_int_eq(auth_authenticate("alice", "live-pass"), AUTH_SUCCESS);
+  ck_assert_int_eq(
+    auth_authenticate("alice", "live-pass", ROLE_USER, NULL),
+    AUTH_SUCCESS
+  );
   config_file_free(&after);
   config_file_free(&before);
   config_file_free(&out);
@@ -371,18 +388,18 @@ START_TEST(test_empty_cli_preserves_file_users) {
   config_file_data out = {0};
   _assert_build_ok(&options, &out, NULL);
   ck_assert_uint_eq(out.users.count, 1);
-  ck_assert_str_eq(out.users.users[0].password, "file-pass");
+  ck_assert_str_eq(out.users.users[0].data.password, "file-pass");
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_first_duplicate_user_index) {
   auth_user cli[] = {
-    {.username = "charlie", .password = "c"},
-    {.username = "alice", .password = "a"},
-    {.username = "zed", .password = "z"},
-    {.username = "zed", .password = "again-z"},
-    {.username = "alice", .password = "again-a"},
+    {.username = "charlie", .data = {.password = "c", .role = ROLE_USER}},
+    {.username = "alice", .data = {.password = "a", .role = ROLE_USER}},
+    {.username = "zed", .data = {.password = "z", .role = ROLE_USER}},
+    {.username = "zed", .data = {.password = "again-z", .role = ROLE_USER}},
+    {.username = "alice", .data = {.password = "again-a", .role = ROLE_USER}},
   };
   config_startup_options options = {
     .overrides = {.users = cli, .user_count = N(cli)}
@@ -402,8 +419,8 @@ END_TEST
 START_TEST(test_duplicate_cli_matching_file) {
   _write_text("user=alice:file-pass\n");
   auth_user cli[] = {
-    {.username = "alice", .password = "same"},
-    {.username = "alice", .password = "same"},
+    {.username = "alice", .data = {.password = "same", .role = ROLE_USER}},
+    {.username = "alice", .data = {.password = "same", .role = ROLE_USER}},
   };
   config_startup_options options = {
     .file_path = test_path,
@@ -421,21 +438,24 @@ END_TEST
 
 START_TEST(test_invalid_cli_users_are_atomic) {
   auth_user cli[] = {
-    {.username = "valid", .password = "secret"},
-    {.username = "bad", .password = "other"},
+    {.username = "valid", .data = {.password = "secret", .role = ROLE_USER}},
+    {.username = "bad", .data = {.password = "other", .role = ROLE_USER}},
   };
   switch (_i) {
   case 0:
     cli[1].username[0] = '\0';
     break;
   case 1:
-    cli[1].password[0] = '\0';
+    cli[1].data.password[0] = '\0';
     break;
   case 2:
     memset(cli[1].username, 'a', sizeof(cli[1].username));
     break;
   case 3:
-    memset(cli[1].password, 'a', sizeof(cli[1].password));
+    memset(cli[1].data.password, 'a', sizeof(cli[1].data.password));
+    break;
+  case 4:
+    cli[1].data.role = (auth_role) 7;
     break;
   }
   config_startup_options options = {
@@ -454,7 +474,10 @@ START_TEST(test_invalid_cli_users_are_atomic) {
 END_TEST
 
 START_TEST(test_build_owns_override_values) {
-  auth_user user = {.username = " alice:one ", .password = " pass#=\\\r\n\t "};
+  auth_user user = {
+    .username = " alice:one ",
+    .data = {.password = " pass#=\\\r\n\t ", .role = ROLE_ADMIN},
+  };
   config_startup_options options = {
     .overrides = {
       .fields = CONFIG_OVERRIDE_SOCKS_ADDRESS | CONFIG_OVERRIDE_LOG_PATH,
@@ -468,19 +491,23 @@ START_TEST(test_build_owns_override_values) {
   strcpy(options.overrides.values.socks_address, "bad");
   strcpy(options.overrides.values.log_path, "changed");
   strcpy(user.username, "changed");
-  strcpy(user.password, "changed");
+  strcpy(user.data.password, "changed");
   ck_assert_str_eq(out.settings.socks_address, "::1");
   ck_assert_str_eq(out.settings.log_path, "cli.log");
   ck_assert_str_eq(out.users.users[0].username, " alice:one ");
-  ck_assert_str_eq(out.users.users[0].password, " pass#=\\\r\n\t ");
+  ck_assert_str_eq(out.users.users[0].data.password, " pass#=\\\r\n\t ");
+  ck_assert_int_eq(out.users.users[0].data.role, ROLE_ADMIN);
   config_file_free(&out);
 }
 END_TEST
 
 START_TEST(test_cli_credential_length_limits) {
-  auth_user cli[] = {{.username = "a", .password = "p"}, {0}};
+  auth_user cli[] = {
+    {.username = "a", .data = {.password = "p", .role = ROLE_USER}},
+    {0},
+  };
   memset(cli[1].username, 'u', AUTH_MAX_CREDENTIAL_LENGTH);
-  memset(cli[1].password, 'p', AUTH_MAX_CREDENTIAL_LENGTH);
+  memset(cli[1].data.password, 'p', AUTH_MAX_CREDENTIAL_LENGTH);
   config_startup_options options = {
     .overrides = {.users = cli, .user_count = N(cli)}
   };
@@ -493,7 +520,7 @@ START_TEST(test_cli_credential_length_limits) {
     AUTH_MAX_CREDENTIAL_LENGTH
   );
   ck_assert_uint_eq(
-    strlen(out.users.users[1].password),
+    strlen(out.users.users[1].data.password),
     AUTH_MAX_CREDENTIAL_LENGTH
   );
   config_file_free(&out);
@@ -505,11 +532,14 @@ START_TEST(test_build_preserves_live_state) {
   settings.socks_port = 1099;
   settings.relay_timeout_seconds = 500;
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
-  ck_assert_int_eq(auth_add_user("live", "unchanged"), AUTH_SUCCESS);
+  ck_assert_int_eq(auth_add_user("live", "unchanged", ROLE_USER), AUTH_SUCCESS);
   config_finish_startup();
   config_file_data before = config_file_capture();
   _write_text("socks_port=1085\nuser=alice:file\n");
-  auth_user user = {.username = "bob", .password = "cli"};
+  auth_user user = {
+    .username = "bob",
+    .data = {.password = "cli", .role = ROLE_ADMIN},
+  };
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {.users = &user, .user_count = 1},
@@ -523,12 +553,18 @@ START_TEST(test_build_preserves_live_state) {
   ck_assert_uint_eq(out.users.count, 2);
   config_file_data after = config_file_capture();
   _assert_data_eq(&before, &after);
-  ck_assert_int_eq(auth_authenticate("alice", "file"), AUTH_USER_NOT_FOUND);
-  ck_assert_int_eq(auth_authenticate("bob", "cli"), AUTH_USER_NOT_FOUND);
+  ck_assert_int_eq(
+    auth_authenticate("alice", "file", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
+  ck_assert_int_eq(
+    auth_authenticate("bob", "cli", ROLE_USER, NULL),
+    AUTH_USER_NOT_FOUND
+  );
   settings.socks_port++;
   ck_assert_int_eq(config_update(&settings), CONFIG_STARTUP_ONLY);
 
-  user.password[0] = '\0';
+  user.data.password[0] = '\0';
   config_startup_status actual_status =
     config_startup_build(&options, &out, NULL);
   ck_assert_int_eq(actual_status, CONFIG_STARTUP_INVALID_USER);
@@ -597,7 +633,8 @@ START_TEST(test_large_user_merge) {
   ck_assert_ptr_nonnull(cli);
   for (unsigned i = 0; i < 200; i++) {
     snprintf(cli[i].username, sizeof(cli[i].username), "user-%03u", 399 - i);
-    strcpy(cli[i].password, "cli-pass");
+    strcpy(cli[i].data.password, "cli-pass");
+    cli[i].data.role = ROLE_ADMIN;
   }
   config_startup_options options = {
     .file_path = test_path,
@@ -611,8 +648,12 @@ START_TEST(test_large_user_merge) {
     snprintf(expected, sizeof(expected), "user-%03u", i);
     ck_assert_str_eq(out.users.users[i].username, expected);
     ck_assert_str_eq(
-      out.users.users[i].password,
+      out.users.users[i].data.password,
       i < 200 ? "file-pass" : "cli-pass"
+    );
+    ck_assert_int_eq(
+      out.users.users[i].data.role,
+      i < 200 ? ROLE_USER : ROLE_ADMIN
     );
   }
   free(cli);
@@ -623,7 +664,7 @@ END_TEST
 START_TEST(test_save_startup_result) {
   _write_text("relay_buffer_size=16384\nuser=alice:file-pass\n");
   auth_user cli[] = {
-    {.username = "bob", .password = "cli-b"},
+    {.username = "bob", .data = {.password = "cli-b", .role = ROLE_MONITOR}},
   };
   config_startup_options options = {
     .file_path = test_path,
@@ -669,7 +710,7 @@ static Suite *_config_startup_suite() {
   tcase_add_test(tc, test_empty_cli_preserves_file_users);
   tcase_add_test(tc, test_first_duplicate_user_index);
   tcase_add_test(tc, test_duplicate_cli_matching_file);
-  tcase_add_loop_test(tc, test_invalid_cli_users_are_atomic, 0, 4);
+  tcase_add_loop_test(tc, test_invalid_cli_users_are_atomic, 0, 5);
   tcase_add_test(tc, test_build_owns_override_values);
   tcase_add_test(tc, test_cli_credential_length_limits);
   tcase_add_test(tc, test_build_preserves_live_state);

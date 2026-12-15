@@ -1,0 +1,325 @@
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <server/admin.h>
+#include <server/auth_store.h>
+#include <server/metrics_store.h>
+#include <server/socks.h>
+#include <shared/admin_types.h>
+#include <shared/auth.h>
+#include <shared/bparse.h>
+#include <shared/buffer.h>
+#include <shared/mem.h>
+#include <shared/selector.h>
+#include <shared/types.h>
+#include <shared/utils.h>
+
+#include "admin_request.h"
+
+/* -- Types ----------------------------------------------------------------- */
+
+typedef enum {
+  MH_BLOCKING, // Handler is called synchronously
+  MH_THREADED, // Handler runs in a thread, useful for potentially slow ops
+} ar_method_handler_type;
+
+typedef admin_status (*ar_method_handler_fn)(admin_session *);
+
+typedef struct {
+  ar_method_handler_type type;
+  ar_method_handler_fn fn;
+  auth_role min_role;
+} ar_method_handler;
+
+typedef struct {
+  ar_method_handler_fn fn;
+  admin_session *session;
+  fd_selector s;
+} ar_thread_data;
+
+/* -- Internal state -------------------------------------------------------- */
+
+typedef enum {
+  READ_METHOD,
+  READ_DLEN,
+  READ_DATA,
+  HANDLE_METHOD,
+  DONE,
+  REJECT, // Malformed but parseable request; answer with AR_BAD_REQUEST
+  // Unrecoverable error on our side (e.g. allocation failure): answer with
+  // AR_SERVFAIL and close.
+  ERROR,
+  // Request that can't be trusted (oversized DLEN): close without answering.
+  // Aborting is preferred over an error response because the peer claims a
+  // frame we are not willing to read; replying would mean draining that many
+  // bytes first, which lets a client tie up a session (or many) with huge
+  // bogus payloads. A response is also useless to a peer that is lying about
+  // its framing, so the connection is simply dropped.
+  ABORT,
+} request_state;
+
+struct asd_request {
+  request_state state;
+  u32 data_len, data_read;
+  u8 *data;
+};
+
+static asd_request *_sd_init() {
+  asd_request *sd = new(asd_request);
+  sd->state = READ_METHOD;
+  return sd;
+}
+
+static void _sd_destroy(asd_request *sd) {
+  if (!sd) return;
+  if (sd->data) free(sd->data);
+  free(sd);
+}
+
+/* -- Method handlers ------------------------------------------------------- */
+
+static admin_status _mh_stats(admin_session *session) {
+  session->response_dlen = sizeof(metrics_snapshot);
+  session->response_data = safe_calloc(1, sizeof(metrics_snapshot));
+
+  metrics_snapshot met = met_get();
+
+  // Stats response is just a sequence of u64 fields with no padding
+  u64 *data_u64 = (u64 *) session->response_data;
+  data_u64[0] = htonll(met.total_sessions);
+  data_u64[1] = htonll(met.current_sessions);
+  data_u64[2] = htonll(met.max_sessions);
+  data_u64[3] = htonll(met.relayed_bytes_c2r);
+  data_u64[4] = htonll(met.relayed_bytes_r2c);
+  for_range(i, 0, N_SOCKS_STATUSES) {
+    data_u64[4 + i] = htonll(met.replies_by_status[i]);
+  }
+  data_u64[4 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
+  data_u64[4 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
+  data_u64[4 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
+
+  return AR_SUCCESS;
+}
+
+static ar_method_handler _method_dispatch[256] = {
+  [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
+  // TODO other methods go here...
+};
+
+static admin_status _check_method(admin_method method, admin_session *session) {
+  ar_method_handler handler = _method_dispatch[method];
+  if (handler.fn == NULL) return AR_UNAVAILABLE;
+
+  auth_role role;
+  auth_result res = auth_get_role(session->user, &role);
+  if (res != AUTH_SUCCESS) return AR_SERVFAIL;
+  if (role < handler.min_role) return AR_UNAUTHORIZED;
+  return AR_SUCCESS;
+}
+
+static void *_thread_handler(void *data) {
+  ar_thread_data *td = (ar_thread_data *) data;
+  ar_method_handler_fn handler_fn = td->fn;
+  admin_session *session = td->session;
+  fd_selector s = td->s;
+  free(data);
+
+  session->request_status = handler_fn(session);
+  // TODO: Handle selector_notify_block failure; the session would otherwise be
+  // left with no interest and never resume.
+  selector_notify_block(s, session->client_fd);
+  return NULL;
+}
+
+static admin_state _handle_method(admin_session *session, fd_selector s) {
+  ar_method_handler handler = _method_dispatch[session->request_method];
+  assert(handler.fn);
+
+  switch (handler.type) {
+  case MH_BLOCKING:
+    session->request_status = handler.fn(session);
+    return AS_RESPONSE;
+  case MH_THREADED: {
+    ar_thread_data *thread_data = new(ar_thread_data);
+    *thread_data = (ar_thread_data){
+      .fn = handler.fn,
+      .session = session,
+      .s = s,
+    };
+
+    pthread_t thread;
+    i32 res = pthread_create(&thread, NULL, _thread_handler, thread_data);
+    if (res != 0) {
+      free(thread_data);
+      session->request_status = AR_SERVFAIL;
+      return AS_RESPONSE;
+    }
+
+    pthread_detach(thread);
+    return AS_REQUEST;
+  }
+  }
+  assert(false); // Unreachable
+}
+
+/* -- Input parsing --------------------------------------------------------- */
+
+static bp_result _parse(buffer *input_buf, admin_session *session) {
+  asd_request *sd = session->state_data.request;
+  bp_result res = BP_OK;
+
+  switch (sd->state) {
+  case READ_METHOD: {
+    u8 method;
+    res = bp_read_u8(input_buf, &method);
+    if (res == BP_NEED_MORE) return res;
+    if (res != BP_OK) {
+      sd->state = ERROR;
+    } else {
+      session->request_method = method;
+      session->request_status = _check_method(method, session);
+      sd->state = READ_DLEN;
+    }
+    break;
+  }
+  case READ_DLEN: {
+    res = bp_read_u32(input_buf, &sd->data_len);
+    if (res == BP_NEED_MORE) return res;
+    if (res != BP_OK) {
+      sd->state = ERROR;
+    } else if (sd->data_len > ADMIN_MAX_DLEN) {
+      // A DLEN this large is either a corrupt frame or a deliberate attempt to
+      // make us read (and buffer) gigabytes per connection. Drop the
+      // connection without a reply instead of answering: an error response
+      // would only be meaningful after consuming the advertised payload, and
+      // a peer sending this can't expect us to honor the frame anyway.
+      sd->state = ABORT;
+    } else if (sd->data_len == 0) {
+      sd->state = HANDLE_METHOD;
+    } else {
+      // If allocation fails, respond AR_SERVFAIL
+      sd->data = calloc(1, sd->data_len);
+      sd->state = sd->data != NULL ? READ_DATA : ERROR;
+    }
+    break;
+  }
+  case READ_DATA: {
+    usize read;
+    usize left = sd->data_len - sd->data_read;
+    res = bp_read_u8_array(input_buf, left, &read, sd->data + sd->data_read);
+    sd->data_read += read;
+    if (res == BP_NEED_MORE) return res;
+    if (res != BP_OK) {
+      sd->state = ERROR;
+    } else {
+      sd->state = HANDLE_METHOD;
+    }
+    break;
+  }
+  case HANDLE_METHOD:
+  case DONE:
+  case REJECT:
+  case ERROR:
+  case ABORT:
+    assert(false); // Unreachable
+  }
+
+  return res;
+}
+
+/* -- Handlers -------------------------------------------------------------- */
+
+void ash_request_begin(u32 state, selector_key *key) {
+  admin_session *session = get_admin_session(key);
+
+  // State data MUST be null on handoff
+  assert(session->state_data.request == NULL);
+  session->state_data.request = _sd_init();
+
+  // Reset request status
+  session->request_status = AR_SUCCESS;
+
+  // Parse any data that might already be in the buffer from a pipelined request
+  asd_request *sd = session->state_data.request;
+
+  // Parse available data. Stop after reading DLEN bytes and leave buffer intact
+  // as it might have other pipelined requests
+  while (buffer_can_read(&session->in) && sd->state < HANDLE_METHOD) {
+    bp_result res = _parse(&session->in, session);
+    if (res == BP_NEED_MORE) break;
+  }
+
+  if (sd->state >= HANDLE_METHOD) {
+    // Notify write interest; we use the write handler to dispatch request
+    selector_set_interest_key(key, OP_WRITE);
+  } else {
+    // Notify read interest
+    selector_set_interest_key(key, OP_READ);
+  }
+}
+
+void ash_request_end(u32 state, selector_key *key) {
+  admin_session *session = get_admin_session(key);
+
+  _sd_destroy(session->state_data.request);
+  session->state_data.request = NULL;
+}
+
+admin_state ash_request_read(selector_key *key) {
+  admin_session *session = get_admin_session(key);
+  asd_request *sd = session->state_data.request;
+
+  // Receive bytes
+  isize recvd = bp_recv(&session->in, key->fd);
+  if (recvd < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+    return AS_REQUEST;
+  }
+  if (recvd <= 0) return AS_ERROR;
+
+  // Parse available data. Stop after reading DLEN bytes and leave buffer intact
+  // as it might have other pipelined requests
+  while (buffer_can_read(&session->in) && sd->state < HANDLE_METHOD) {
+    bp_result res = _parse(&session->in, session);
+    if (res == BP_NEED_MORE) return AS_REQUEST;
+  }
+
+  if (sd->state >= HANDLE_METHOD) {
+    // Notify write interest; we use the write handler to dispatch request
+    selector_set_interest_key(key, OP_WRITE);
+  }
+  return AS_REQUEST;
+}
+
+admin_state ash_request_write(selector_key *key) {
+  admin_session *session = get_admin_session(key);
+  asd_request *sd = session->state_data.request;
+
+  selector_set_interest_key(key, OP_NOOP);
+
+  switch (sd->state) {
+  case HANDLE_METHOD:
+    if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
+    return _handle_method(session, key->s);
+  case DONE:
+    return AS_RESPONSE;
+  case REJECT:
+    session->request_status = AR_BAD_REQUEST;
+    return AS_RESPONSE;
+  case ERROR:
+    session->request_status = AR_SERVFAIL;
+    return AS_RESPONSE;
+  case ABORT:
+    // No reply: see the ABORT state's rationale. AS_ERROR makes the server
+    // unregister and close the session.
+    return AS_ERROR;
+  default:
+    assert(false); // We shouldn't be here
+  }
+}
+
+admin_state ash_request_block(selector_key *key) {
+  return AS_RESPONSE;
+}

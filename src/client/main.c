@@ -1,7 +1,34 @@
+#include <assert.h>
+#include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+#include <curses.h>
+
+#include <client/client.h>
+#include <client/client_ui.h>
+#include <client/state.h>
+#include <client/ui.h>
+#include <shared/admin_types.h>
+#include <shared/auth.h>
+#include <shared/mem.h>
+#include <shared/types.h>
 
 int main(int argc, char *const *argv) {
-  printf("i'm the client"); // TODO hacer el tp
+  client *cli = cl_init();
+  cs_client *cs = cs_init();
+  ui_init();
+
+  while (!cs->exit_requested) {
+    cl_select(cli);
+    cs->error = cl_error(cli);
+
+    cui_main(cli, cs);
+  }
+
+  ui_shutdown();
+  cs_destroy(cs);
+  cl_shutdown(cli);
 
   return 0;
 }

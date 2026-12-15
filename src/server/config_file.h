@@ -6,6 +6,8 @@
 
 #define CONFIG_FILE_MAX_LINE_LENGTH 4096u
 #define CONFIG_FILE_KEY_CAPACITY 64u
+// Enough for every canonical role name; longer fields are invalid.
+#define CONFIG_FILE_ROLE_CAPACITY 16u
 
 /** A validated candidate, independent of the live configuration/auth stores. */
 // TODO: Consider separating user persistence from server configuration.
@@ -35,9 +37,29 @@ typedef struct {
 } config_file_error;
 
 /**
+ * Parse a single user record using the file's user syntax:
+ * username:password[:role]. Exactly one or two unescaped colons are required;
+ * further ones are a syntax error. A colon inside a credential must be escaped
+ * as \:. Roles are USER (the default), MONITOR or ADMIN. Spaces and tabs around
+ * the username, password and role are trimmed. The escapes are those of file
+ * values: \\, \:, \n, \r, \t and \xHH (any nonzero byte).
+ *
+ * On success, writes a complete auth_user (credentials and role) to out.
+ * Returns CONFIG_FILE_SYNTAX_ERROR or CONFIG_FILE_INVALID_VALUE on failure, in
+ * which case out is unchanged.
+ *
+ * text must be a writable, NUL-terminated record: the separators are replaced
+ * by NUL bytes while parsing. The caller may release it afterwards.
+ */
+config_file_status config_user_parse(char *text, auth_user *out);
+
+/**
  * Read key=value records, with spaces/tabs around keys and values, blank lines,
  * and full-line # comments. Keys match server_config field names; user records
- * repeat as user=username:password. Duplicate scalar keys/usernames are errors.
+ * repeat as user=username:password[:role]. Record separators are unescaped
+ * colons: one or two are required, further ones are a syntax error. Escape a
+ * colon inside a username or password. Roles are USER (the default), MONITOR or
+ * ADMIN. Duplicate scalar keys/usernames are errors.
  * Values are unquoted; #, = and quotes are literal characters within values.
  * Supported escapes: \\, \:, \n, \r, \t, and \xHH (any nonzero byte). Escape a
  * username's colon and use \x20/\t for leading/trailing credential/path spaces.

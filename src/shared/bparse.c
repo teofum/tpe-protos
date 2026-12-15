@@ -24,11 +24,22 @@ bp_result bp_read_u8(buffer *buf, u8 *out) {
 bp_result bp_read_u16(buffer *buf, u16 *out) {
   usize avail;
   u8 *read = buffer_read_ptr(buf, &avail);
-  if (avail < 2) return BP_NEED_MORE;
+  if (avail < sizeof(u16)) return BP_NEED_MORE;
 
-  memcpy(out, read, 2);
+  memcpy(out, read, sizeof(u16));
   *out = ntohs(*out);
-  buffer_read_adv(buf, 2);
+  buffer_read_adv(buf, sizeof(u16));
+  return BP_OK;
+}
+
+bp_result bp_read_u32(buffer *buf, u32 *out) {
+  usize avail;
+  u8 *read = buffer_read_ptr(buf, &avail);
+  if (avail < sizeof(u32)) return BP_NEED_MORE;
+
+  memcpy(out, read, sizeof(u32));
+  *out = ntohl(*out);
+  buffer_read_adv(buf, sizeof(u32));
   return BP_OK;
 }
 

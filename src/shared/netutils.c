@@ -1,9 +1,11 @@
 #include <errno.h>
+#include <netinet/in.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <arpa/inet.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include "netutils.h"
@@ -54,29 +56,31 @@ extern const char *sockaddr_to_human(
   return buff;
 }
 
-static bool build_sockaddr_impl(
-  i32 af,
+bool build_sockaddr(
   const char *addr,
   u16 port,
-  struct sockaddr_in *sa
+  struct sockaddr_storage *out_ss,
+  socklen_t *out_len
 ) {
-  *sa = (struct sockaddr_in){
-    .sin_family = af,
-    .sin_port = htons(port),
-  };
-  if (inet_pton(af, addr, &sa->sin_addr) == 1) {
-    return true;
-  } else {
-    return false;
-  }
-}
+  memset(out_ss, 0, sizeof(*out_ss));
 
-bool build_sockaddr(const char *addr, u16 port, struct sockaddr *sa) {
-  if (strchr(addr, ':') != NULL) {
-    return build_sockaddr_impl(AF_INET6, addr, port, (struct sockaddr_in *) sa);
-  } else {
-    return build_sockaddr_impl(AF_INET, addr, port, (struct sockaddr_in *) sa);
+  struct sockaddr_in *sin = (struct sockaddr_in *) out_ss;
+  if (inet_pton(AF_INET, addr, &sin->sin_addr) == 1) {
+    sin->sin_family = AF_INET;
+    sin->sin_port = htons(port);
+    *out_len = sizeof(*sin);
+    return true;
   }
+
+  struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *) out_ss;
+  if (inet_pton(AF_INET6, addr, &sin6->sin6_addr) == 1) {
+    sin6->sin6_family = AF_INET6;
+    sin6->sin6_port = htons(port);
+    *out_len = sizeof(*sin6);
+    return true;
+  }
+
+  return false;
 }
 
 int sock_blocking_write(const int fd, buffer *b) {

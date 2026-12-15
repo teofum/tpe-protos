@@ -1,0 +1,398 @@
+#include <assert.h>
+#include <ctype.h>
+#include <curses.h>
+#include <locale.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <shared/mem.h>
+#include <shared/types.h>
+#include <shared/utils.h>
+
+#include "ui.h"
+
+#define HLINE L"─"
+#define VLINE L"│"
+#define R_ULCORNER L"╭"
+#define R_URCORNER L"╮"
+#define R_LLCORNER L"╰"
+#define R_LRCORNER L"╯"
+
+typedef struct ui_frame ui_frame;
+struct ui_frame {
+  rect bounds;
+  ui_frame *container;
+};
+
+static i32 _char = ERR;
+static ui_frame *_frame = NULL;
+
+static ui_align _hanchor = UI_START;
+static ui_align _vanchor = UI_START;
+static ui_align _hanchor_t = UI_START;
+static ui_align _vanchor_t = UI_START;
+
+static ui_align _horigin = UI_START;
+static ui_align _vorigin = UI_START;
+static ui_align _horigin_t = UI_START;
+static ui_align _vorigin_t = UI_START;
+
+/* -- Internal drawing helpers ---------------------------------------------- */
+
+static rect _align(
+  rect r,
+  ui_align hanchor,
+  ui_align vanchor,
+  ui_align horigin,
+  ui_align vorigin
+) {
+  rect container = _frame != NULL ? _frame->bounds : ui_screen_bounds();
+
+  r.x += container.x;
+  if (hanchor != UI_START) r.x += container.w / (hanchor == UI_CENTER ? 2 : 1);
+  if (horigin != UI_START) r.x -= r.w / (horigin == UI_CENTER ? 2 : 1);
+
+  r.y += container.y;
+  if (vanchor != UI_START) r.y += container.h / (vanchor == UI_CENTER ? 2 : 1);
+  if (vorigin != UI_START) r.y -= r.h / (vorigin == UI_CENTER ? 2 : 1);
+
+  if (r.w <= 0) r.w += container.w - (r.x - container.x);
+  if (r.h <= 0) r.h += container.h - (r.y - container.y);
+
+  return r;
+}
+
+static rect _align_default(rect r) {
+  r = _align(r, _hanchor_t, _vanchor_t, _horigin_t, _vorigin_t);
+  _hanchor_t = _hanchor;
+  _vanchor_t = _vanchor;
+  _horigin_t = _horigin;
+  _vorigin_t = _vorigin;
+  return r;
+}
+
+static void _clear_rect(rect r) {
+  for (int y = r.y; y < r.y + r.h; y++)
+    for (int x = r.x; x < r.x + r.w; x++) mvaddch(y, x, ' ');
+}
+
+static void _hline(i16 y, i16 x, i16 w) {
+  move(y, x);
+  for_range(_, x, x + w) addwstr(HLINE);
+}
+
+static void _vline(i16 y0, i16 x, i16 h) {
+  for_range(y, y0, y0 + h) mvaddwstr(y, x, VLINE);
+}
+
+static void _rect(rect r) {
+  u16 x2 = r.x + r.w - 1;
+  u16 y2 = r.y + r.h - 1;
+
+  _hline(r.y, r.x, r.w);
+  _hline(y2, r.x, r.w);
+  _vline(r.y, r.x, r.h);
+  _vline(r.y, x2, r.h);
+  mvaddwstr(r.y, r.x, R_ULCORNER);
+  mvaddwstr(y2, r.x, R_LLCORNER);
+  mvaddwstr(r.y, x2, R_URCORNER);
+  mvaddwstr(y2, x2, R_LRCORNER);
+}
+
+/* -- UI module lifecycle --------------------------------------------------- */
+
+void ui_init() {
+  setlocale(LC_ALL, ""); // Enable UTF-8
+  (void) initscr();
+  (void) nonl();
+  nodelay(stdscr, true); // Nonblocking input
+  keypad(stdscr, true);  // Enable non-char keys
+  curs_set(false);       // Hide terminal cursor
+
+  if (has_colors()) {
+    start_color();
+
+    //     for (int i = 0; i < 9; i++) {
+    //       int16_t v = 300 + i * 50;
+    //       init_color(C_GRAY + i, v, v, v);
+    //       init_pair(CP_GRAYSCALE + i, C_GRAY + i, COLOR_BLACK);
+    //     }
+    //
+    for (int i = 1; i < 16; i++) init_pair(i, i, COLOR_BLACK);
+    for (int i = 1; i < 16; i++) init_pair(i + 16, COLOR_BLACK, i);
+  }
+}
+
+void ui_shutdown() {
+  curs_set(true);
+  endwin();
+}
+
+void ui_begin() {
+  erase();
+}
+
+void ui_end() {
+  refresh();
+}
+
+/* -- Input ----------------------------------------------------------------- */
+
+void ui_update_input() {
+  _char = getch();
+}
+
+i32 ui_char() {
+  return _char;
+}
+
+/* -- Helpers --------------------------------------------------------------- */
+
+void ui_textbuf_init(ui_textbuf *buf, usize cap) {
+  buf->buf = safe_calloc(1, cap + 1);
+  buf->cap = cap;
+  buf->len = 0;
+}
+
+ui_tabindex ui_tabindex_create(u16 n_items) {
+  ui_tabindex ti = {.idx = 0, .n_items = n_items};
+  return ti;
+}
+
+void ui_tabindex_update(ui_tabindex *ti) {
+  if (_char == '\t') {
+    ui_tabindex_next(ti);
+  } else if (_char == KEY_BTAB) {
+    ui_tabindex_prev(ti);
+  }
+}
+
+void ui_tabindex_next(ui_tabindex *ti) {
+  ti->idx = (ti->idx == ti->n_items - 1) ? 0 : ti->idx + 1;
+}
+
+void ui_tabindex_prev(ui_tabindex *ti) {
+  ti->idx = (ti->idx == 0) ? ti->n_items - 1 : ti->idx - 1;
+}
+
+bool ui_tabitem(ui_tabindex *ti, u16 idx) {
+  return ti->idx == idx;
+}
+
+rect ui_screen_bounds() {
+  return (rect){.x = 0, .y = 0, .w = COLS, .h = LINES};
+}
+
+void ui_anchor(ui_align halign, ui_align valign) {
+  _hanchor_t = _hanchor = halign;
+  _vanchor_t = _vanchor = valign;
+}
+
+void ui_anchor_next(ui_align halign, ui_align valign) {
+  _hanchor_t = halign;
+  _vanchor_t = valign;
+}
+
+void ui_origin(ui_align halign, ui_align valign) {
+  _horigin_t = _horigin = halign;
+  _vorigin_t = _vorigin = valign;
+}
+
+void ui_origin_next(ui_align halign, ui_align valign) {
+  _horigin_t = halign;
+  _vorigin_t = valign;
+}
+
+/* -- Frames ---------------------------------------------------------------- */
+
+void ui_frame_begin(rect r, ui_frame_style style, vec2i padding) {
+  rect frect = _align_default(r);
+
+  if (style != UI_FRAME_NONE) {
+    attr_set(A_NORMAL, COLOR_WHITE, NULL);
+    _clear_rect(frect);
+  }
+
+  if (style == UI_FRAME_BORDER) {
+    _rect(frect);
+
+    padding.x += 1;
+    padding.y += 1;
+  }
+
+  frect.x += padding.x;
+  frect.w -= padding.x * 2;
+  frect.y += padding.y;
+  frect.h -= padding.y * 2;
+
+  ui_frame *new_frame = new(ui_frame);
+  *new_frame = (ui_frame){.bounds = frect, .container = _frame};
+  _frame = new_frame;
+}
+
+void ui_frame_end() {
+  assert(_frame != NULL);
+  ui_frame *container = _frame->container;
+  free(_frame);
+  _frame = container;
+}
+
+void ui_window(rect r, const char *title) {
+  ui_frame_begin(r, UI_FRAME_BORDER, (vec2i){2, 1});
+
+  attr_set(A_NORMAL, COLOR_WHITE, NULL);
+
+  ui_anchor_next(UI_START, UI_START);
+  rect titlebar = _align_default((rect){-3, -2, r.w + 6, 1});
+
+  if (title) {
+    // mvaddch(titlebar.y, titlebar.x + 1, ACS_RTEE);
+    // mvaddch(titlebar.y, titlebar.x + 4 + strlen(title), ACS_LTEE);
+
+    attr_set(A_NORMAL, COLOR_WHITE + 16, NULL);
+    move(titlebar.y, titlebar.x + 2);
+    printw(" %s ", title);
+  }
+}
+
+/* -- Text ------------------------------------------------------------------ */
+
+void _vtext(rect r, bool wrap, bool active, const char *fmt, va_list args) {
+  char *str = NULL;
+  i32 len = vasprintf(&str, fmt, args);
+  assert(len != -1);
+  if (!len) {
+    free(str);
+    return;
+  }
+
+  r = _align_default(r);
+  attr_set(A_NORMAL, COLOR_WHITE + (active ? 16 : 0), NULL);
+  if (wrap) {
+    // TODO
+  } else {
+    if (len > r.w) {
+      usize offset = min(r.w - 3, 0);
+      strlcpy(str + offset, "...", len - offset);
+    }
+    mvaddnstr(r.y, r.x, str, len);
+  }
+
+  free(str);
+}
+
+void ui_text(rect r, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  _vtext(r, false, false, fmt, args);
+  va_end(args);
+}
+
+void ui_text_wrap(rect r, const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  _vtext(r, true, false, fmt, args);
+  va_end(args);
+}
+
+/* -- Button ---------------------------------------------------------------- */
+
+bool ui_button(rect r, const char *label, bool active) {
+  r.h = 1;
+  r = _align_default(r);
+
+  attr_set(A_NORMAL, active ? COLOR_RED + 16 : COLOR_WHITE, NULL);
+  if (active) {
+    _clear_rect(r);
+  } else {
+    mvaddch(r.y, r.x, '[');
+    mvaddch(r.y, r.x + r.w - 1, ']');
+  }
+
+  r.x += 2;
+  r.w -= 4;
+  usize len = strlen(label);
+  if (len < r.w) r.x += (r.w - len) / 2;
+  mvaddnstr(r.y, r.x, label, r.w);
+
+  if (active && (_char == '\n' || _char == '\r')) {
+    _char = ERR; // Consume return
+    return true;
+  }
+
+  return false;
+}
+
+/* -- Text Input ------------------------------------------------------------ */
+
+static bool _ui_textinput_impl(
+  rect r,
+  const char *label,
+  ui_textbuf *buf,
+  bool active,
+  char mask
+) {
+  r.h = 3;
+  r = _align_default(r);
+
+  bool ret = false;
+
+  u16 cpair = active ? COLOR_RED : COLOR_WHITE;
+  attr_set(A_NORMAL, cpair, NULL);
+  _rect(r);
+  move(r.y + 1, r.x + 1);
+  if (mask) {
+    for (u32 i = 0; i < buf->len; i++) addch(mask);
+  } else {
+    printw("%s", buf->buf);
+  }
+
+  if (label) {
+    move(r.y, r.x);
+    printw("%s ", label);
+  }
+
+  if (active) {
+    if (_char == '\n' || _char == '\r') {
+      ret = true;
+      _char = ERR; // Consume return
+    } else if (_char == KEY_LEFT) {
+      if (buf->cur > 0) buf->cur--;
+    } else if (_char == KEY_RIGHT) {
+      if (buf->cur < buf->len) buf->cur++;
+    } else if (_char == KEY_BACKSPACE) {
+      if (buf->cur > 0) {
+        char *at_cur = buf->buf + buf->cur;
+        usize len = buf->len - buf->cur + 1;
+        memmove(at_cur - 1, at_cur, len);
+        buf->cur--;
+        buf->len--;
+      }
+    } else if (isprint(_char)) {
+      if (buf->len < buf->cap) {
+        if (buf->cur < buf->len) {
+          char *at_cur = buf->buf + buf->cur;
+          usize len = buf->len - buf->cur;
+          memmove(at_cur + 1, at_cur, len);
+        }
+        buf->buf[buf->cur++] = _char;
+        buf->buf[++buf->len] = 0;
+      }
+    }
+
+    attr_set(A_NORMAL, cpair + 16, NULL);
+    char cur_char = buf->buf[buf->cur];
+    mvaddch(r.y + 1, r.x + 1 + buf->cur, cur_char == 0 ? ' ' : cur_char);
+  }
+
+
+  return ret;
+}
+
+bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
+  return _ui_textinput_impl(r, label, buf, active, 0);
+}
+
+bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active) {
+  return _ui_textinput_impl(r, label, buf, active, '*');
+}
