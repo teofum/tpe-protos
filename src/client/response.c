@@ -103,7 +103,7 @@ static bool _parse_session_address(
   case S5ADDR_DNAME: {
     if (p >= end) return false;
     u8 len = *p++;
-    if ((usize) (end - p) < len || len >= SOCKS_FQDN_CAPACITY) return false;
+    if ((usize) (end - p) < len) return false;
     memcpy(out_fqdn, p, len);
     out_fqdn[len] = '\0';
     p += len;
@@ -129,7 +129,6 @@ static bool _parse_session_record(const u8 *data, cs_session_record *record) {
   const u8 *p = data;
   const u8 *end = data + SESSION_RECORD_SIZE;
 
-  if ((usize) (end - p) < sizeof(u64)) return false;
   u64 id_net;
   memcpy(&id_net, p, sizeof id_net);
   record->session_id = ntohll(id_net);
