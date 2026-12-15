@@ -62,7 +62,7 @@ static response_handler _dispatch[256] = {
 /* -- Error handler --------------------------------------------------------- */
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
-  cs->error = "Error response from server";
+  cs->error = strdup("Error response from server");
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }
@@ -79,9 +79,9 @@ bool res_handle_responses(client *cli, cs_client *cs) {
 
     response_handler handler = _dispatch[res.method];
     if (!handler) {
-      // Unhandled method, this could be a server bug or missing handler
-      // What to do here?
-      cs->error = "Unhandled response from server";
+      cs->error = strdup("Unhandled response from server");
+      if (res.data) free(res.data);
+      memset(&res, 0, sizeof(client_response));
       return false;
     }
     handler(&res, cli, cs);

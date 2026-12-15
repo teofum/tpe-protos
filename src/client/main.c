@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <curses.h>
 
@@ -24,7 +25,11 @@ int main(int argc, char *const *argv) {
 
   while (!cs->exit_requested) {
     cl_select(cli);
-    cs->error = cl_error(cli);
+    const char *cli_error = cl_error(cli);
+    if (!cs->error && cli_error) {
+      cs->error = strdup(cli_error);
+      cl_clear_error(cli);
+    }
 
     bool stats_due = timer_update(&cs->stats.timer);
     if (cl_state(cli) == CS_READY && stats_due) req_stats(cli);
