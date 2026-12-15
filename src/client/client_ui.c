@@ -12,7 +12,7 @@
 
 #include "client_ui.h"
 
-#define HIST_SCALE (1024 * 8)
+#define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
 
 /* -- Main entrypoint ------------------------------------------------------- */

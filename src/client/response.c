@@ -36,10 +36,17 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
 
   // Calculate deltas for history
   cs_stats_data *prev_data = &cs->stats.data;
+  u64 delta_c2r = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r;
+  u64 delta_r2c = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r;
+
+  // Adjust for elapsed time to get actual bytes/second
+  u64 interval = timer_get_interval(&cs->stats.timer);
   cs_stats_history history_item = {
-    .c2r = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r,
-    .r2c = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r,
+    .c2r = delta_c2r * 1000 / interval,
+    .r2c = delta_r2c * 1000 / interval,
   };
+
+  // Zero out first item, delta is meaningless without previous value to compare
   if (cb_empty(&cs->stats.history)) history_item = (cs_stats_history){0};
   cb_append(&cs->stats.history, &history_item);
 
