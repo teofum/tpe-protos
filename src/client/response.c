@@ -197,10 +197,11 @@ static void _handle_sessions(client_response *res, client *cli, cs_client *cs) {
 static void
 _handle_kill_session(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  if (res->dlen != 0) return;
+  if (res->data == NULL || res->dlen != sizeof(u64)) return;
 
-  u64 session_id = cs->sessions.pending_kill_id;
-  cs->sessions.pending_kill_id = 0;
+  u64 id_net;
+  memcpy(&id_net, res->data, sizeof id_net);
+  u64 session_id = ntohll(id_net);
   if (session_id == 0) return;
 
   for (usize i = 0; i < cs->sessions.n_records; i++) {
@@ -222,7 +223,6 @@ static response_handler _dispatch[256] = {
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   cs->error = strdup("Error response from server");
-  if (res->method == AM_KILL_SESSION) cs->sessions.pending_kill_id = 0;
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }

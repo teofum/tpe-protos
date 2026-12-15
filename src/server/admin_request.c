@@ -285,6 +285,11 @@ static admin_status _mh_kill_session(admin_session *session) {
 
   if (session->socks == NULL) return AR_SERVFAIL;
   socks_session_kill(session->socks, session_id);
+
+  session->response_data = safe_calloc(1, sizeof(u64));
+  u64 echoed = htonll(session_id);
+  memcpy(session->response_data, &echoed, sizeof echoed);
+  session->response_dlen = sizeof(u64);
   return AR_SUCCESS;
 }
 

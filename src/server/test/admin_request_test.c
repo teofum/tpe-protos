@@ -744,7 +744,7 @@ START_TEST(test_kill_session_validation_and_dispatch) {
   ck_assert_ptr_null(data);
   ck_assert_uint_eq(fake_kill_calls, 0);
 
-  // Nonexistent session is still SUCCESS.
+  // Nonexistent session is still SUCCESS and echoes the requested ID.
   id_net = htonll((u64) 99);
   memcpy(body, &id_net, sizeof id_net);
   request_len = build_request(request, AM_KILL_SESSION, body, 8);
@@ -754,8 +754,12 @@ START_TEST(test_kill_session_validation_and_dispatch) {
   fixture_end_request(&f);
   data = finish_response(&f, &status, &dlen);
   ck_assert_int_eq(status, AR_SUCCESS);
-  ck_assert_uint_eq(dlen, 0);
-  ck_assert_ptr_null(data);
+  ck_assert_uint_eq(dlen, sizeof(u64));
+  ck_assert_ptr_nonnull(data);
+  u64 echoed_net;
+  memcpy(&echoed_net, data, sizeof echoed_net);
+  ck_assert_uint_eq(ntohll(echoed_net), 99);
+  free(data);
   ck_assert_uint_eq(fake_kill_calls, 1);
   ck_assert_uint_eq(fake_last_kill_id, 99);
   ck_assert_uint_eq(fake_session_count, 1);
@@ -787,8 +791,11 @@ START_TEST(test_kill_session_validation_and_dispatch) {
   fixture_end_request(&f);
   data = finish_response(&f, &status, &dlen);
   ck_assert_int_eq(status, AR_SUCCESS);
-  ck_assert_uint_eq(dlen, 0);
-  ck_assert_ptr_null(data);
+  ck_assert_uint_eq(dlen, sizeof(u64));
+  ck_assert_ptr_nonnull(data);
+  memcpy(&echoed_net, data, sizeof echoed_net);
+  ck_assert_uint_eq(ntohll(echoed_net), 7);
+  free(data);
   ck_assert_uint_eq(fake_kill_calls, 2);
   ck_assert_uint_eq(fake_last_kill_id, 7);
   ck_assert_uint_eq(fake_session_count, 0);

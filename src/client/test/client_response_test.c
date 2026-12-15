@@ -571,20 +571,23 @@ START_TEST(test_handle_kill_session_marks_record) {
   cs.sessions.records[0].state = SS_RELAY;
   cs.sessions.records[1].session_id = 20;
   cs.sessions.records[1].state = SS_CONNECTING;
-  cs.sessions.pending_kill_id = 20;
 
-  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, NULL, 0);
-
+  u8 body[8];
+  put_u64_be(body, 20);
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, sizeof body);
   ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
   ck_assert_int_eq(cs.sessions.records[1].state, SS_KILLED);
-  ck_assert_uint_eq(cs.sessions.pending_kill_id, 0);
 
-  // A kill response without a matching record still clears the pending ID.
+  // A kill response for an unknown session marks nothing.
   cs.sessions.records[0].state = SS_RELAY;
-  cs.sessions.pending_kill_id = 99;
-  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, NULL, 0);
+  put_u64_be(body, 99);
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, sizeof body);
   ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
-  ck_assert_uint_eq(cs.sessions.pending_kill_id, 0);
+
+  // A malformed kill response is ignored.
+  cs.sessions.records[0].state = SS_RELAY;
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, 4);
+  ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
 
   client_destroy(cli);
 }

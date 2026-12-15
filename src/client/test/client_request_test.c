@@ -358,11 +358,9 @@ END_TEST
 
 START_TEST(test_req_kill_session_builds_request) {
   client *cli = client_ready();
-  cs_client cs = {0};
 
   const u64 session_id = 0x0102030405060708ull;
-  ck_assert(req_kill_session(cli, &cs, session_id));
-  ck_assert_uint_eq(cs.sessions.pending_kill_id, session_id);
+  ck_assert(req_kill_session(cli, session_id));
 
   ck_assert(cl_select(cli));
   u8 received[32];
@@ -378,7 +376,7 @@ START_TEST(test_req_kill_session_builds_request) {
   memcpy(&id_net, received + 5, sizeof id_net);
   ck_assert_uint_eq(ntohll(id_net), session_id);
 
-  ck_assert(!req_kill_session(NULL, &cs, session_id));
+  ck_assert(!req_kill_session(NULL, session_id));
 
   client_destroy(cli);
 }

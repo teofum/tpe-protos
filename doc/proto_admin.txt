@@ -230,4 +230,12 @@ REQUEST DATA
   BAD_REQUEST.
 
 RESPONSE DATA
-No lleva datos.
+
++------+
+| ID   |
++------+
+| 8    |
++------+
+
+- ID: mismo ID de la sesión recibido en el request, para que el cliente pueda
+  asociar la respuesta con la sesión terminada.

@@ -84,7 +84,6 @@ typedef struct {
   cs_session_record records[SESSIONS_MAX];
   usize n_records;
   u64 cursor;
-  u64 pending_kill_id;
 } cs_sessions;
 
 /* -- Main state ------------------------------------------------------------ */

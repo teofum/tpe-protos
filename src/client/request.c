@@ -49,7 +49,7 @@ bool req_sessions(client *cli, u64 cursor) {
   return success;
 }
 
-bool req_kill_session(client *cli, cs_client *cs, u64 session_id) {
+bool req_kill_session(client *cli, u64 session_id) {
   if (!cli) return false;
 
   client_request req;
@@ -58,10 +58,6 @@ bool req_kill_session(client *cli, cs_client *cs, u64 session_id) {
   memcpy(out, &id_net, sizeof id_net);
 
   bool success = cl_push_request(cli, &req);
-  if (!success) {
-    free(req.data);
-    return false;
-  }
-  if (cs) cs->sessions.pending_kill_id = session_id;
-  return true;
+  if (!success) free(req.data);
+  return success;
 }
