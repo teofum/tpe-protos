@@ -5,6 +5,7 @@
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
 #include <shared/socks_types.h>
+#include <shared/timer.h>
 #include <shared/types.h>
 
 /* -- UI state -------------------------------------------------------------- */
@@ -34,7 +35,7 @@ typedef struct {
 
 typedef struct {
   cs_stats_data data;
-  u32 timer, interval;
+  timer timer;
   cbuffer(cs_stats_history) history;
 } cs_stats;
 

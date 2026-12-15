@@ -14,6 +14,7 @@
 #include <shared/admin_types.h>
 #include <shared/auth.h>
 #include <shared/mem.h>
+#include <shared/timer.h>
 #include <shared/types.h>
 
 int main(int argc, char *const *argv) {
@@ -21,12 +22,12 @@ int main(int argc, char *const *argv) {
   cs_client *cs = cs_init();
   ui_init();
 
-  u32 i = 0;
   while (!cs->exit_requested) {
     cl_select(cli);
     cs->error = cl_error(cli);
 
-    if (cl_state(cli) == CS_READY && i++ % 20 == 0) req_stats(cli);
+    bool stats_due = timer_update(&cs->stats.timer);
+    if (cl_state(cli) == CS_READY && stats_due) req_stats(cli);
 
     res_handle_responses(cli, cs);
 
