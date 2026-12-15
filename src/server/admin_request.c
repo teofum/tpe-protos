@@ -108,35 +108,37 @@ static u8 _session_state_code(socks_session *session) {
   }
 }
 
+static u8 *_write_ipv4_address(u8 *out, const struct sockaddr_in *addr) {
+  *out++ = S5ADDR_IPV4;
+  memcpy(out, &addr->sin_addr, IPV4_LEN);
+  memcpy(out + IPV4_LEN, &addr->sin_port, sizeof(u16));
+  return out + IPV4_LEN + sizeof(u16);
+}
+
+static u8 *_write_ipv6_address(u8 *out, const struct sockaddr_in6 *addr) {
+  *out++ = S5ADDR_IPV6;
+  memcpy(out, &addr->sin6_addr, IPV6_LEN);
+  memcpy(out + IPV6_LEN, &addr->sin6_port, sizeof(u16));
+  return out + IPV6_LEN + sizeof(u16);
+}
+
 static u8 *_write_client_address(u8 *out, const socks_address *addr) {
   switch (addr->type) {
   case S5ADDR_IPV6:
-    *out++ = S5ADDR_IPV6;
-    memcpy(out, &addr->ipv6.sin6_addr, IPV6_LEN);
-    out += IPV6_LEN;
-    memcpy(out, &addr->ipv6.sin6_port, sizeof(u16));
-    out += sizeof(u16);
-    break;
+    return _write_ipv6_address(out, &addr->ipv6);
   case S5ADDR_IPV4:
-  default:
-    *out++ = S5ADDR_IPV4;
-    if (addr->type == S5ADDR_IPV4) {
-      memcpy(out, &addr->ipv4.sin_addr, IPV4_LEN);
-      memcpy(out + IPV4_LEN, &addr->ipv4.sin_port, sizeof(u16));
-    } else {
-      memset(out, 0, IPV4_LEN + sizeof(u16));
-    }
-    out += IPV4_LEN + sizeof(u16);
-    break;
+    return _write_ipv4_address(out, &addr->ipv4);
+  default: {
+    struct sockaddr_in unspecified = {0};
+    return _write_ipv4_address(out, &unspecified);
   }
-  return out;
+  }
 }
 
 static u8 *_write_requested_address(u8 *out, const socks_access_info *access) {
   const socks_address *addr = &access->requested_addr;
 
-  switch (addr->type) {
-  case S5ADDR_DNAME: {
+  if (addr->type == S5ADDR_DNAME) {
     usize len = strnlen(access->requested_fqdn, SOCKS_FQDN_CAPACITY - 1);
     *out++ = S5ADDR_DNAME;
     *out++ = (u8) len;
@@ -144,29 +146,19 @@ static u8 *_write_requested_address(u8 *out, const socks_access_info *access) {
     out += len;
     u16 port = htons(access->requested_port);
     memcpy(out, &port, sizeof port);
-    out += sizeof port;
-    break;
+    return out + sizeof port;
   }
+
+  switch (addr->type) {
   case S5ADDR_IPV6:
-    *out++ = S5ADDR_IPV6;
-    memcpy(out, &addr->ipv6.sin6_addr, IPV6_LEN);
-    out += IPV6_LEN;
-    memcpy(out, &addr->ipv6.sin6_port, sizeof(u16));
-    out += sizeof(u16);
-    break;
+    return _write_ipv6_address(out, &addr->ipv6);
   case S5ADDR_IPV4:
-  default:
-    *out++ = S5ADDR_IPV4;
-    if (addr->type == S5ADDR_IPV4) {
-      memcpy(out, &addr->ipv4.sin_addr, IPV4_LEN);
-      memcpy(out + IPV4_LEN, &addr->ipv4.sin_port, sizeof(u16));
-    } else {
-      memset(out, 0, IPV4_LEN + sizeof(u16));
-    }
-    out += IPV4_LEN + sizeof(u16);
-    break;
+    return _write_ipv4_address(out, &addr->ipv4);
+  default: {
+    struct sockaddr_in unspecified = {0};
+    return _write_ipv4_address(out, &unspecified);
   }
-  return out;
+  }
 }
 
 static void _serialize_session_record(u8 *out, socks_session *session) {
