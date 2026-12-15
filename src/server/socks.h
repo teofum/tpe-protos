@@ -9,7 +9,7 @@
 #include <shared/stm.h>
 #include <shared/types.h>
 
-#define get_session(key) ((socks_session *)key->data)
+#define get_session(key) ((socks_session *) key->data)
 
 #define SOCKS_VER 0x05 // SOCKS protocol version
 #define AUTH_VER 0x01  // Username/Password auth version
@@ -97,6 +97,7 @@ typedef struct socks_server socks_server;
 typedef struct sd_hello sd_hello;
 typedef struct sd_auth sd_auth;
 typedef struct sd_request sd_request;
+typedef struct sd_resolve sd_resolve;
 typedef struct sd_connect sd_connect;
 typedef struct sd_relay sd_relay;
 
@@ -131,7 +132,13 @@ struct socks_session {
   struct timespec resolve_started_at; // DNS resolve attempt started
   struct timespec connect_started_at; // Connection attempt started
   struct timespec replied_at;         // Client reply sent
-  bool did_resolve;                   // Connection involved DNS resolve
+  struct timespec deadline; // For the current state. DEADLINE_NONE = none
+  bool did_resolve;         // Connection involved DNS resolve
+  socks_server *srv;
+  socks_session *prev, *next; // Doubly linked list of sessions in the server
+  bool timeout_restart; // Set by a state to ask socks.c to restart the current
+                        // state's timeout RELAY: data moved; CONNECT: new
+                        // attempt started. Consumed per event
 
   // Only one of addrs or fqdn is used at a time. If the session is in RESOLVE
   // state, addr_count MUST be zero and fqdn MUST be non-null. In the CONNECT
@@ -155,6 +162,7 @@ struct socks_session {
     sd_hello *hello;
     sd_auth *auth;
     sd_request *request;
+    sd_resolve *resolve;
     sd_connect *connect;
     sd_relay *relay;
   } state_data;
@@ -182,7 +190,11 @@ bool session_add_remote(
  */
 socks_server *socks_init(fd_selector s);
 
-/** Unregister and close the listener. NULL is harmless. */
+/** Unregister and close the listener and every active session. NULL is
+ * harmless. */
 void socks_shutdown(socks_server *srv);
 
+/** Run the timeout transition of every session whose deadline expired. Call
+ * once per main loop iteration, after selector_select(). NULL is harmless. */
+void socks_check_timeouts(socks_server *srv);
 #endif
