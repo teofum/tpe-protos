@@ -80,30 +80,39 @@ static u32 _get_history_r2c(void *data, usize i) {
 }
 
 void cui_stats(cs_stats *l) {
-  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){0, 0});
+  ui_frame_begin((rect){0, 0, 0, 24}, UI_FRAME_BORDER, (vec2i){0, 0});
+  ui_anchor(UI_END, UI_CENTER);
   {
-    i16 y = 0;
-    ui_text((rect){0, y++}, "SESSIONS");
-    ui_text((rect){2, y++}, "Total: %lu", l->data.total_sessions);
-    ui_text((rect){2, y++}, "Current: %lu", l->data.current_sessions);
-    ui_text((rect){2, y++}, "Max: %lu", l->data.max_sessions);
-    y++;
-    ui_text((rect){0, y++}, "BYTES RELAYED");
-    ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
-    ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
+    usize hlen = cb_len(&l->history);
 
-    ui_anchor(UI_START, UI_CENTER);
-    {
-      usize hlen = cb_len(&l->history);
+    ui_origin_next(UI_END, UI_START);
+    ui_hline(0, 0, 0);
+    ui_origin_next(UI_END, UI_START);
+    ui_text((rect){-32, 0}, "client⇢remote▲▼remote⇢client");
 
-      ui_hline(0, 0, 0);
-      ui_origin_next(UI_END, UI_END);
-      ui_histogram((rect){60, -1, 32, 5}, hlen, &l->history, _get_history_c2r);
-      ui_origin_next(UI_END, UI_START);
-      ui_histogram((rect){60, 1, 32, 5}, hlen, &l->history, _get_history_r2c);
-    }
+    ui_origin_next(UI_END, UI_END);
+    ui_histogram((rect){-30, -1, 0, 5}, hlen, &l->history, _get_history_c2r);
+    ui_origin_next(UI_END, UI_START);
+    ui_histogram((rect){-30, 1, 0, 5}, hlen, &l->history, _get_history_r2c);
+
+    ui_origin_next(UI_START, UI_CENTER);
+    ui_frame_begin((rect){-29, 0, 31, 20}, UI_FRAME_BORDER, (vec2i){2, 1});
     ui_anchor(UI_START, UI_START);
+    {
+      i16 y = 0;
+      ui_text((rect){0, y++}, "SESSIONS");
+      ui_text((rect){2, y++}, "Total: %lu", l->data.total_sessions);
+      ui_text((rect){2, y++}, "Current: %lu", l->data.current_sessions);
+      ui_text((rect){2, y++}, "Max: %lu", l->data.max_sessions);
+      y++;
+      ui_text((rect){0, y++}, "BYTES RELAYED");
+      ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
+      ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
+    }
+    ui_anchor(UI_END, UI_CENTER);
+    ui_frame_end();
   }
+  ui_anchor(UI_START, UI_START);
   ui_frame_end();
 }
 

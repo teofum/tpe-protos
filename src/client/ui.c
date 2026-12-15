@@ -59,18 +59,18 @@ static rect _align(
   ui_align horigin,
   ui_align vorigin
 ) {
-  rect container = _frame != NULL ? _frame->bounds : ui_screen_bounds();
+  rect c = _frame != NULL ? _frame->bounds : ui_screen_bounds();
 
-  r.x += container.x;
-  if (hanchor != UI_START) r.x += container.w / (hanchor == UI_CENTER ? 2 : 1);
-  if (horigin != UI_START) r.x -= r.w / (horigin == UI_CENTER ? 2 : 1);
+  r.x += c.x;
+  if (hanchor != UI_START) r.x += hanchor == UI_CENTER ? c.w / 2 : c.w - 1;
+  r.y += c.y;
+  if (vanchor != UI_START) r.y += vanchor == UI_CENTER ? c.h / 2 : c.h - 1;
 
-  r.y += container.y;
-  if (vanchor != UI_START) r.y += container.h / (vanchor == UI_CENTER ? 2 : 1);
-  if (vorigin != UI_START) r.y -= r.h / (vorigin == UI_CENTER ? 2 : 1);
+  if (r.w <= 0) r.w += horigin == UI_END ? (r.x - c.x) + 1 : c.w - (r.x - c.x);
+  if (r.h <= 0) r.h += vorigin == UI_END ? (r.y - c.y) + 1 : c.h - (r.y - c.y);
 
-  if (r.w <= 0) r.w += container.w - (r.x - container.x);
-  if (r.h <= 0) r.h += container.h - (r.y - container.y);
+  if (horigin != UI_START) r.x -= horigin == UI_CENTER ? r.w / 2 : r.w - 1;
+  if (vorigin != UI_START) r.y -= vorigin == UI_CENTER ? r.h / 2 : r.h - 1;
 
   return r;
 }
@@ -295,6 +295,7 @@ void _vtext(rect r, bool wrap, bool active, const char *fmt, va_list args) {
     return;
   }
 
+  if (r.w == 0 && !wrap) r.w = len;
   r = _align_default(r);
   attr_set(A_NORMAL, COLOR_WHITE + (active ? 16 : 0), NULL);
   if (wrap) {
@@ -463,8 +464,8 @@ void ui_histogram(
   void (*col_fn)(i16, i16, i16, u32, u32) =
     top_aligned ? _hist_col_t : _hist_col_b;
 
-  i16 x0 = left_aligned ? r.x : r.x + r.w;
-  i16 y0 = top_aligned ? r.y : r.y + r.h;
+  i16 x0 = left_aligned ? r.x : r.x + r.w - 1;
+  i16 y0 = top_aligned ? r.y : r.y + r.h - 1;
   i16 h = r.h;
   u32 rval = 0;
 

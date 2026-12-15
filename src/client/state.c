@@ -23,7 +23,7 @@ static void _init_stats(cs_stats *stats) {
     .interval = STATS_INTERVAL,
     .timer = STATS_INTERVAL,
   };
-  cb_init(&stats->history, 65);
+  cb_init(&stats->history, 129);
 }
 
 cs_client *cs_init() {
