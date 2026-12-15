@@ -238,3 +238,12 @@ socks_state sh_resolve_block(selector_key *key) {
 
   return session->request_status == S5R_SUCCESS ? ST_CONNECT : ST_SOCKS_REPLY;
 }
+
+socks_state sh_resolve_timeout(selector_key *key) {
+  socks_session *session = get_session(key);
+
+  // The worker can't be cancelled (getaddrinfo blocks); sh_resolve_end drops
+  // our reference to the job and the worker frees it when it finishes.
+  session->request_status = S5R_TTL_EXPIRED;
+  return ST_SOCKS_REPLY;
+}

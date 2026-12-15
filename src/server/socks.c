@@ -42,7 +42,7 @@ typedef enum {
   TP_NONE,      // No timeout in this state
   TP_KEEP,      // Keep the previous state's deadline (same phase)
   TP_HANDSHAKE, // New deadline: handshake_timeout_seconds
-  TP_CONNECT,   // New deadline: connect_timeout_seconds, per attempt
+  TP_CONNECT,   // New deadline: connect_timeout_seconds, (DNS or per attempt)
   TP_RELAY,     // New deadline: relay_timeout_seconds, restarted on progress
 } timeout_policy;
 
@@ -52,7 +52,7 @@ static const timeout_policy state_timeouts[N_SOCKS_STATES] = {
   [ST_AUTH] = TP_HANDSHAKE,
   [ST_AUTH_REPLY] = TP_KEEP,
   [ST_REQUEST] = TP_HANDSHAKE,
-  [ST_RESOLVE] = TP_NONE, // TODO: DNS timeout
+  [ST_RESOLVE] = TP_CONNECT,
   [ST_CONNECT] = TP_CONNECT,
   [ST_SOCKS_REPLY] = TP_HANDSHAKE,
   [ST_RELAY] = TP_RELAY,
@@ -224,6 +224,7 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_resolve_end,
     .on_write_ready = sh_resolve_write,
     .on_block_ready = sh_resolve_block,
+    .on_timeout = sh_resolve_timeout,
   },
   [ST_CONNECT] = {
     .state = ST_CONNECT,

@@ -426,6 +426,34 @@ START_TEST(test_resolve_session_leaves_while_worker_runs) {
 }
 END_TEST
 
+START_TEST(test_resolve_timeout_replies_ttl_expired) {
+  resolve_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  mock_set_result(0, mock_ai4("192.0.2.10"));
+  mock_hold();
+
+  ck_assert_int_eq(sh_resolve_write(&f.key), ST_RESOLVE);
+  mock_wait_for_worker();
+
+  // Deadline expired while the worker is still resolving
+  ck_assert_int_eq(sh_resolve_timeout(&f.key), ST_SOCKS_REPLY);
+  ck_assert_int_eq(f.session.request_status, S5R_TTL_EXPIRED);
+
+  // Leaving RESOLVE drops the session's reference; the late result is ignored
+  fixture_end(&f);
+  mock_release();
+  for (i32 i = 0; i < 50; i++) {
+    assert(selector_select(f.selector) == SELECTOR_SUCCESS);
+  }
+  ck_assert_uint_eq(f.late_blocks, 0);
+  ck_assert_uint_eq(f.session.addr_count, 0);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite -----------------------------------------------------------------
  */
 
@@ -439,6 +467,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_resolve_resolver_errors_are_servfail);
   tcase_add_test(tc, test_resolve_no_usable_addresses_is_servfail);
   tcase_add_test(tc, test_resolve_session_leaves_while_worker_runs);
+  tcase_add_test(tc, test_resolve_timeout_replies_ttl_expired);
   suite_add_tcase(s, tc);
 
   return s;
