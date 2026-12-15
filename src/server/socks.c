@@ -453,9 +453,12 @@ void socks_check_timeouts(socks_server *srv) {
   if (!srv) return;
 
   struct timespec now = get_monotonic_time();
-  for_each(ses, &srv->sessions) {
-    if (deadline_expired((*ses)->deadline, now)) {
-      session_timeout(*ses, srv->selector);
+  // Iterate backwards: a timed-out session may be removed, and ordered removal
+  // shifts only elements after the removed index.
+  for (usize i = da_size(&srv->sessions); i > 0; i--) {
+    socks_session *ses = socks_session_at(srv, i - 1);
+    if (ses != NULL && deadline_expired(ses->deadline, now)) {
+      session_timeout(ses, srv->selector);
     }
   }
 }
