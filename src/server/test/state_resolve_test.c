@@ -23,7 +23,37 @@ static struct {
   i32 result;
   struct addrinfo *result_list;
   struct addrinfo *pending;
-} mock = {0};
+
+  // Optional gate: when `hold` is set, getaddrinfo waits until it is cleared,
+  // to simulate a resolve that outlives the session.
+  pthread_mutex_t lock;
+  pthread_cond_t cond;
+  bool hold, waiting;
+} mock = {
+  .lock = PTHREAD_MUTEX_INITIALIZER,
+  .cond = PTHREAD_COND_INITIALIZER,
+};
+
+static void mock_hold(void) {
+  pthread_mutex_lock(&mock.lock);
+  mock.hold = true;
+  mock.waiting = false;
+  pthread_mutex_unlock(&mock.lock);
+}
+
+/** Waits until the worker is blocked inside getaddrinfo. */
+static void mock_wait_for_worker(void) {
+  pthread_mutex_lock(&mock.lock);
+  while (!mock.waiting) pthread_cond_wait(&mock.cond, &mock.lock);
+  pthread_mutex_unlock(&mock.lock);
+}
+
+static void mock_release(void) {
+  pthread_mutex_lock(&mock.lock);
+  mock.hold = false;
+  pthread_cond_broadcast(&mock.cond);
+  pthread_mutex_unlock(&mock.lock);
+}
 
 static void mock_free_chain(struct addrinfo *ai) {
   while (ai != NULL) {
@@ -43,6 +73,11 @@ int getaddrinfo(
   (void) node;
   (void) service;
   (void) hints;
+  pthread_mutex_lock(&mock.lock);
+  mock.waiting = true;
+  pthread_cond_broadcast(&mock.cond);
+  while (mock.hold) pthread_cond_wait(&mock.cond, &mock.lock);
+  pthread_mutex_unlock(&mock.lock);
 
   *res = mock.result_list;
   mock.pending = mock.result_list;
@@ -104,6 +139,8 @@ typedef struct {
   bool done;
   socks_state block_state;
   bool begun;
+  bool ended;
+  u32 late_blocks;
 } resolve_fixture;
 
 static resolve_fixture *current_fixture = NULL;
@@ -117,6 +154,11 @@ static void fixture_handle_write(selector_key *key) {
 
 static void fixture_handle_block(selector_key *key) {
   assert(current_fixture != NULL);
+  // Mirrors socks.c: only a session still in RESOLVE handles block events
+  if (current_fixture->ended) {
+    current_fixture->late_blocks++;
+    return;
+  }
   current_fixture->block_state = sh_resolve_block(key);
   current_fixture->done = true;
 }
@@ -171,6 +213,8 @@ static void fixture_init(resolve_fixture *f) {
   f->done = false;
   f->block_state = ST_HELLO;
   f->begun = false;
+  f->ended = false;
+  f->late_blocks = 0;
 
   assert(
     selector_register(
@@ -208,7 +252,13 @@ static socks_state fixture_start(resolve_fixture *f) {
   return f->block_state;
 }
 
+static void fixture_end(resolve_fixture *f) {
+  sh_resolve_end(0, &f->key);
+  f->ended = true;
+}
+
 static void fixture_destroy(resolve_fixture *f) {
+  if (f->begun && !f->ended) fixture_end(f);
   if (f->session.addr_count > 0) {
     free(f->session.addrs);
     f->session.addrs = NULL;
@@ -225,7 +275,8 @@ static void fixture_destroy(resolve_fixture *f) {
   current_fixture = NULL;
 }
 
-/* -- Tests ----------------------------------------------------------------- */
+/* -- Tests -----------------------------------------------------------------
+ */
 
 START_TEST(test_resolve_ipv4_and_ipv6) {
   resolve_fixture f;
@@ -347,7 +398,36 @@ START_TEST(test_resolve_no_usable_addresses_is_servfail) {
 }
 END_TEST
 
-/* -- Suite ----------------------------------------------------------------- */
+START_TEST(test_resolve_session_leaves_while_worker_runs) {
+  resolve_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  mock_set_result(0, mock_ai4("192.0.2.10"));
+  mock_hold();
+
+  // Worker is stuck inside getaddrinfo...
+  ck_assert_int_eq(sh_resolve_write(&f.key), ST_RESOLVE);
+  mock_wait_for_worker();
+
+  // ...when the session leaves RESOLVE (e.g. timeout). The session must not
+  // receive any result: the worker owns the job and frees it on its own.
+  fixture_end(&f);
+  mock_release();
+
+  for (i32 i = 0; i < 50; i++) {
+    assert(selector_select(f.selector) == SELECTOR_SUCCESS);
+  }
+  ck_assert_uint_eq(f.late_blocks, 0);
+  ck_assert_uint_eq(f.session.addr_count, 0);
+  ck_assert_ptr_nonnull(f.session.fqdn); // Still owned by the session
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+/* -- Suite -----------------------------------------------------------------
+ */
 
 Suite *suite(void) {
   Suite *s = suite_create("server_state_resolve");
@@ -358,6 +438,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_resolve_nxdomain_is_host_unreachable);
   tcase_add_test(tc, test_resolve_resolver_errors_are_servfail);
   tcase_add_test(tc, test_resolve_no_usable_addresses_is_servfail);
+  tcase_add_test(tc, test_resolve_session_leaves_while_worker_runs);
   suite_add_tcase(s, tc);
 
   return s;
