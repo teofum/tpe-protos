@@ -519,7 +519,7 @@ void ui_histogram(
   rect r,
   usize data_len,
   void *data,
-  u32 (*getter)(void *, usize)
+  u32 (*getter)(void *, usize, u16)
 ) {
   bool top_aligned = _vorigin_t == UI_START;
   bool left_aligned = _horigin_t == UI_START;
@@ -537,9 +537,9 @@ void ui_histogram(
   for_range(i, 0, data_len) {
     u32 x = left_aligned ? x0 + i / 2 : x0 - i / 2;
     if (i % 2) {
-      col_fn(y0, h, x, getter(data, i), rval);
+      col_fn(y0, h, x, getter(data, i, h * 4), rval);
     } else {
-      rval = getter(data, i);
+      rval = getter(data, i, h * 4);
       if (i == data_len - 1) col_fn(y0, h, x, 0, rval);
     }
   }

@@ -10,8 +10,8 @@
 
 #include "client_ui.h"
 
-#define HIST_BYTES_SCALE (1024 * 128)
-#define STATS_WINDOW_WIDTH 40
+#define HIST_SCALE (1024 * 8)
+#define STATS_WINDOW_WIDTH 42
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -25,9 +25,11 @@ void cui_main(client *cli, cs_client *cs) {
       cl_connect(cli, cs->login.uname.buf, cs->login.passwd.buf);
     }
     break;
-  case CS_READY:
+  case CS_READY: {
+    ui_frame_begin((rect){0, 0, 0, 15}, UI_FRAME_NONE, (vec2i){0, 0});
     cui_stats(&cs->stats);
-    break;
+    ui_frame_end();
+  } break;
   default:
     break;
   }
@@ -70,14 +72,14 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
   return ret;
 }
 
-static u32 _get_history_c2r(void *data, usize i) {
+static u32 _get_history_c2r(void *data, usize i, u16 h) {
   cbuffer(cs_stats_history) *hist = data;
-  return cb_peek_back(hist, i)->c2r / HIST_BYTES_SCALE;
+  return cb_peek_back(hist, i)->c2r / 1024 * h / HIST_SCALE;
 }
 
-static u32 _get_history_r2c(void *data, usize i) {
+static u32 _get_history_r2c(void *data, usize i, u16 h) {
   cbuffer(cs_stats_history) *hist = data;
-  return cb_peek_back(hist, i)->r2c / HIST_BYTES_SCALE;
+  return cb_peek_back(hist, i)->r2c / 1024 * h / HIST_SCALE;
 }
 
 static void _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit) {
@@ -91,7 +93,7 @@ static void _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit) {
 void cui_stats(cs_stats *l) {
   i16 w = STATS_WINDOW_WIDTH;
 
-  ui_frame_begin((rect){0, 0, 0, 15}, UI_FRAME_BORDER, (vec2i){0, 0});
+  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){0, 0});
   {
     ui_color_next(COLOR_WIN_BORDER);
     ui_text((rect){1, -1}, "┐     ┌");
@@ -108,9 +110,9 @@ void cui_stats(cs_stats *l) {
 
     usize hlen = cb_len(&l->history);
     ui_origin_next(UI_END, UI_END);
-    ui_histogram((rect){-w - 1, -1, 0, 6}, hlen, &l->history, _get_history_c2r);
+    ui_histogram((rect){-w - 1, -1, 0, 0}, hlen, &l->history, _get_history_c2r);
     ui_origin_next(UI_END, UI_START);
-    ui_histogram((rect){-w - 1, 1, 0, 6}, hlen, &l->history, _get_history_r2c);
+    ui_histogram((rect){-w - 1, 1, 0, 0}, hlen, &l->history, _get_history_r2c);
 
     ui_origin_next(UI_START, UI_CENTER);
     ui_frame_begin((rect){-w, 0, w, 7}, UI_FRAME_BORDER, (vec2i){1, 0});
@@ -127,17 +129,17 @@ void cui_stats(cs_stats *l) {
       ui_text((rect){0, y++}, "total:   %3lu", l->data.total_sessions);
 
       ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){14, -1}, "┐            ┌");
+      ui_text((rect){16, -1}, "┐            ┌");
       ui_color_next(COLOR_WIN_TITLE);
-      ui_text_a((rect){15, -1}, A_BOLD, "data relayed");
+      ui_text_a((rect){17, -1}, A_BOLD, "data relayed");
 
       u64 number;
       const char *unit;
       y = 0;
       _human_readable_bytes(l->data.relayed_bytes_c2r, &number, &unit);
-      ui_text((rect){14, y++}, "to remote: %6lu %s", number, unit);
+      ui_text((rect){16, y++}, "to remote: %6lu %s", number, unit);
       _human_readable_bytes(l->data.relayed_bytes_r2c, &number, &unit);
-      ui_text((rect){14, y++}, "to client: %6lu %s", number, unit);
+      ui_text((rect){16, y++}, "to client: %6lu %s", number, unit);
 
       ui_anchor_next(UI_START, UI_CENTER);
       ui_color_next(COLOR_WIN_BORDER);

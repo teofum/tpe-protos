@@ -121,7 +121,7 @@ void ui_histogram(
   rect r,
   usize data_len,
   void *data,
-  u32 (*getter)(void *, usize)
+  u32 (*getter)(void *, usize, u16)
 );
 
 void ui_progress(rect r, u64 val, u64 max);
