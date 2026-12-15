@@ -115,6 +115,7 @@ i32 main(i32 argc, char **argv) {
       ret = 1;
       break;
     }
+    socks_check_timeouts(srv);
   }
 
   // Shutdown

@@ -33,9 +33,29 @@
 struct socks_server {
   i32 passive_fd;
   fd_selector selector;
+  socks_session *sessions; // Doubly linked list of sessions in the server
 };
 
 /* -- Session handlers ------------------------------------------------------ */
+
+static void session_link(socks_server *srv, socks_session *ses) {
+  ses->srv = srv;
+  ses->prev = NULL;
+  ses->next = srv->sessions;
+  if (srv->sessions != NULL) { srv->sessions->prev = ses; }
+  srv->sessions = ses;
+}
+
+static void session_unlink(socks_session *ses) {
+  if (!ses->srv) return;
+  if (ses->prev)
+    ses->prev->next = ses->next;
+  else
+    ses->srv->sessions = ses->next;
+  if (ses->next) ses->next->prev = ses->prev;
+  ses->srv = NULL;
+  ses->prev = ses->next = NULL;
+}
 
 static void session_destroy(socks_session *ses);
 
@@ -164,6 +184,7 @@ static const state_def session_states[N_SOCKS_STATES] = {
 /* -- Session lifecycle ----------------------------------------------------- */
 
 static void session_destroy(socks_session *ses) {
+  session_unlink(ses);
   met_session_destroyed(ses);
 
   if (ses->client_fd != -1) close(ses->client_fd);
@@ -178,8 +199,12 @@ static void session_destroy(socks_session *ses) {
   free(ses);
 }
 
-static socks_session *
-session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
+static socks_session *session_new(
+  socks_server *srv,
+  i32 client_fd,
+  const struct sockaddr *client_addr
+) {
+  fd_selector s = srv->selector;
   // Set the client socket to nonblocking
   if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
@@ -211,6 +236,7 @@ session_new(i32 client_fd, const struct sockaddr *client_addr, fd_selector s) {
     return NULL;
   }
 
+  session_link(srv, session);
   return session;
 }
 
@@ -245,7 +271,7 @@ static void passive_accept(selector_key *key) {
   if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
   // session_new takes ownership of client_fd, including registration failure.
-  session_new(client_fd, (struct sockaddr *) &client_addr, key->s);
+  session_new(key->data, client_fd, (struct sockaddr *) &client_addr);
   return;
 
 on_error:
@@ -267,23 +293,73 @@ socks_server *socks_init(fd_selector s) {
     return NULL;
   }
 
-  // Initialize passive socket to accept connections
-  i32 passive =
-    init_passive(cfg.socks_address, cfg.socks_port, s, &passive_handler);
-  if (passive == -1) return NULL;
-
   // Create the server
   socks_server *srv = new(socks_server);
   *srv = (socks_server){
-    .passive_fd = passive,
+    .passive_fd = -1,
     .selector = s,
+    .sessions = NULL,
   };
+
+  // Initialize passive socket to accept connections
+  srv->passive_fd =
+    init_passive(cfg.socks_address, cfg.socks_port, s, &passive_handler, srv);
+  if (srv->passive_fd == -1) {
+    i32 err = errno;
+    free(srv);
+    errno = err;
+    return NULL;
+  }
+
   return srv;
 }
 
 void socks_shutdown(socks_server *srv) {
   if (!srv) return;
+
+  // Close remaining sessions while srv is alive.
+  socks_session *ses = srv->sessions;
+  while (ses) {
+    socks_session *next = ses->next;
+    selector_key key = {
+      .s = srv->selector,
+      .fd = ses->client_fd,
+      .data = ses,
+    };
+    session_finish(&key);
+    ses = next;
+  }
+
   selector_unregister_fd(srv->selector, srv->passive_fd);
   close(srv->passive_fd);
   free(srv);
+}
+
+/* -- Timeouts -------------------------------------------------------------- */
+
+static void session_timeout(socks_session *ses, fd_selector s) {
+  selector_key key = {
+    .s = s,
+    .fd = ses->client_fd,
+    .data = ses,
+  };
+
+  ses->deadline = DEADLINE_NONE; // Disarm first: a state that keeps the session
+                                 // alive re-arms on arrival
+  socks_state st = stm_handler_timeout(&ses->stm, &key, ST_ERROR);
+  if (st == ST_ERROR || st == ST_DONE) session_finish(&key);
+}
+
+void socks_check_timeouts(socks_server *srv) {
+  if (!srv) return;
+
+  struct timespec now = get_monotonic_time();
+  socks_session *ses = srv->sessions;
+  while (ses) {
+    socks_session *next = ses->next; // ses may be freed by session_timeout
+    if (deadline_expired(ses->deadline, now)) {
+      session_timeout(ses, srv->selector);
+    }
+    ses = next;
+  }
 }
