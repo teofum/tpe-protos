@@ -214,3 +214,18 @@ RESPONSE DATA
 - ULEN: largo del nombre de usuario, 1-255.
 - UNAME: nombre de usuario, sin null terminator.
 - RSV: padding lleno de 0, de tamaño necesario para llenar 800 bytes.
+
+|- 0x21 KILL SESSION ----------------------------------------------------------|
+
+REQUEST DATA
+
++------+
+| ID   |
++------+
+| 8    |
++------+
+
+- ID: ID de la sesión a terminar.
+
+RESPONSE DATA
+No lleva datos.
