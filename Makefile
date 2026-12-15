@@ -92,6 +92,9 @@ $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c 
 $(TEST_DIR)/timer_test: $(SRC_DIR)/shared/test/timer_test.c $(SRC_DIR)/shared/timer.c $(SRC_DIR)/shared/time_utils.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
+$(TEST_DIR)/time_utils_test: $(SRC_DIR)/shared/test/time_utils_test.c $(SRC_DIR)/shared/time_utils.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
+
 CONFIG_TEST_HEADERS = $(wildcard $(SRC_DIR)/server/test/*.h)
 
 CONFIG_TEST_DEPS = $(CONFIG_TEST_HEADERS) $(SRC_DIR)/server/config.c $(SRC_DIR)/server/config.h \

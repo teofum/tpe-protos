@@ -58,6 +58,8 @@ struct state_def {
   unsigned (*on_write_ready)(selector_key *key);
   /** ejecutado cuando hay una resolución de nombres lista */
   unsigned (*on_block_ready)(selector_key *key);
+  /** ejecutado cuando vence el timeout del estado. Retorna el próximo estado */
+  unsigned (*on_timeout)(selector_key *key);
 };
 
 /** inicializa el la máquina */
@@ -74,6 +76,12 @@ unsigned stm_handler_write(state_machine *stm, selector_key *key);
 
 /** indica que ocurrió el evento block. retorna nuevo id de nuevo estado. */
 unsigned stm_handler_block(state_machine *stm, selector_key *key);
+
+/**  indica que venció el timeout del estado acutal. Si el estado define
+ * on_timeout se usa el estado que retorna, si no, se salta a fallback. Si no
+ * hubo ningún evento previo, no corre el on_arrival inicial*/
+unsigned
+stm_handler_timeout(state_machine *stm, selector_key *key, unsigned fallback);
 
 /** indica que ocurrió el evento close. retorna nuevo id de nuevo estado. */
 void stm_handler_close(state_machine *stm, selector_key *key);
