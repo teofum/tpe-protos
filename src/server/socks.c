@@ -403,6 +403,8 @@ void socks_shutdown(socks_server *srv) {
     ses = next;
   }
 
+  resolve_wait_workers(); // Wait for any DNS worker threads to finish
+
   selector_unregister_fd(srv->selector, srv->passive_fd);
   close(srv->passive_fd);
   free(srv);

@@ -71,6 +71,35 @@ static bool _job_release(resolve_job *job) {
   return true;
 }
 
+/* -- Worker accounting -----------------------------------------------------
+ * Workers are detached, so nothing joins them. They still use the selector
+ * (selector_notify_block), so shutdown must not destroy it while any of them is
+ * running: count them and let shutdown wait until the count drops to zero.
+ */
+
+static pthread_mutex_t workers_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t workers_idle = PTHREAD_COND_INITIALIZER;
+static u32 workers_active = 0;
+
+static void _worker_started(void) {
+  pthread_mutex_lock(&workers_lock);
+  workers_active++;
+  pthread_mutex_unlock(&workers_lock);
+}
+
+static void _worker_finished(void) {
+  pthread_mutex_lock(&workers_lock);
+  workers_active--;
+  if (workers_active == 0) pthread_cond_broadcast(&workers_idle);
+  pthread_mutex_unlock(&workers_lock);
+}
+
+void resolve_wait_workers(void) {
+  pthread_mutex_lock(&workers_lock);
+  while (workers_active > 0) pthread_cond_wait(&workers_idle, &workers_lock);
+  pthread_mutex_unlock(&workers_lock);
+}
+
 /* -- Internal state -------------------------------------------------------- */
 
 struct sd_resolve {
@@ -144,6 +173,8 @@ static void *_resolve_thread(void *arg) {
   // TODO: Handle selector_notify_block failure; the session would otherwise be
   // left waiting until its timeout.
   if (!_job_release(job)) selector_notify_block(s, fd);
+  // From here on this thread no longer uses the selector
+  _worker_finished();
   return NULL;
 }
 
@@ -199,10 +230,13 @@ socks_state sh_resolve_write(selector_key *key) {
   atomic_init(&job->done, false);
   atomic_init(&job->refs, 2);
 
-  // Spawn worker thread for DNS resolve
+  // Spawn worker thread for DNS resolve. Count it before it exists so a
+  // shutdown can never miss it.
+  _worker_started();
   pthread_t thread;
   i32 res = pthread_create(&thread, NULL, _resolve_thread, job);
   if (res != 0) {
+    _worker_finished();
     free(job); // No thread: we are the only owner
     session->request_status = S5R_SERVFAIL;
     return ST_SOCKS_REPLY;

@@ -275,6 +275,12 @@ static void fixture_destroy(resolve_fixture *f) {
   current_fixture = NULL;
 }
 
+static void *wait_workers_thread(void *arg) {
+  resolve_wait_workers();
+  *(atomic_bool *) arg = true;
+  return NULL;
+}
+
 /* -- Tests -----------------------------------------------------------------
  */
 
@@ -454,6 +460,34 @@ START_TEST(test_resolve_timeout_replies_ttl_expired) {
 }
 END_TEST
 
+START_TEST(test_resolve_wait_workers_blocks_until_worker_ends) {
+  resolve_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  mock_set_result(0, mock_ai4("192.0.2.10"));
+  mock_hold();
+  ck_assert_int_eq(sh_resolve_write(&f.key), ST_RESOLVE);
+  mock_wait_for_worker();
+  fixture_end(&f); // Like shutdown: the session is gone first
+
+  // While the worker is stuck, waiting must not return
+  atomic_bool returned;
+  atomic_init(&returned, false);
+  pthread_t waiter;
+  assert(pthread_create(&waiter, NULL, wait_workers_thread, &returned) == 0);
+  usleep(100 * 1000);
+  ck_assert(!atomic_load(&returned));
+
+  // Once the worker ends, it returns
+  mock_release();
+  assert(pthread_join(waiter, NULL) == 0);
+  ck_assert(atomic_load(&returned));
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite -----------------------------------------------------------------
  */
 
@@ -468,6 +502,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_resolve_no_usable_addresses_is_servfail);
   tcase_add_test(tc, test_resolve_session_leaves_while_worker_runs);
   tcase_add_test(tc, test_resolve_timeout_replies_ttl_expired);
+  tcase_add_test(tc, test_resolve_wait_workers_blocks_until_worker_ends);
   suite_add_tcase(s, tc);
 
   return s;
