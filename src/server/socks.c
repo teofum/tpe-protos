@@ -408,6 +408,21 @@ socks_session *socks_session_at(socks_server *srv, usize index) {
   return slot ? *slot : NULL;
 }
 
+bool socks_session_kill(socks_server *srv, u64 session_id) {
+  if (!srv || session_id == 0) return false;
+  usize index = socks_session_lower_bound(srv, session_id);
+  socks_session *session = socks_session_at(srv, index);
+  if (session == NULL || session->access.session_id != session_id) return false;
+
+  selector_key key = {
+    .s = srv->selector,
+    .fd = session->client_fd,
+    .data = session,
+  };
+  session_finish(&key);
+  return true;
+}
+
 void socks_shutdown(socks_server *srv) {
   if (!srv) return;
 
@@ -427,6 +442,25 @@ void socks_shutdown(socks_server *srv) {
 
   da_free(&srv->sessions);
   free(srv);
+}
+
+void socks_check_resolves(socks_server *srv) {
+  if (!srv) return;
+
+  // Iterate backwards because finishing a session removes it from the list.
+  for (usize i = da_size(&srv->sessions); i > 0; i--) {
+    socks_session *session = socks_session_at(srv, i - 1);
+    if (session == NULL || stm_state(&session->stm) != ST_RESOLVE) continue;
+
+    selector_key key = {
+      .s = srv->selector,
+      .fd = session->client_fd,
+      .data = session,
+    };
+    socks_state prev = stm_state(&session->stm);
+    socks_state st = stm_handler_block(&session->stm, &key);
+    session_after_event(&key, prev, st);
+  }
 }
 
 /* -- Timeouts -------------------------------------------------------------- */

@@ -504,6 +504,56 @@ START_TEST(test_tracks_active_sessions) {
 }
 END_TEST
 
+START_TEST(test_kill_session_by_id) {
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  socks_session *first = socks_session_at(test_server, 0);
+  u64 first_id = first->access.session_id;
+
+  int second_fd = _try_connect(AF_INET, "127.0.0.1", port);
+  ck_assert_int_ge(second_fd, 0);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  u64 second_id = socks_session_at(test_server, 1)->access.session_id;
+
+  int third_fd = _try_connect(AF_INET, "127.0.0.1", port);
+  ck_assert_int_ge(third_fd, 0);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  u64 third_id = socks_session_at(test_server, 2)->access.session_id;
+
+  ck_assert(!socks_session_kill(test_server, 0));
+  ck_assert(!socks_session_kill(test_server, third_id + 100));
+  ck_assert_uint_eq(socks_session_count(test_server), 3);
+
+  ck_assert(socks_session_kill(test_server, second_id));
+  ck_assert_uint_eq(socks_session_count(test_server), 2);
+  ck_assert_uint_eq(
+    socks_session_at(test_server, 0)->access.session_id,
+    first_id
+  );
+  ck_assert_uint_eq(
+    socks_session_at(test_server, 1)->access.session_id,
+    third_id
+  );
+  ck_assert(!socks_session_kill(test_server, second_id));
+  ck_assert_uint_eq(socks_session_count(test_server), 2);
+
+  u8 byte;
+  ck_assert_int_eq(read(second_fd, &byte, 1), 0);
+
+  close(client_fd);
+  client_fd = -1;
+  close(third_fd);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+  ck_assert_uint_eq(socks_session_count(test_server), 0);
+  close(second_fd);
+}
+END_TEST
+
 START_TEST(test_timeout_sweep_expires_all_due_sessions) {
   u16 port = _available_port(AF_INET, false);
   _initialize_endpoint("127.0.0.1", port);
@@ -547,6 +597,7 @@ static Suite *_server_config_suite() {
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
   tcase_add_test(tc, test_session_metrics_lifecycle);
   tcase_add_test(tc, test_tracks_active_sessions);
+  tcase_add_test(tc, test_kill_session_by_id);
   tcase_add_test(tc, test_timeout_sweep_expires_all_due_sessions);
   suite_add_tcase(s, tc);
   return s;

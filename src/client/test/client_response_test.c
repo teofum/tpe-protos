@@ -563,6 +563,33 @@ START_TEST(test_handle_list_session_rejects_malformed) {
 }
 END_TEST
 
+START_TEST(test_handle_kill_session_marks_record) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+  cs.sessions.n_records = 2;
+  cs.sessions.records[0].session_id = 10;
+  cs.sessions.records[0].state = SS_RELAY;
+  cs.sessions.records[1].session_id = 20;
+  cs.sessions.records[1].state = SS_CONNECTING;
+  cs.sessions.pending_kill_id = 20;
+
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, NULL, 0);
+
+  ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
+  ck_assert_int_eq(cs.sessions.records[1].state, SS_KILLED);
+  ck_assert_uint_eq(cs.sessions.pending_kill_id, 0);
+
+  // A kill response without a matching record still clears the pending ID.
+  cs.sessions.records[0].state = SS_RELAY;
+  cs.sessions.pending_kill_id = 99;
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, NULL, 0);
+  ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
+  ck_assert_uint_eq(cs.sessions.pending_kill_id, 0);
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_response_suite() {
@@ -580,6 +607,7 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_reconnect_resets_partial_and_queued_responses);
   tcase_add_test(tc, test_handle_list_session_records);
   tcase_add_test(tc, test_handle_list_session_rejects_malformed);
+  tcase_add_test(tc, test_handle_kill_session_marks_record);
 
   suite_add_tcase(s, tc);
   return s;

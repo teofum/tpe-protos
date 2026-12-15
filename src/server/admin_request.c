@@ -264,10 +264,36 @@ static admin_status _mh_list_session(admin_session *session) {
   return AR_SUCCESS;
 }
 
+#define KILL_SESSION_REQUEST_SIZE sizeof(u64)
+
+static admin_status _mh_kill_session(admin_session *session) {
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  asd_request *request = session->state_data.request;
+  if (
+    request == NULL || request->data == NULL ||
+    request->data_len != KILL_SESSION_REQUEST_SIZE
+  ) {
+    return AR_BAD_REQUEST;
+  }
+
+  u64 id_net;
+  memcpy(&id_net, request->data, sizeof id_net);
+  u64 session_id = ntohll(id_net);
+  if (session_id == 0) return AR_BAD_REQUEST;
+
+  if (session->socks == NULL) return AR_SERVFAIL;
+  socks_session_kill(session->socks, session_id);
+  return AR_SUCCESS;
+}
+
 static ar_method_handler _method_dispatch[256] = {
   [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
   [AM_LIST_SESSION] =
     {.type = MH_BLOCKING, .fn = _mh_list_session, .min_role = ROLE_MONITOR},
+  [AM_KILL_SESSION] =
+    {.type = MH_BLOCKING, .fn = _mh_kill_session, .min_role = ROLE_ADMIN},
   // TODO other methods go here...
 };
 
@@ -463,7 +489,7 @@ admin_state ash_request_write(selector_key *key) {
 
   switch (sd->state) {
   case HANDLE_METHOD:
-    if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
+    if (session->request_status != AR_SUCCESS) return AS_RESPONSE;
     return _handle_method(session, key->s);
   case DONE:
     return AS_RESPONSE;

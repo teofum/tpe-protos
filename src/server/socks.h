@@ -184,6 +184,13 @@ usize socks_session_lower_bound(socks_server *srv, u64 session_id);
  * sorted by ascending session ID and shift as sessions are added or removed. */
 socks_session *socks_session_at(socks_server *srv, usize index);
 
+/** Terminate a session by ID. Returns true if it existed and was killed. */
+bool socks_session_kill(socks_server *srv, u64 session_id);
+
+/** Apply completed DNS resolutions to sessions in ST_RESOLVE. Call once per
+ * main loop iteration, after selector_select(). NULL is harmless. */
+void socks_check_resolves(socks_server *srv);
+
 /** Run the timeout transition of every session whose deadline expired. Call
  * once per main loop iteration, after selector_select(). NULL is harmless. */
 void socks_check_timeouts(socks_server *srv);

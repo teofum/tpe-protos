@@ -539,6 +539,12 @@ finally:
   return ret;
 }
 
+selector_status selector_wake(fd_selector s) {
+  if (s == NULL) return SELECTOR_IARGS;
+  pthread_kill(s->selector_thread, conf.signal);
+  return SELECTOR_SUCCESS;
+}
+
 selector_status selector_select(fd_selector s) {
   selector_status ret = SELECTOR_SUCCESS;
 

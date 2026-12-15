@@ -356,6 +356,34 @@ START_TEST(test_req_sessions_builds_list_request) {
 }
 END_TEST
 
+START_TEST(test_req_kill_session_builds_request) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+
+  const u64 session_id = 0x0102030405060708ull;
+  ck_assert(req_kill_session(cli, &cs, session_id));
+  ck_assert_uint_eq(cs.sessions.pending_kill_id, session_id);
+
+  ck_assert(cl_select(cli));
+  u8 received[32];
+  usize n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 8);
+  ck_assert_uint_eq(received[0], AM_KILL_SESSION);
+
+  u32 dlen_net;
+  memcpy(&dlen_net, received + 1, sizeof dlen_net);
+  ck_assert_uint_eq(ntohl(dlen_net), 8);
+
+  u64 id_net;
+  memcpy(&id_net, received + 5, sizeof id_net);
+  ck_assert_uint_eq(ntohll(id_net), session_id);
+
+  ck_assert(!req_kill_session(NULL, &cs, session_id));
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -369,6 +397,7 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_send_eagain_retries_same_request);
   tcase_add_test(tc, test_request_after_queue_drains_is_sent);
   tcase_add_test(tc, test_req_sessions_builds_list_request);
+  tcase_add_test(tc, test_req_kill_session_builds_request);
 
   suite_add_tcase(s, tc);
   return s;
