@@ -23,6 +23,8 @@ typedef struct cs_client {
   cs_login login;
   admin_config_value last_config_value;
   bool has_config_value;
+  admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
+  bool has_config_snapshot;
   bool config_set_acknowledged;
   // TODO ...
 

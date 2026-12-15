@@ -361,39 +361,64 @@ START_TEST(test_reconnect_resets_partial_and_queued_responses) {
 END_TEST
 
 START_TEST(test_config_response_validation) {
+  client *cli = client_ready();
+  cs_client state = {0};
   const u8 valid[] = {AC_LOG_ENABLED, AC_BOOL, 1};
-  client_response get = {
-    .method = AM_GET_CONFIG, .status = AR_SUCCESS,
-    .dlen = sizeof valid, .data = (u8 *) valid
-  };
-  admin_config_value value;
-  ck_assert(res_get_config(&get, &value));
-  ck_assert_uint_eq(value.key, AC_LOG_ENABLED);
-  ck_assert(value.value.boolean);
-
   const u8 malformed[] = {AC_LOG_ENABLED, AC_BOOL, 2};
-  get.data = (u8 *) malformed;
-  ck_assert(!res_get_config(&get, &value));
-  get.data = (u8 *) valid;
-  get.status = AR_BAD_REQUEST;
-  ck_assert(!res_get_config(&get, &value));
   const u8 trailing[] = {AC_LOG_ENABLED, AC_BOOL, 1, 0};
-  get.data = (u8 *) trailing;
-  get.dlen = sizeof trailing;
-  get.status = AR_SUCCESS;
-  ck_assert(!res_get_config(&get, &value));
-
-  client_response set = {.method = AM_SET_CONFIG, .status = AR_SUCCESS};
-  ck_assert(res_set_config(&set));
-  set.dlen = 1;
-  ck_assert(!res_set_config(&set));
-
-  client_response batch = {
-    .method = AM_SET_CONFIG_BATCH, .status = AR_SUCCESS
+  const u8 bad_batch[] = {ADMIN_CONFIG_KEY_COUNT - 1};
+  const u8 wrong_order[] = {
+    ADMIN_CONFIG_KEY_COUNT, AC_LOG_ENABLED, AC_BOOL, 1
   };
-  ck_assert(res_set_config_batch(&batch));
-  batch.status = AR_BAD_REQUEST;
-  ck_assert(!res_set_config_batch(&batch));
+  const struct { u8 method; u8 status; const u8 *body; usize len; } cases[] = {
+    {AM_GET_CONFIG, AR_SUCCESS, malformed, sizeof malformed},
+    {AM_GET_CONFIG, AR_BAD_REQUEST, valid, sizeof valid},
+    {AM_GET_CONFIG, AR_SUCCESS, trailing, sizeof trailing},
+    {AM_SET_CONFIG, AR_SUCCESS, valid, sizeof valid},
+    {AM_SET_CONFIG_BATCH, AR_BAD_REQUEST, NULL, 0},
+    {AM_GET_CONFIG_BATCH, AR_SUCCESS, bad_batch, sizeof bad_batch},
+    {AM_GET_CONFIG_BATCH, AR_SUCCESS, wrong_order, sizeof wrong_order},
+  };
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    response_write(cases[i].method, cases[i].status, cases[i].body, cases[i].len);
+    for (unsigned j = 0; j < 3; j++) ck_assert(cl_select(cli));
+    ck_assert(!res_handle_responses(cli, &state));
+    ck_assert(!state.has_config_value);
+    ck_assert(!state.has_config_snapshot);
+  }
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_get_config_batch_response_updates_snapshot) {
+  client *cli = client_ready();
+  cs_client state = {0};
+  const u8 body[] = {
+    ADMIN_CONFIG_KEY_COUNT,
+    AC_HANDSHAKE_BUFFER_SIZE, AC_U32, 0, 0, 2, 0,
+    AC_RELAY_BUFFER_SIZE, AC_U32, 0, 0, 0x20, 0,
+    AC_HANDSHAKE_TIMEOUT_SECONDS, AC_U32, 0, 0, 0, 30,
+    AC_CONNECT_TIMEOUT_SECONDS, AC_U32, 0, 0, 0, 30,
+    AC_RELAY_TIMEOUT_SECONDS, AC_U32, 0, 0, 0, 120,
+    AC_LOG_ENABLED, AC_BOOL, 1,
+    AC_LOG_PATH, AC_STRING, 10, 'a', 'c', 'c', 'e', 's', 's', '.', 'l', 'o', 'g',
+  };
+  response_write(AM_GET_CONFIG_BATCH, AR_SUCCESS, body, sizeof body);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert(state.has_config_snapshot);
+  ck_assert_uint_eq(state.config_snapshot[0].key, AC_HANDSHAKE_BUFFER_SIZE);
+  ck_assert_uint_eq(state.config_snapshot[0].value.number, 512);
+  ck_assert_str_eq(
+    state.config_snapshot[ADMIN_CONFIG_KEY_COUNT - 1].value.string,
+    "access.log"
+  );
+
+  response_write(AM_SET_CONFIG_BATCH, AR_SUCCESS, NULL, 0);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert(!state.has_config_snapshot);
+  client_destroy(cli);
 }
 END_TEST
 
@@ -435,6 +460,7 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_oversized_dlen_disconnects);
   tcase_add_test(tc, test_reconnect_resets_partial_and_queued_responses);
   tcase_add_test(tc, test_config_response_validation);
+  tcase_add_test(tc, test_get_config_batch_response_updates_snapshot);
   tcase_add_test(tc, test_config_responses_update_client_state);
 
   suite_add_tcase(s, tc);
