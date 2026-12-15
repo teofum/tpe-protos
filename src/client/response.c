@@ -38,7 +38,7 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   // Calculate deltas for history
   cs_stats_data *prev_data = &cs->stats.data;
   u64 delta_c2r = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r;
-  u64 delta_r2c = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r;
+  u64 delta_r2c = new_data.relayed_bytes_r2c - prev_data->relayed_bytes_r2c;
 
   // Adjust for elapsed time to get actual bytes/second
   u64 interval = timer_get_interval(&cs->stats.timer);
@@ -203,7 +203,7 @@ static response_handler _dispatch[256] = {
 /* -- Error handler --------------------------------------------------------- */
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
-  cs->error = "Error response from server";
+  cs->error = strdup("Error response from server");
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }
@@ -220,9 +220,9 @@ bool res_handle_responses(client *cli, cs_client *cs) {
 
     response_handler handler = _dispatch[res.method];
     if (!handler) {
-      // Unhandled method, this could be a server bug or missing handler
-      // What to do here?
-      cs->error = "Unhandled response from server";
+      cs->error = strdup("Unhandled response from server");
+      if (res.data) free(res.data);
+      memset(&res, 0, sizeof(client_response));
       return false;
     }
     handler(&res, cli, cs);

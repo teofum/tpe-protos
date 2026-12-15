@@ -95,7 +95,7 @@ typedef struct cs_client {
   cs_stats stats;
   cs_sessions sessions;
 
-  const char *error;
+  char *error;
   bool exit_requested;
 } cs_client;
 

@@ -37,6 +37,53 @@ struct socks_server {
   dyn_array(socks_session *) sessions;
 };
 
+/* -- Timeout policy -------------------------------------------------------- */
+
+typedef enum {
+  TP_NONE,      // No timeout in this state
+  TP_KEEP,      // Keep the previous state's deadline (same phase)
+  TP_HANDSHAKE, // New deadline: handshake_timeout_seconds
+  TP_CONNECT,   // New deadline: connect_timeout_seconds, (DNS or per attempt)
+  TP_RELAY,     // New deadline: relay_timeout_seconds, restarted on progress
+} timeout_policy;
+
+static const timeout_policy state_timeouts[N_SOCKS_STATES] = {
+  [ST_HELLO] = TP_KEEP, // Armed in session_new
+  [ST_HELLO_REPLY] = TP_KEEP,
+  [ST_AUTH] = TP_HANDSHAKE,
+  [ST_AUTH_REPLY] = TP_KEEP,
+  [ST_REQUEST] = TP_HANDSHAKE,
+  [ST_RESOLVE] = TP_CONNECT,
+  [ST_CONNECT] = TP_CONNECT,
+  [ST_SOCKS_REPLY] = TP_HANDSHAKE,
+  [ST_RELAY] = TP_RELAY,
+  [ST_ERROR] = TP_NONE,
+  [ST_DONE] = TP_NONE,
+};
+
+static void session_apply_timeout(socks_session *ses, socks_state st) {
+  server_config cfg = config_get();
+  struct timespec now = get_monotonic_time();
+
+  switch (state_timeouts[st]) {
+  case TP_NONE:
+    ses->deadline = DEADLINE_NONE;
+    break;
+  case TP_KEEP:
+    break;
+  case TP_HANDSHAKE:
+    ses->deadline = deadline_after(now, cfg.handshake_timeout_seconds);
+    break;
+  case TP_CONNECT:
+    ses->deadline = deadline_after(now, cfg.connect_timeout_seconds);
+    break;
+  case TP_RELAY:
+    ses->deadline = deadline_after(now, cfg.relay_timeout_seconds);
+    break;
+  }
+}
+
+
 /* -- Session handlers ------------------------------------------------------ */
 
 static void session_destroy(socks_session *ses);
@@ -49,22 +96,43 @@ static void session_finish(selector_key *key) {
   if (remote_fd != -1) { selector_unregister_fd(key->s, remote_fd); }
 }
 
+/** Common tail of every selector event: close the session if it finished,
+ * otherwise update its deadline for the state it is in now. */
+static void
+session_after_event(selector_key *key, socks_state prev, socks_state st) {
+  socks_session *ses = get_session(key);
+  bool restart = ses->timeout_restart;
+  ses->timeout_restart = false;
+
+  if (st == ST_ERROR || st == ST_DONE) {
+    session_finish(key); // Frees ses
+    return;
+  }
+  if (st != prev || restart) { session_apply_timeout(ses, st); }
+}
+
 static void session_read_handler(selector_key *key) {
   state_machine *stm = &get_session(key)->stm;
+  socks_state prev = stm_state(stm);
   socks_state st = stm_handler_read(stm, key);
-  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+  session_after_event(key, prev, st);
 }
 
 static void session_write_handler(selector_key *key) {
   state_machine *stm = &get_session(key)->stm;
+  socks_state prev = stm_state(stm);
   socks_state st = stm_handler_write(stm, key);
-  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+  session_after_event(key, prev, st);
 }
 
 static void session_block_handler(selector_key *key) {
   state_machine *stm = &get_session(key)->stm;
+  socks_state prev = stm_state(stm);
+  // Block notifications carry only a fd. One meant for a session that is gone
+  // can reach a new session that reused the fd. Only RESOLVE handles them.
+  if (prev != ST_RESOLVE) return;
   socks_state st = stm_handler_block(stm, key);
-  if (st == ST_ERROR || st == ST_DONE) session_finish(key);
+  session_after_event(key, prev, st);
 }
 
 static void session_close_handler(selector_key *key) {
@@ -138,12 +206,14 @@ static const state_def session_states[N_SOCKS_STATES] = {
     .on_departure = sh_resolve_end,
     .on_write_ready = sh_resolve_write,
     .on_block_ready = sh_resolve_block,
+    .on_timeout = sh_resolve_timeout,
   },
   [ST_CONNECT] = {
     .state = ST_CONNECT,
     .on_arrival = sh_connect_begin,
     .on_departure = sh_connect_end,
     .on_write_ready = sh_connect_write,
+    .on_timeout = sh_connect_timeout,
   },
   [ST_SOCKS_REPLY] = {
     .state = ST_SOCKS_REPLY,
@@ -204,15 +274,17 @@ static void session_destroy(socks_session *ses) {
 }
 
 static socks_session *session_new(
+  socks_server *srv,
   i32 client_fd,
-  const struct sockaddr *client_addr,
-  fd_selector s,
-  socks_server *srv
+  const struct sockaddr *client_addr
 ) {
+  fd_selector s = srv->selector;
   // Set the client socket to nonblocking
   if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
-  // Create session
+  // Create session. The HELLO phase deadline starts now, HELLO's on_arrival
+  // only runs with the first event, which may never come
+  struct timespec now = get_monotonic_time();
   socks_session *session = new(socks_session);
   *session = (socks_session){
     .server = srv,
@@ -221,7 +293,8 @@ static socks_session *session_new(
     .registered_fds = 1,
     .request_status = S5R_SUCCESS,
     .outcome = SES_ABORTED,
-    .accepted_at = get_monotonic_time(),
+    .accepted_at = now,
+    .deadline = deadline_after(now, config_get().handshake_timeout_seconds),
     .stm = {
       .max_state = N_SOCKS_STATES - 1,
       .initial = ST_HELLO,
@@ -276,12 +349,7 @@ static void passive_accept(selector_key *key) {
   if (selector_fd_set_nio(client_fd) != 0) goto on_error;
 
   // session_new takes ownership of client_fd, including registration failure.
-  session_new(
-    client_fd,
-    (struct sockaddr *) &client_addr,
-    key->s,
-    (socks_server *) key->data
-  );
+  session_new(key->data, client_fd, (struct sockaddr *) &client_addr);
   return;
 
 on_error:
@@ -312,16 +380,13 @@ socks_server *socks_init(fd_selector s) {
   da_init(&srv->sessions);
 
   // Initialize passive socket to accept connections
-  i32 passive = init_passive(
-    cfg.socks_address,
-    cfg.socks_port,
-    s,
-    &passive_handler,
-    srv
-  );
+  i32 passive =
+    init_passive(cfg.socks_address, cfg.socks_port, s, &passive_handler, srv);
   if (passive == -1) {
+    i32 err = errno;
     da_free(&srv->sessions);
     free(srv);
+    errno = err;
     return NULL;
   }
   srv->passive_fd = passive;
@@ -345,19 +410,52 @@ socks_session *socks_session_at(socks_server *srv, usize index) {
 
 void socks_shutdown(socks_server *srv) {
   if (!srv) return;
+
   selector_unregister_fd(srv->selector, srv->passive_fd);
   close(srv->passive_fd);
 
   while (da_size(&srv->sessions) > 0) {
     socks_session *session = NULL;
-    socks_session **slot =
-      da_get(&srv->sessions, da_size(&srv->sessions) - 1);
+    socks_session **slot = da_get(&srv->sessions, da_size(&srv->sessions) - 1);
     if (slot) session = *slot;
     assert(session != NULL);
     selector_key key = {.s = srv->selector, .data = session};
     session_finish(&key);
   }
 
+  resolve_wait_workers(); // Wait for any DNS worker threads to finish
+
   da_free(&srv->sessions);
   free(srv);
+}
+
+/* -- Timeouts -------------------------------------------------------------- */
+
+static void session_timeout(socks_session *ses, fd_selector s) {
+  selector_key key = {
+    .s = s,
+    .fd = ses->client_fd,
+    .data = ses,
+  };
+
+  ses->deadline = DEADLINE_NONE; // Disarm first: so the expired deadline never
+                                 // survives the transition
+  socks_state st = stm_handler_timeout(&ses->stm, &key, ST_ERROR);
+  if (st == ST_ERROR || st == ST_DONE) {
+    session_finish(&key); // Frees ses
+    return;
+  }
+  // Still alive: arm the new state's timeout, even if the state didn't change
+  session_apply_timeout(ses, st);
+}
+
+void socks_check_timeouts(socks_server *srv) {
+  if (!srv) return;
+
+  struct timespec now = get_monotonic_time();
+  for_each(ses, &srv->sessions) {
+    if (deadline_expired((*ses)->deadline, now)) {
+      session_timeout(*ses, srv->selector);
+    }
+  }
 }

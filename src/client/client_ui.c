@@ -1,5 +1,6 @@
 #include <curses.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <wchar.h>
 
 #include <client/client.h>
@@ -278,7 +279,8 @@ void cui_error_overlay(client *cli, cs_client *cs) {
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_CENTER, UI_END);
     if (ui_button((rect){0, 0, 20}, "Dismiss", true)) {
-      cl_clear_error(cli);
+      if (cs->error) free(cs->error);
+      cs->error = NULL;
       cs->login.ti.idx = 0;
     }
   }

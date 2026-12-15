@@ -194,13 +194,8 @@ admin_server *admin_init(fd_selector s) {
   };
 
   // Initialize passive socket to accept connections
-  i32 passive = init_passive(
-    cfg.admin_address,
-    cfg.admin_port,
-    s,
-    &passive_handler,
-    srv
-  );
+  i32 passive =
+    init_passive(cfg.admin_address, cfg.admin_port, s, &passive_handler, srv);
   if (passive == -1) {
     free(srv);
     return NULL;
