@@ -1,6 +1,8 @@
 #ifndef UTILS_HEADER
 #define UTILS_HEADER
 
+#include <arpa/inet.h>
+
 #include <shared/types.h>
 
 // Loops
@@ -12,6 +14,11 @@
 
 #define max(a, b) ((a) > (b) ? (a) : (b))
 #define min(a, b) ((a) < (b) ? (a) : (b))
+
+#define reverse_bits_u8(x)                                                     \
+  ((u8) ((((x) & 0x01) << 7) | (((x) & 0x02) << 5) | (((x) & 0x04) << 3) |     \
+         (((x) & 0x08) << 1) | (((x) & 0x10) >> 1) | (((x) & 0x20) >> 3) |     \
+         (((x) & 0x40) >> 5) | (((x) & 0x80) >> 7)))
 
 // Why no hton 64 bit, Linux??
 

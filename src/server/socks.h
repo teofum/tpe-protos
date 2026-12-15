@@ -6,6 +6,7 @@
 #include <server/auth_store.h>
 #include <shared/buffer.h>
 #include <shared/selector.h>
+#include <shared/socks_types.h>
 #include <shared/stm.h>
 #include <shared/types.h>
 
@@ -47,19 +48,6 @@ typedef struct socks_address {
     struct sockaddr_in6 ipv6;
   };
 } socks_address;
-
-typedef enum {
-  S5R_SUCCESS = 0x00,
-  S5R_SERVFAIL = 0x01,
-  S5R_CONN_NOT_ALLOWED = 0x02,
-  S5R_UNREACHABLE_NETWORK = 0x03,
-  S5R_UNREACHABLE_HOST = 0x04,
-  S5R_CONN_REFUSED = 0x05,
-  S5R_TTL_EXPIRED = 0x06,
-  S5R_BAD_COMMAND = 0x07,
-  S5R_BAD_ATYPE = 0x08,
-  N_SOCKS_STATUSES,
-} socks_status;
 
 typedef enum {
   SES_ABORTED,    // Unexpected failure or closed by client before reply

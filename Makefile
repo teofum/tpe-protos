@@ -56,6 +56,11 @@ test:
 e2e:
 	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
 
+# Run server, admin client and random SOCKS traffic in the docker container
+# Locally: make all && .script/stats_demo.sh
+stats:
+	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
+
 build_tests: $(TEST_BINARIES)
 
 all: $(SERVER) $(CLIENT)
@@ -83,6 +88,9 @@ $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
 
 $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
+
+$(TEST_DIR)/timer_test: $(SRC_DIR)/shared/test/timer_test.c $(SRC_DIR)/shared/timer.c $(SRC_DIR)/shared/time_utils.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
 $(TEST_DIR)/time_utils_test: $(SRC_DIR)/shared/test/time_utils_test.c $(SRC_DIR)/shared/time_utils.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
@@ -181,4 +189,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e report watch_report remote
+.PHONY: clean serve connect test e2e stats report watch_report remote
