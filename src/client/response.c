@@ -8,6 +8,7 @@
 #include <shared/utils.h>
 
 #include "response.h"
+#include "shared/circular_buffer.h"
 
 typedef void (*response_handler)(client_response *, client *, cs_client *);
 
@@ -17,21 +18,33 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
   bool dlen_valid = res->dlen == (5 + N_SOCKS_STATUSES + 3) * sizeof(u64);
   if (!dlen_valid) return; // TODO maybe handle error
 
-  cs_stats_data *data = &cs->stats.data;
+  cs_stats_data new_data = {0};
   u64 *res_u64 = (u64 *) res->data;
 
   // Deserialize
-  data->total_sessions = ntohll(res_u64[0]);
-  data->current_sessions = ntohll(res_u64[1]);
-  data->max_sessions = ntohll(res_u64[2]);
-  data->relayed_bytes_c2r = ntohll(res_u64[3]);
-  data->relayed_bytes_r2c = ntohll(res_u64[4]);
+  new_data.total_sessions = ntohll(res_u64[0]);
+  new_data.current_sessions = ntohll(res_u64[1]);
+  new_data.max_sessions = ntohll(res_u64[2]);
+  new_data.relayed_bytes_c2r = ntohll(res_u64[3]);
+  new_data.relayed_bytes_r2c = ntohll(res_u64[4]);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    data->replies_by_status[i] = ntohll(res_u64[5 + i]);
+    new_data.replies_by_status[i] = ntohll(res_u64[5 + i]);
   }
-  data->aborted_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 0]);
-  data->no_method_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 1]);
-  data->auth_fail_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 2]);
+  new_data.aborted_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 0]);
+  new_data.no_method_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 1]);
+  new_data.auth_fail_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 2]);
+
+  // Calculate deltas for history
+  cs_stats_data *prev_data = &cs->stats.data;
+  cs_stats_history history_item = {
+    .c2r = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r,
+    .r2c = new_data.relayed_bytes_c2r - prev_data->relayed_bytes_c2r,
+  };
+  if (cb_empty(&cs->stats.history)) history_item = (cs_stats_history){0};
+  cb_append(&cs->stats.history, &history_item);
+
+  // Set data
+  *prev_data = new_data;
 }
 
 static response_handler _dispatch[256] = {

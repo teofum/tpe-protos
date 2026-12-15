@@ -5,6 +5,9 @@
 
 #include <shared/types.h>
 
+wchar_t _braille(u8 dots); // REMOVE THIS
+#define BRAILLE(dots) ((wchar_t[]) {_braille((dots)), 0})
+
 /* -- Types ----------------------------------------------------------------- */
 
 typedef struct vec2i {

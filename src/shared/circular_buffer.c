@@ -37,7 +37,7 @@ void *_cb_base_peek(_cb_base *cb, usize offset) {
 }
 
 void *_cb_base_peek_back(_cb_base *cb, usize offset) {
-  usize _offset = cb->write;
+  usize _offset = _prev(cb->write, cb);
   for (; offset; offset--) _offset = _prev(_offset, cb);
   return cb->data + _offset * cb->el_size;
 }
@@ -48,4 +48,9 @@ bool _cb_base_empty(_cb_base *cb) {
 
 bool _cb_base_full(_cb_base *cb) {
   return cb->read == _next(cb->write, cb);
+}
+
+usize _cb_base_len(_cb_base *cb) {
+  if (cb->write >= cb->read) return cb->write - cb->read;
+  return cb->write + cb->capacity - cb->read;
 }

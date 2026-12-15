@@ -1,10 +1,14 @@
+#include <curses.h>
 #include <stdbool.h>
+#include <wchar.h>
 
 #include <client/state.h>
 #include <client/ui.h>
 
 #include "client/client.h"
 #include "client_ui.h"
+#include "shared/circular_buffer.h"
+#include "shared/utils.h"
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -73,6 +77,41 @@ void cui_stats(cs_stats *l) {
   ui_text((rect){0, y++}, "BYTES RELAYED");
   ui_text((rect){2, y++}, "To clients: %lu", l->data.relayed_bytes_r2c);
   ui_text((rect){2, y++}, "To remote: %lu", l->data.relayed_bytes_c2r);
+
+  ui_text((rect){0, y++}, "HISTORY");
+  usize history_len = cb_len(&l->history);
+  ui_text((rect){2, y++}, "len: %lu", history_len);
+
+  u32 col2 = 0;
+  i16 x = 70;
+  i16 y0 = 10;
+  i16 h = 5;
+  u32 scale_per_dot = 1024 * 16;
+  for_range(i, 0, history_len) {
+    cs_stats_history *hist = cb_peek_back(&l->history, i);
+    if (i % 2) {
+      u32 col1 = hist->c2r / scale_per_dot;
+      for_range(j, 0, h) {
+        i16 y = y0 - j;
+        u32 col1_dots = (1 << (min(col1 - min(col1, 4 * j), 4))) - 1;
+        u32 col2_dots = (1 << (min(col2 - min(col2, 4 * j), 4))) - 1;
+        u8 dots = col1_dots << 4 | col2_dots;
+        dots = reverse_bits_u8(dots);
+        mvaddwstr(y, x - i / 2, BRAILLE(dots));
+      }
+    } else {
+      col2 = hist->c2r / scale_per_dot;
+      if (i == history_len - 1) {
+        for_range(j, 0, h) {
+          i16 y = y0 - j;
+          u32 col2_dots = (1 << (min(col2 - min(col2, 4 * j), 4))) - 1;
+          u8 dots = col2_dots;
+          dots = reverse_bits_u8(dots);
+          mvaddwstr(y, x - i / 2, BRAILLE(dots));
+        }
+      }
+    }
+  }
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {

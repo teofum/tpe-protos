@@ -1,3 +1,4 @@
+#include <shared/circular_buffer.h>
 #include <shared/mem.h>
 
 #include "state.h"
@@ -22,6 +23,7 @@ static void _init_stats(cs_stats *stats) {
     .interval = STATS_INTERVAL,
     .timer = STATS_INTERVAL,
   };
+  cb_init(&stats->history, 65);
 }
 
 cs_client *cs_init() {

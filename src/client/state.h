@@ -3,6 +3,7 @@
 
 #include <client/client.h>
 #include <client/ui.h>
+#include <shared/circular_buffer.h>
 #include <shared/socks_types.h>
 #include <shared/types.h>
 
@@ -14,7 +15,7 @@ typedef struct cs_login {
   ui_tabindex ti;
 } cs_login;
 
-typedef struct cs_stats_data {
+typedef struct {
   u64 total_sessions;
   u64 current_sessions, max_sessions;
   u64 relayed_bytes_c2r, relayed_bytes_r2c;
@@ -27,14 +28,14 @@ typedef struct cs_stats_data {
   u64 auth_fail_sessions;
 } cs_stats_data;
 
-typedef struct cs_stats {
+typedef struct {
+  u32 c2r, r2c;
+} cs_stats_history;
+
+typedef struct {
   cs_stats_data data;
-
-  u32 r2c_history[128];
-  u32 c2r_history[128];
-  usize history_read, history_write;
-
   u32 timer, interval;
+  cbuffer(cs_stats_history) history;
 } cs_stats;
 
 /* -- Main state ------------------------------------------------------------ */

@@ -47,8 +47,8 @@ typedef struct {
   ((typeof((cb)->types->el_ptr_t)) _cb_base_peek_back(&(cb)->_cb, (offset)))
 
 #define cb_empty(cb) _cb_base_empty(&(cb)->_cb)
-
 #define cb_full(cb) _cb_base_full(&(cb)->_cb)
+#define cb_len(cb) _cb_base_len(&(cb)->_cb)
 
 void _cb_base_init(_cb_base *cb, usize capacity, usize el_size);
 void _cb_base_free(_cb_base *cb);
@@ -60,5 +60,6 @@ void *_cb_base_peek_back(_cb_base *cb, usize offset);
 
 bool _cb_base_empty(_cb_base *cb);
 bool _cb_base_full(_cb_base *cb);
+usize _cb_base_len(_cb_base *cb);
 
 #endif
