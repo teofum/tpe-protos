@@ -517,11 +517,54 @@ START_TEST(test_relay_does_not_count_bytes_not_yet_delivered) {
 }
 END_TEST
 
+static void
+_close_both_sides(relay_fixture *f, i32 first_peer, i32 second_peer) {
+  selector_key *first_key =
+    first_peer == f->client_peer ? &f->client_key : &f->remote_key;
+  selector_key *second_key =
+    second_peer == f->client_peer ? &f->client_key : &f->remote_key;
+
+  assert(shutdown(first_peer, SHUT_WR) == 0);
+  ck_assert_int_eq(sh_relay_read(first_key), ST_RELAY);
+  assert(shutdown(second_peer, SHUT_WR) == 0);
+  ck_assert_int_eq(sh_relay_read(second_key), ST_DONE);
+}
+
+START_TEST(test_relay_marks_remote_as_end_cause_when_it_closes_first) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  _close_both_sides(&f, f.remote_peer, f.client_peer);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_REMOTE_CLOSED);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_marks_client_as_end_cause_when_it_closes_first) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  _close_both_sides(&f, f.client_peer, f.remote_peer);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_CLIENT_CLOSED);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_state_relay");
   TCase *tc = tcase_create("state_relay");
 
   tcase_add_test(tc, test_relay_client_to_remote);
+  tcase_add_test(tc, test_relay_marks_remote_as_end_cause_when_it_closes_first);
+  tcase_add_test(tc, test_relay_marks_client_as_end_cause_when_it_closes_first);
   tcase_add_test(tc, test_relay_remote_to_client);
   tcase_add_test(tc, test_relay_directions_stay_independent);
   tcase_add_test(tc, test_relay_counts_bytes_client_to_remote);
