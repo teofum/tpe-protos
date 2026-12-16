@@ -323,7 +323,7 @@ static admin_status _mh_logs(admin_session *session) {
 
   admin_logs_response response;
   admin_status status =
-    admin_logs_respond(&job->request, &job->source, &response);
+    admin_logs_respond(&job->request, &job->source, false, &response);
   free(job);
   session->response_data = response.data;
   session->response_dlen = response.len;

@@ -52,6 +52,8 @@
 #define AUTH_RECORD_INDEX 0u
 #define POP3_USERNAME "bob"
 #define POP3_PASSWORD "s3cret"
+#define WITHOUT_CREDENTIALS false
+#define WITH_CREDENTIALS true
 #define MISSING_LOG_PATH "/nonexistent/access.log"
 #define NOT_A_LOG_FILE "not a log file"
 
@@ -537,7 +539,7 @@ START_TEST(test_disabled_log_answers_empty_final_page) {
   admin_logs_source source = _source(MISSING_LOG_PATH, false);
   admin_logs_response res;
 
-  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  ck_assert_int_eq(admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res), AR_SUCCESS);
   _assert_empty_final_page(&res, CURSOR);
   free(res.data);
 }
@@ -548,7 +550,7 @@ START_TEST(test_missing_log_file_answers_empty_final_page) {
   admin_logs_source source = _source(MISSING_LOG_PATH, true);
   admin_logs_response res;
 
-  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  ck_assert_int_eq(admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res), AR_SUCCESS);
   _assert_empty_final_page(&res, LOG_QUERY_FIRST_CURSOR);
   free(res.data);
 }
@@ -562,7 +564,7 @@ START_TEST(test_matching_records_are_sent_encoded) {
   admin_logs_source source = _source(t.path, true);
   admin_logs_response res;
 
-  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  ck_assert_int_eq(admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res), AR_SUCCESS);
   page_header h = _page_header(&res);
   ck_assert_uint_eq(h.count, ONE_RECORD_SENT);
   ck_assert(h.end);
@@ -589,14 +591,14 @@ START_TEST(test_matching_records_are_sent_encoded) {
 }
 END_TEST
 
-START_TEST(test_pop3_cred_records_are_excluded_from_logs) {
+START_TEST(test_reader_without_credentials_access_gets_no_pop3_cred) {
   temp_log_path t = _make_temp_log_path();
   _write_auth_then_pop3_cred(t.path);
   admin_logs_request req = _whole_log_request(PAGE_SIZE);
   admin_logs_source source = _source(t.path, true);
   admin_logs_response res;
 
-  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  ck_assert_int_eq(admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res), AR_SUCCESS);
   page_header h = _page_header(&res);
   ck_assert_uint_eq(h.count, ONE_RECORD_SENT);
   ck_assert(h.end);
@@ -623,6 +625,27 @@ START_TEST(test_pop3_cred_records_are_excluded_from_logs) {
 }
 END_TEST
 
+START_TEST(test_pop3_cred_only_filter_without_access_is_empty) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_then_pop3_cred(t.path);
+  admin_logs_request req = _whole_log_request(PAGE_SIZE);
+  req.filter.type_mask = log_query_type_bit(LOG_TYPE_POP3_CRED);
+  admin_logs_source source = _source(t.path, true);
+  admin_logs_response res;
+
+  ck_assert_int_eq(
+    admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res),
+    AR_SUCCESS
+  );
+  page_header h = _page_header(&res);
+  ck_assert_uint_eq(h.count, NO_RECORDS_SENT);
+  ck_assert_uint_eq(res.len, ADMIN_LOGS_RESPONSE_HEADER_LEN);
+
+  free(res.data);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 START_TEST(test_full_page_points_to_next_record) {
   temp_log_path t = _make_temp_log_path();
   _write_auth_then_close(t.path);
@@ -630,7 +653,7 @@ START_TEST(test_full_page_points_to_next_record) {
   admin_logs_source source = _source(t.path, true);
   admin_logs_response res;
 
-  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  ck_assert_int_eq(admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res), AR_SUCCESS);
   page_header h = _page_header(&res);
   ck_assert_uint_eq(h.count, ONE_RECORD_SENT);
   ck_assert(!h.end);
@@ -650,7 +673,7 @@ START_TEST(test_unreadable_log_file_is_server_failure) {
   admin_logs_source source = _source(t.path, true);
   admin_logs_response res;
 
-  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SERVFAIL);
+  ck_assert_int_eq(admin_logs_respond(&req, &source, WITHOUT_CREDENTIALS, &res), AR_SERVFAIL);
   ck_assert_ptr_null(res.data);
   _remove_temp_log_path(&t);
 }
@@ -681,7 +704,8 @@ Suite *suite(void) {
   tcase_add_test(response, test_disabled_log_answers_empty_final_page);
   tcase_add_test(response, test_missing_log_file_answers_empty_final_page);
   tcase_add_test(response, test_matching_records_are_sent_encoded);
-  tcase_add_test(response, test_pop3_cred_records_are_excluded_from_logs);
+  tcase_add_test(response, test_reader_without_credentials_access_gets_no_pop3_cred);
+  tcase_add_test(response, test_pop3_cred_only_filter_without_access_is_empty);
   tcase_add_test(response, test_full_page_points_to_next_record);
   tcase_add_test(response, test_unreadable_log_file_is_server_failure);
   suite_add_tcase(s, response);

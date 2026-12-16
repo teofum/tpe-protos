@@ -39,11 +39,13 @@ admin_logs_parse_request(const u8 *data, usize len, admin_logs_request *out);
 /** Writes rec in wire format and returns its length, 0 for types not sent. */
 usize admin_logs_encode_record(const log_record *rec, u8 *out);
 
-/** Runs req against the log in source. On success out->data is heap owned by
- * the caller; on failure it is NULL. */
+/** Runs req against the log in source. POP3_CRED records are sent only when
+ * reader_sees_credentials. On success out->data is heap owned by the caller;
+ * on failure it is NULL. */
 admin_status admin_logs_respond(
   const admin_logs_request *req,
   const admin_logs_source *source,
+  bool reader_sees_credentials,
   admin_logs_response *out
 );
 
