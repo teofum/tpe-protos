@@ -1,6 +1,9 @@
 #include <assert.h>
 #include <check.h>
+#include <fcntl.h>
 #include <stdlib.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 #define INITIAL_SIZE ((size_t) 1024)
 
@@ -88,6 +91,23 @@ END_TEST
 
 // callbacks de prueba
 static void *data_mark = (void *) 0x0FF1CE;
+
+static int open_high_fd(void) {
+  struct rlimit rl;
+  ck_assert_int_eq(getrlimit(RLIMIT_NOFILE, &rl), 0);
+  if (rl.rlim_cur <= 1024 && rl.rlim_max > 1024) {
+    rl.rlim_cur = rl.rlim_max < 4096 ? rl.rlim_max : 4096;
+    ck_assert_int_eq(setrlimit(RLIMIT_NOFILE, &rl), 0);
+  }
+
+  int p[2];
+  ck_assert_int_eq(pipe(p), 0);
+  int fd = fcntl(p[0], F_DUPFD, 1024);
+  ck_assert_int_ge(fd, 1024);
+  close(p[0]);
+  close(p[1]);
+  return fd;
+}
 static unsigned destroy_count = 0;
 static void destroy_callback(struct selector_key *key) {
   ck_assert_ptr_nonnull(key->s);
@@ -110,7 +130,8 @@ START_TEST(test_selector_register_fd) {
     .handle_write = NULL,
     .handle_close = destroy_callback,
   };
-  int fd = ITEMS_MAX_SIZE - 1;
+  // Un fd por encima de FD_SETSIZE verifica que ya no hay límite de select.
+  int fd = open_high_fd();
   ck_assert_uint_eq(
     SELECTOR_SUCCESS,
     selector_register(s, fd, &h, 0, data_mark)
@@ -123,6 +144,7 @@ START_TEST(test_selector_register_fd) {
   ck_assert_ptr_eq(data_mark, item->data);
 
   selector_destroy(s);
+  close(fd);
   // destroy desregistró?
   ck_assert_uint_eq(1, destroy_count);
 }
@@ -138,7 +160,7 @@ START_TEST(test_selector_register_unregister_register) {
     .handle_write = NULL,
     .handle_close = destroy_callback,
   };
-  int fd = ITEMS_MAX_SIZE - 1;
+  int fd = open_high_fd();
   ck_assert_uint_eq(
     SELECTOR_SUCCESS,
     selector_register(s, fd, &h, 0, data_mark)
@@ -164,6 +186,7 @@ START_TEST(test_selector_register_unregister_register) {
   ck_assert_ptr_eq(data_mark, item->data);
 
   selector_destroy(s);
+  close(fd);
   ck_assert_uint_eq(2, destroy_count);
 }
 END_TEST
