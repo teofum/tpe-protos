@@ -8,6 +8,7 @@
 
 #define NO_UPPER_LIMIT_MS 0u
 #define MIN_RECORDS 1u
+#define BODY_LEN_PLACEHOLDER 0u
 
 typedef struct {
   const u8 *at;
@@ -69,4 +70,142 @@ admin_logs_parse_request(const u8 *data, usize len, admin_logs_request *out) {
   out->filter.before_ms = before_ms;
   memcpy(out->filter.username, r.at, username_len);
   return AR_SUCCESS;
+}
+
+/* -- Record encoding ------------------------------------------------------ */
+
+typedef struct {
+  u8 *at;
+} wire_writer;
+
+static void _give_bytes(wire_writer *w, const void *bytes, usize len) {
+  memcpy(w->at, bytes, len);
+  w->at += len;
+}
+
+static void _give_u8(wire_writer *w, u8 value) {
+  *w->at++ = value;
+}
+
+static void _give_u16(wire_writer *w, u16 value) {
+  u16 net = htons(value);
+  _give_bytes(w, &net, sizeof net);
+}
+
+static void _give_u32(wire_writer *w, u32 value) {
+  u32 net = htonl(value);
+  _give_bytes(w, &net, sizeof net);
+}
+
+static void _give_u64(wire_writer *w, u64 value) {
+  u64 net = htonll(value);
+  _give_bytes(w, &net, sizeof net);
+}
+
+static usize _address_len(u8 atype) {
+  return atype == S5ADDR_IPV4 ? IPV4_LEN : IPV6_LEN;
+}
+
+static void _give_name(wire_writer *w, const char *name, usize capacity) {
+  usize len = strnlen(name, min(capacity, UINT8_MAX));
+  _give_u8(w, (u8) len);
+  _give_bytes(w, name, len);
+}
+
+static void _give_endpoint(wire_writer *w, const log_endpoint *ep) {
+  bool known = ep->atype == S5ADDR_IPV4 || ep->atype == S5ADDR_IPV6;
+  if (!known) {
+    _give_u8(w, ADMIN_LOGS_ABSENT_ADDRESS);
+    return;
+  }
+  _give_u8(w, ep->atype);
+  _give_bytes(w, ep->addr, _address_len(ep->atype));
+  _give_u16(w, ep->port);
+}
+
+static void _give_target(wire_writer *w, const log_target *target) {
+  if (target->atype != S5ADDR_DNAME) {
+    log_endpoint ep = {.atype = target->atype, .port = target->port};
+    memcpy(ep.addr, target->ip, sizeof ep.addr);
+    _give_endpoint(w, &ep);
+    return;
+  }
+  _give_u8(w, S5ADDR_DNAME);
+  _give_name(w, target->fqdn, sizeof target->fqdn);
+  _give_u16(w, target->port);
+}
+
+static const u8 _wire_state[N_SOCKS_STATES] = {
+  [ST_HELLO] = ADMIN_LOGS_STATE_HELLO,
+  [ST_HELLO_REPLY] = ADMIN_LOGS_STATE_HELLO_REPLY,
+  [ST_AUTH] = ADMIN_LOGS_STATE_AUTH,
+  [ST_AUTH_REPLY] = ADMIN_LOGS_STATE_AUTH_REPLY,
+  [ST_REQUEST] = ADMIN_LOGS_STATE_REQUEST,
+  [ST_RESOLVE] = ADMIN_LOGS_STATE_RESOLVE,
+  [ST_CONNECT] = ADMIN_LOGS_STATE_CONNECT,
+  [ST_SOCKS_REPLY] = ADMIN_LOGS_STATE_SOCKS_REPLY,
+  [ST_RELAY] = ADMIN_LOGS_STATE_RELAY,
+};
+
+static u8 _last_state_on_wire(u8 last_state) {
+  return last_state < N_SOCKS_STATES ? _wire_state[last_state]
+                                     : ADMIN_LOGS_STATE_HELLO;
+}
+
+static void _give_auth(wire_writer *w, const log_auth *auth) {
+  _give_u8(w, auth->result);
+  _give_endpoint(w, &auth->client);
+  _give_name(w, auth->username, sizeof auth->username);
+}
+
+static void _give_connect(wire_writer *w, const log_connect *connect) {
+  _give_u8(w, connect->status);
+  _give_endpoint(w, &connect->client);
+  _give_name(w, connect->username, sizeof connect->username);
+  _give_target(w, &connect->target);
+  _give_endpoint(w, &connect->connected);
+}
+
+static void _give_close(wire_writer *w, const log_close *close) {
+  _give_u8(w, close->reason);
+  _give_u8(w, _last_state_on_wire(close->last_state));
+  _give_endpoint(w, &close->client);
+  _give_name(w, close->username, sizeof close->username);
+  _give_target(w, &close->target);
+  _give_u64(w, close->transfer.bytes_client_to_remote);
+  _give_u64(w, close->transfer.bytes_remote_to_client);
+  _give_u64(w, close->transfer.duration_ms);
+}
+
+static bool _give_body(wire_writer *w, const log_record *rec) {
+  switch (rec->header.type) {
+  case LOG_TYPE_AUTH:
+    _give_auth(w, &rec->auth);
+    return true;
+  case LOG_TYPE_CONNECT:
+    _give_connect(w, &rec->connect);
+    return true;
+  case LOG_TYPE_CLOSE:
+    _give_close(w, &rec->close);
+    return true;
+  default:
+    return false;
+  }
+}
+
+usize admin_logs_encode_record(const log_record *rec, u8 *out) {
+  wire_writer w = {.at = out};
+  _give_u8(&w, rec->header.type);
+  u8 *body_len_at = w.at;
+  _give_u16(&w, BODY_LEN_PLACEHOLDER);
+  _give_u32(&w, rec->header.run_id);
+  _give_u64(&w, rec->header.session_id);
+  _give_u64(&w, rec->header.timestamp_ms);
+
+  u8 *body = w.at;
+  if (!_give_body(&w, rec)) return 0;
+
+  wire_writer body_len = {.at = body_len_at};
+  _give_u16(&body_len, (u16) (w.at - body));
+  return (usize) (w.at - out);
 }
