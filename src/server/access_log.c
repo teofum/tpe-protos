@@ -125,3 +125,29 @@ log_store_status access_log_pop3_cred(
   );
   return access_log_append(&rec);
 }
+
+log_store_status access_log_close(
+  const socks_access_info *access,
+  log_close_reason reason,
+  u64 duration_ms
+) {
+  log_target target = _requested_target(access);
+  log_transfer transfer = {
+    .bytes_client_to_remote = access->bytes_client_to_remote,
+    .bytes_remote_to_client = access->bytes_remote_to_client,
+    .duration_ms = duration_ms,
+  };
+  log_record rec;
+  log_record_build_close(
+    &rec,
+    access->session_id,
+    _wall_clock_ms(),
+    &access->client,
+    access->username,
+    &target,
+    access->last_state,
+    reason,
+    &transfer
+  );
+  return access_log_append(&rec);
+}

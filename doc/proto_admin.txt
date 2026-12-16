@@ -153,6 +153,110 @@ Todas las cantidades de sesiones por estado cuentan sesiones totales desde el
 inicio y sesiones terminadas. Por lo tanto, la suma de todos los valores de
 REPLIES + ABORTED + NO_METHOD + AUTHFAIL es igual a SES_ALL - SES_CUR.
 
+|- 0x01 LOGS ------------------------------------------------------------------|
+
+Consulta el registro de acceso del servidor, paginado.
+
+REQUEST DATA
+
++------+--------+-------+-----+---------+--------+-----+------+--------+
+| FROM | BEFORE | TYPES | RUN | SESSION | CURSOR | MAX | ULEN | UNAME  |
++------+--------+-------+-----+---------+--------+-----+------+--------+
+| 8    | 8      | 1     | 4   | 8       | 8      | 2   | 1    | [ULEN] |
++------+--------+-------+-----+---------+--------+-----+------+--------+
+
+- FROM: inicio del rango en ms desde epoch, inclusive. 0 desde el principio.
+- BEFORE: fin del rango en ms desde epoch, exclusivo. 0 sin límite.
+- TYPES: máscara de tipos, el bit N corresponde al TYPE N. 0 todos los tipos.
+  Los bits de tipos desconocidos se ignoran.
+- RUN: corrida del servidor, aumenta en 1 en cada inicio. 0 cualquier corrida.
+- SESSION: sesión dentro de la corrida. 0 cualquier sesión.
+- CURSOR: 0 para la primera página; si no, NEXT de la respuesta anterior.
+- MAX: cantidad máxima de registros a devolver, 1-256.
+- ULEN: largo del usuario a filtrar, 0 cualquier usuario.
+- UNAME: usuario, sin null terminator.
+
+DLEN DEBE ser 40 + ULEN. El servidor DEBE responder BAD_REQUEST si DLEN no
+coincide, si MAX está fuera de rango, si UNAME contiene 0x00 o si BEFORE es
+distinto de 0 y menor que FROM.
+
+RESPONSE DATA
+
++------+-----+-------+---------+
+| NEXT | END | COUNT | RECORDS |
++------+-----+-------+---------+
+| 8    | 1   | 2     | ...     |
++------+-----+-------+---------+
+
+- NEXT: cursor para pedir la página siguiente. Es opaco y solo vale para el
+  mismo archivo de log; si el servidor cambia de archivo el resultado no está
+  definido.
+- END: 0x01 si al momento de la consulta no quedan registros en el rango.
+  Pedir de nuevo con NEXT devuelve los registros escritos después. 0x00 si
+  puede haber más.
+- COUNT: cantidad de registros en RECORDS, 0-MAX.
+
+El servidor PUEDE recorrer una cantidad acotada de registros por request, por
+lo que una respuesta con COUNT menor a MAX, incluso 0, y END 0x00 es válida;
+el cliente sigue pidiendo con NEXT.
+
+Si el log está deshabilitado se responde SUCCESS con COUNT 0, END 0x01 y NEXT
+igual a CURSOR. Si falla la lectura del archivo se responde SERVFAIL sin DATA.
+
+Los registros van en orden de escritura. Solo se envían los TYPE definidos en
+esta sección. Cada registro:
+
++------+------+-----+---------+------+--------+
+| TYPE | RLEN | RUN | SESSION | TIME | BODY   |
++------+------+-----+---------+------+--------+
+| 1    | 2    | 4   | 8       | 8    | [RLEN] |
++------+------+-----+---------+------+--------+
+
+- TYPE: 0x01 AUTH, 0x02 CONNECT, 0x03 CLOSE.
+- RLEN: largo de BODY. El cliente DEBE saltear tipos desconocidos e ignorar
+  bytes extra al final de BODY.
+- TIME: ms desde epoch, nunca menor que el del registro anterior.
+
+Campos dentro de BODY:
+- ENDPOINT: ATYP, ADDR y PORT como en SOCKS5, 0x01 IPv4 y 0x04 IPv6. ATYP 0x00
+  indica ausente, sin ADDR ni PORT.
+- TARGET: igual a ENDPOINT, admite además 0x03 FQDN, con largo de 1 byte y
+  nombre.
+- USER: largo de 1 byte y nombre. Largo 0 si la sesión no usó autenticación.
+
+AUTH:    RESULT 1 | CLIENT ENDPOINT | USER
+CONNECT: STATUS 1 | CLIENT ENDPOINT | USER | TARGET | CONNECTED ENDPOINT
+CLOSE:   REASON 1 | LAST_STATE 1 | CLIENT ENDPOINT | USER | TARGET |
+         SENT_C2R 8 | SENT_R2C 8 | DURATION 8
+
+- RESULT:
+  - 0x00  OK
+  - 0x01  usuario inexistente
+  - 0x02  contraseña incorrecta
+  - 0x03  usuario o contraseña con formato inválido
+- STATUS: reply SOCKS5 enviado al cliente, valores de REPLIES en STATS.
+- CONNECTED: dirección remota a la que se conectó, ausente si no se conectó.
+- REASON: motivo de cierre:
+  - 0x01  CLIENT_CLOSED              El cliente cerró la conexión
+  - 0x02  REMOTE_CLOSED              El destino cerró la conexión
+  - 0x03  IO_ERROR                   Error de entrada/salida
+  - 0x04  HANDSHAKE_TIMEOUT          Venció el tiempo del handshake
+  - 0x05  CONNECT_TIMEOUT            Venció el tiempo de resolución o conexión
+  - 0x06  RELAY_IDLE_TIMEOUT         Relay sin actividad
+  - 0x07  PROTOCOL_ERROR             Mensaje SOCKS5 mal formado
+  - 0x08  NO_ACCEPTABLE_AUTH_METHOD  Sin método de autenticación aceptable
+  - 0x09  AUTH_FAILED                Autenticación fallida
+  - 0x0A  REQUEST_FAILED             Reply SOCKS5 con error
+  - 0x0B  KILLED_BY_ADMIN            Terminada con 0x21 KILL SESSION
+  - 0x0C  SERVER_SHUTDOWN            El servidor se apagó
+- LAST_STATE: estado en el que terminó la sesión, con los valores de STATE en
+  0x20 LIST SESSION.
+- SENT_C2R, SENT_R2C: bytes transmitidos en RELAY en cada sentido.
+- DURATION: ms desde que se aceptó la conexión.
+
+Un registro ocupa como máximo 583 bytes, por lo que DATA no supera 149259
+bytes.
+
 |- 0x03 GET CONFIG / 0x04 SET CONFIG ------------------------------------------|
 
 Cada request opera sobre una sola clave de configuración modificable. No

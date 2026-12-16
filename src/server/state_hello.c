@@ -140,7 +140,7 @@ socks_state sh_hello_read(selector_key *key) {
 
   // Receive bytes
   isize recvd = bp_recv(&session->hs_in, key->fd);
-  if (recvd <= 0) return ST_ERROR;
+  if (recvd <= 0) return session_fail_receive(session, recvd);
 
   // Parse available data
   sd_hello *sd = session->state_data.hello;
@@ -150,5 +150,5 @@ socks_state sh_hello_read(selector_key *key) {
     if (sd->state == DONE || sd->state == ERROR) break;
   }
 
-  return _next_state(sd);
+  return session_flag_protocol_error(session, _next_state(sd));
 }

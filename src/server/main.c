@@ -124,8 +124,8 @@ i32 main(i32 argc, char **argv) {
   // Shutdown
   admin_shutdown(asrv);
   socks_shutdown(srv);
-  access_log_shutdown();
   selector_destroy(s);
+  access_log_shutdown();
   selector_close();
   auth_shutdown();
   return ret;

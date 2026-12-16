@@ -40,6 +40,11 @@ static bool _matches_session(const log_query_filter *filter, u64 session_id) {
          filter->session_id == session_id;
 }
 
+static bool _scan_limit_reached(const log_query_filter *filter, u64 scanned) {
+  return filter->scan_limit != LOG_QUERY_NO_SCAN_LIMIT &&
+         scanned >= filter->scan_limit;
+}
+
 static bool
 _matches_filter(const log_query_filter *filter, const log_record *rec) {
   return _matches_type(filter, rec->header.type) &&
@@ -65,7 +70,9 @@ log_store_status log_query_run(
   index = max(index, cursor);
 
   u64 total = log_reader_record_count(reader);
-  while (index < total && page->count < capacity) {
+  u64 scanned = 0;
+  while (index < total && page->count < capacity &&
+         !_scan_limit_reached(filter, scanned)) {
     log_record rec;
     status = log_reader_read(reader, index, &rec);
     if (status != LOG_STORE_OK) return status;
@@ -75,6 +82,7 @@ log_store_status log_query_run(
     }
     if (_matches_filter(filter, &rec)) out[page->count++] = rec;
     index++;
+    scanned++;
   }
   page->reached_end = page->reached_end || index >= total;
   page->next_cursor = index;

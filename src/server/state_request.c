@@ -291,7 +291,7 @@ socks_state sh_request_read(selector_key *key) {
 
   // Receive bytes
   isize recvd = bp_recv(&session->hs_in, key->fd);
-  if (recvd <= 0) return ST_ERROR;
+  if (recvd <= 0) return session_fail_receive(session, recvd);
 
   // Parse available data
   sd_request *sd = session->state_data.request;

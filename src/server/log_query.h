@@ -9,6 +9,7 @@
 #define LOG_QUERY_ANY_RUN 0u
 #define LOG_QUERY_ANY_SESSION 0u
 #define LOG_QUERY_FIRST_CURSOR 0u
+#define LOG_QUERY_NO_SCAN_LIMIT 0u
 
 typedef struct {
   u64 from_ms;
@@ -17,6 +18,7 @@ typedef struct {
   char username[LOG_USERNAME_CAPACITY];
   u32 run_id;
   u64 session_id;
+  u64 scan_limit;
 } log_query_filter;
 
 typedef struct {
