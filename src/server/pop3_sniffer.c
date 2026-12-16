@@ -21,7 +21,7 @@ static const char *_argument(const char *line, const char *command) {
 }
 
 static void _consume_line(pop3_sniffer *sniffer, const char *line) {
-  if (sniffer->phase == POP3_WAIT_USER && _command_is(line, "USER")) {
+  if (_command_is(line, "USER")) {
     const char *username = _argument(line, "USER");
     if (*username == '\0') return;
     strlcpy(sniffer->username, username, sizeof sniffer->username);
