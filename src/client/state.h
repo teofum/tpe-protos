@@ -91,11 +91,17 @@ typedef struct {
 
 /** Config */
 typedef struct {
-  admin_config_value last_config_value;
-  bool has_config_value;
-  admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
-  bool has_config_snapshot;
+  ui_numbuf handshake_buffer_size;
+  ui_numbuf relay_buffer_size;
+  ui_numbuf handshake_timeout_seconds;
+  ui_numbuf connect_timeout_seconds;
+  ui_numbuf relay_timeout_seconds;
+  bool log_enabled;
+  ui_textbuf log_path;
+
+  bool config_fetched;
   bool config_set_acknowledged;
+  ui_tabindex ti;
 } cs_config;
 
 /* -- Main state ------------------------------------------------------------ */

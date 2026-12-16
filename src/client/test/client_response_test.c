@@ -393,8 +393,9 @@ START_TEST(test_config_response_validation) {
     );
     for (unsigned j = 0; j < 3; j++) ck_assert(cl_select(cli));
     ck_assert(!res_handle_responses(cli, &state));
-    ck_assert(!state.config.has_config_value);
-    ck_assert(!state.config.has_config_snapshot);
+    ck_assert(!state.config.config_fetched);
+    ck_assert(!state.config.log_enabled);
+    ck_assert_ptr_null(state.config.log_path.buf);
   }
   client_destroy(cli);
 }
@@ -455,21 +456,22 @@ START_TEST(test_get_config_batch_response_updates_snapshot) {
   response_write(AM_GET_CONFIG_BATCH, AR_SUCCESS, body, sizeof body);
   for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
   ck_assert(res_handle_responses(cli, &state));
-  ck_assert(state.config.has_config_snapshot);
-  ck_assert_uint_eq(
-    state.config.config_snapshot[0].key,
-    AC_HANDSHAKE_BUFFER_SIZE
-  );
-  ck_assert_uint_eq(state.config.config_snapshot[0].value.number, 512);
-  ck_assert_str_eq(
-    state.config.config_snapshot[ADMIN_CONFIG_KEY_COUNT - 1].value.string,
-    "access.log"
-  );
+  ck_assert(state.config.config_fetched);
+  ck_assert_uint_eq(state.config.handshake_buffer_size.val, 512);
+  ck_assert_uint_eq(state.config.relay_buffer_size.val, 8192);
+  ck_assert_uint_eq(state.config.handshake_timeout_seconds.val, 30);
+  ck_assert_uint_eq(state.config.connect_timeout_seconds.val, 30);
+  ck_assert_uint_eq(state.config.relay_timeout_seconds.val, 120);
+  ck_assert(state.config.log_enabled);
+  ck_assert_uint_eq(state.config.log_path.len, 10);
+  ck_assert_str_eq(state.config.log_path.buf, "access.log");
 
   response_write(AM_SET_CONFIG_BATCH, AR_SUCCESS, NULL, 0);
   for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
   ck_assert(res_handle_responses(cli, &state));
-  ck_assert(!state.config.has_config_snapshot);
+  ck_assert(!state.config.config_fetched);
+  ck_assert(state.config.config_set_acknowledged);
+  free(state.config.log_path.buf);
   client_destroy(cli);
 }
 END_TEST
@@ -673,10 +675,10 @@ START_TEST(test_config_responses_update_client_state) {
   for (unsigned i = 0; i < 5; i++) ck_assert(cl_select(cli));
 
   ck_assert(res_handle_responses(cli, &state));
-  ck_assert(state.config.has_config_value);
-  ck_assert_uint_eq(state.config.last_config_value.key, AC_LOG_PATH);
-  ck_assert_str_eq(state.config.last_config_value.value.string, "new.log");
+  ck_assert_uint_eq(state.config.log_path.len, 7);
+  ck_assert_str_eq(state.config.log_path.buf, "new.log");
   ck_assert(state.config.config_set_acknowledged);
+  free(state.config.log_path.buf);
 
   client_destroy(cli);
 }

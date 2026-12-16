@@ -43,7 +43,7 @@ void cui_main(client *cli, cs_client *cs) {
       cui_users();
       break;
     case P_CONFIG:
-      cui_config();
+      cui_config(cs);
       break;
     }
     ui_frame_end();
@@ -390,11 +390,57 @@ void cui_users() {
   ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
 }
 
-void cui_config() {
-  ui_rect((rect){0, 0}); // Placeholder
+void cui_config(cs_client *cs) {
+  cs_config *cfg = &cs->config;
+  ui_tabindex *ti = &cfg->ti;
+
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_text((rect){0, 0, 0, 1}, "Config not yet implemented");
+  ui_window((rect){0, 0, 50, 23}, "config", (vec2i){2, 1});
+  {
+    ui_tabindex_update(ti);
+
+    rect r = {0, 0, 0};
+    ui_numinput(
+      r,
+      "handshake buffer size",
+      &cfg->handshake_buffer_size,
+      ui_tabitem(ti, 0)
+    );
+
+    r.y += 4;
+    ui_numinput(
+      r,
+      "relay buffer size",
+      &cfg->relay_buffer_size,
+      ui_tabitem(ti, 1)
+    );
+
+    r.y += 4;
+    ui_numinput(
+      r,
+      "handshake timeout (s)",
+      &cfg->handshake_timeout_seconds,
+      ui_tabitem(ti, 2)
+    );
+
+    r.y += 4;
+    ui_numinput(
+      r,
+      "connect timeout (s)",
+      &cfg->connect_timeout_seconds,
+      ui_tabitem(ti, 3)
+    );
+
+    r.y += 4;
+    ui_numinput(
+      r,
+      "relay timeout (s)",
+      &cfg->relay_timeout_seconds,
+      ui_tabitem(ti, 4)
+    );
+  }
+  ui_frame_end();
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {
