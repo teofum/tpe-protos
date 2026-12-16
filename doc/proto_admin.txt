@@ -252,3 +252,92 @@ CLOSE:   REASON 1 | LAST_STATE 1 | CLIENT ENDPOINT | USER | TARGET |
 
 Un registro ocupa como máximo 583 bytes, por lo que DATA no supera 149259
 bytes.
+
+|- 0x20 LIST SESSION ----------------------------------------------------------|
+
+REQUEST DATA
+
++------+--------+
+| PMAX | CURSOR |
++------+--------+
+| 1    | 8      |
++------+--------+
+
+- PMAX: máxima cantidad de registros que puede aceptar el cliente, valor entre
+  1-255. Un valor de 0 es inválido y se responde con BAD_REQUEST.
+- CURSOR: primer ID de sesión a retornar. Un valor de 0 indica comenzar desde el
+  principio.
+
+El servidor DEBE responder con las primeras N <= PMAX sesiones con ID >= CURSOR,
+ordenadas por ID ascendiente. El ID de sesiones incrementa monotónicamente, por
+lo cual este orden es equivalente a ordenar por tiempo de aceptación.
+
+RESPONSE DATA
+
++-------+--------+---------------+
+| PSIZE | CURSOR | RECORDS       |
++-------+--------+---------------+
+| 1     | 8      | [PSIZE] * 800 |
++-------+--------+---------------+
+
+- PSIZE: cantidad de registros retornados, <= PMAX del request.
+- CURSOR: ID del primer registro NO retornado, si existe. Un valor de 0 indica
+  que el último registro en la lista al momento del request fue retornado. Si
+  PSIZE < PMAX, CURSOR DEBE ser igual a 0 ya que implica que no hay más
+  registros para retornar.
+- RECORDS: una secuencia de PSIZE registros, cada uno siguendo el formato:
+
++----+-------+-------+----------+-------+-------+----------+-------/
+| ID | STATE | CATYP | CADDR    | CPORT | RATYP | RADDR    | RPORT /
++----+-------+-------+----------+-------+-------+----------+-------/
+| 8  | 1     | 1     | 1-256    | 2     | 1     | 1-256    | 2     /
++----+-------+-------+----------+-------+-------+----------+-------/
+/------+--------+-----+
+/ ULEN | UNAME  | RSV |
+/------+--------+-----+
+/ 1    | [ULEN] | Var |
+/------+--------+-----+
+
+- ID: el ID de la sesión.
+- STATE: estado actual de la sesión:
+  - 0x00  HANDSHAKE   Procesando el handshake
+  - 0x01  AUTH        Procesando autenticación
+  - 0x02  REQUEST     Esperando o procesando un request SOCKS5
+  - 0x03  RESOLVING   Resolviendo un nombre de dominio
+  - 0x04  CONNECTING  Estableciendo conexión al remoto
+  - 0x05  REPLY       Respondiendo al cliente SOCKS
+  - 0x06  RELAY       Estado de relay de datos
+  - 0xFF  CLOSING     En proceso de cerrar la conexión, posiblemente por error
+- CATYP, CADDR, CPORT: tipo de dirección, dirección IP y puerto del cliente
+  conectado. Utilizan el formato definido para requests SOCKS5 por RFC1928.
+- RATYP, RADDR, RPORT: tipo de dirección, dirección IP/nombre de dominio y
+  puerto del remoto solicitado, tal como vino en el request SOCKS5. Utilizan el
+  formato definido para requests SOCKS5 por RFC1928.
+- ULEN: largo del nombre de usuario, 1-255.
+- UNAME: nombre de usuario, sin null terminator.
+- RSV: padding lleno de 0, de tamaño necesario para llenar 800 bytes.
+
+|- 0x21 KILL SESSION ----------------------------------------------------------|
+
+REQUEST DATA
+
++------+
+| ID   |
++------+
+| 8    |
++------+
+
+- ID: ID de la sesión a terminar. Si la sesión no existe el servidor DEBE
+  retornar 0x00 SUCCESS y no hacer nada. Si el valor es 0 DEBE responder con
+  BAD_REQUEST.
+
+RESPONSE DATA
+
++------+
+| ID   |
++------+
+| 8    |
++------+
+
+- ID: mismo ID de la sesión recibido en el request, para que el cliente pueda
+  asociar la respuesta con la sesión terminada.

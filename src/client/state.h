@@ -1,17 +1,90 @@
 #ifndef CLIENT_STATE_HEADER
 #define CLIENT_STATE_HEADER
 
+#include "shared/auth.h"
 #include <client/client.h>
 #include <client/ui.h>
+#include <shared/circular_buffer.h>
+#include <shared/socks_types.h>
+#include <shared/timer.h>
 #include <shared/types.h>
+
+#define STATS_TIMER_MIN 125
+#define STATS_TIMER_MAX 8000
+
+#define SESSIONS_MAX 64
 
 /* -- UI state -------------------------------------------------------------- */
 
+/** Login */
 typedef struct cs_login {
   ui_textbuf uname;
   ui_textbuf passwd;
   ui_tabindex ti;
 } cs_login;
+
+/** Stats */
+typedef struct {
+  u64 total_sessions;
+  u64 current_sessions, max_sessions;
+  u64 relayed_bytes_c2r, relayed_bytes_r2c;
+
+  // Replies sent to clients, indexed by socks_status.
+  u64 replies_by_status[N_SOCKS_STATUSES];
+
+  u64 aborted_sessions;
+  u64 no_method_sessions;
+  u64 auth_fail_sessions;
+} cs_stats_data;
+
+typedef struct {
+  u32 c2r, r2c;
+} cs_stats_history;
+
+typedef struct {
+  cs_stats_data data;
+  timer timer;
+  cbuffer(cs_stats_history) history;
+} cs_stats;
+
+/** Sessions */
+typedef enum {
+  SS_HANDSHAKE = 0x00,
+  SS_AUTH = 0x01,
+  SS_REQUEST = 0x02,
+  SS_RESOLVING = 0x03,
+  SS_CONNECTING = 0x04,
+  SS_REPLY = 0x05,
+  SS_RELAY = 0x06,
+  SS_CLOSING = 0xFF,
+  SS_KILLED = 0xFE, // Client-only marker for a successfully killed session
+} cs_session_state;
+
+typedef struct {
+  u64 session_id;
+  cs_session_state state;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+
+  socks_address_type client_atype;
+  union {
+    char client_addr[SOCKS_FQDN_CAPACITY];
+    char client_fqdn[SOCKS_FQDN_CAPACITY];
+  };
+  u16 client_port;
+
+  socks_address_type remote_atype;
+  union {
+    char remote_addr[SOCKS_FQDN_CAPACITY];
+    char remote_fqdn[SOCKS_FQDN_CAPACITY];
+  };
+  u16 remote_port;
+} cs_session_record;
+
+typedef struct {
+  cs_session_record records[SESSIONS_MAX];
+  usize n_records;
+  u64 cursor;
+} cs_sessions;
 
 /* -- Main state ------------------------------------------------------------ */
 
@@ -20,9 +93,10 @@ typedef struct cs_login {
  */
 typedef struct cs_client {
   cs_login login;
-  // TODO ...
+  cs_stats stats;
+  cs_sessions sessions;
 
-  const char *error;
+  char *error;
   bool exit_requested;
 } cs_client;
 

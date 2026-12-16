@@ -8,8 +8,11 @@
 #include <unistd.h>
 
 #include <client/client.h>
+#include <client/response.h>
+#include <client/state.h>
 #include <shared/admin_types.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
 /*
  * The client hardcodes its TCP socket setup. These wrappers replace socket
@@ -358,6 +361,238 @@ START_TEST(test_reconnect_resets_partial_and_queued_responses) {
 }
 END_TEST
 
+#define SESSION_RECORD_SIZE 800u
+#define SESSION_LIST_HEADER_SIZE 9u
+
+static void put_u64_be(u8 *out, u64 value) {
+  u64 net = htonll(value);
+  memcpy(out, &net, sizeof net);
+}
+
+static void put_u16_be(u8 *out, u16 value) {
+  u16 net = htons(value);
+  memcpy(out, &net, sizeof net);
+}
+
+static usize put_record_address(
+  u8 *out,
+  socks_address_type atype,
+  const void *addr,
+  const char *fqdn,
+  u16 port
+) {
+  u8 *p = out;
+  *p++ = (u8) atype;
+  switch (atype) {
+  case S5ADDR_IPV4:
+    memcpy(p, addr, 4);
+    p += 4;
+    break;
+  case S5ADDR_IPV6:
+    memcpy(p, addr, 16);
+    p += 16;
+    break;
+  case S5ADDR_DNAME: {
+    usize len = strlen(fqdn);
+    *p++ = (u8) len;
+    memcpy(p, fqdn, len);
+    p += len;
+    break;
+  }
+  default:
+    ck_abort_msg("bad test address type");
+  }
+  put_u16_be(p, port);
+  return (usize) (p + 2 - out);
+}
+
+static void build_record(
+  u8 *rec,
+  u64 session_id,
+  cs_session_state state,
+  socks_address_type client_atype,
+  const void *client_addr,
+  const char *client_fqdn,
+  u16 client_port,
+  socks_address_type remote_atype,
+  const void *remote_addr,
+  const char *remote_fqdn,
+  u16 remote_port,
+  const char *uname
+) {
+  memset(rec, 0, SESSION_RECORD_SIZE);
+  u8 *p = rec;
+  put_u64_be(p, session_id);
+  p += 8;
+  *p++ = (u8) state;
+  p +=
+    put_record_address(p, client_atype, client_addr, client_fqdn, client_port);
+  p +=
+    put_record_address(p, remote_atype, remote_addr, remote_fqdn, remote_port);
+  usize ulen = strlen(uname);
+  *p++ = (u8) ulen;
+  memcpy(p, uname, ulen);
+}
+
+static void deliver_response(
+  client *cli,
+  cs_client *cs,
+  u8 method,
+  u8 status,
+  const u8 *body,
+  u32 dlen
+) {
+  response_write(method, status, body, dlen);
+  for (unsigned i = 0; i < 4; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, cs));
+}
+
+START_TEST(test_handle_list_session_records) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+
+  const u8 client_v4[4] = {127, 0, 0, 1};
+  const u8 remote_v4[4] = {10, 0, 0, 1};
+  u8 client_v6[16];
+  ck_assert_int_eq(inet_pton(AF_INET6, "::1", client_v6), 1);
+
+  const usize record_count = 2;
+  const usize body_len =
+    SESSION_LIST_HEADER_SIZE + record_count * SESSION_RECORD_SIZE;
+  u8 *body = calloc(1, body_len);
+  ck_assert_ptr_nonnull(body);
+  body[0] = (u8) record_count;
+  put_u64_be(body + 1, 1234);
+
+  u8 *rec0 = body + SESSION_LIST_HEADER_SIZE;
+  build_record(
+    rec0,
+    42,
+    SS_RELAY,
+    S5ADDR_IPV4,
+    client_v4,
+    NULL,
+    12345,
+    S5ADDR_IPV4,
+    remote_v4,
+    NULL,
+    80,
+    "alice"
+  );
+
+  u8 *rec1 = rec0 + SESSION_RECORD_SIZE;
+  build_record(
+    rec1,
+    50,
+    SS_RESOLVING,
+    S5ADDR_IPV6,
+    client_v6,
+    NULL,
+    443,
+    S5ADDR_DNAME,
+    NULL,
+    "example.com",
+    8080,
+    "bob"
+  );
+
+  deliver_response(cli, &cs, AM_LIST_SESSION, AR_SUCCESS, body, body_len);
+  free(body);
+
+  ck_assert_uint_eq(cs.sessions.n_records, 2);
+  ck_assert_uint_eq(cs.sessions.cursor, 1234);
+
+  cs_session_record *r0 = &cs.sessions.records[0];
+  ck_assert_uint_eq(r0->session_id, 42);
+  ck_assert_int_eq(r0->state, SS_RELAY);
+  ck_assert_int_eq(r0->client_atype, S5ADDR_IPV4);
+  ck_assert_str_eq(r0->client_addr, "127.0.0.1");
+  ck_assert_uint_eq(r0->client_port, 12345);
+  ck_assert_int_eq(r0->remote_atype, S5ADDR_IPV4);
+  ck_assert_str_eq(r0->remote_addr, "10.0.0.1");
+  ck_assert_uint_eq(r0->remote_port, 80);
+  ck_assert_str_eq(r0->uname, "alice");
+
+  cs_session_record *r1 = &cs.sessions.records[1];
+  ck_assert_uint_eq(r1->session_id, 50);
+  ck_assert_int_eq(r1->state, SS_RESOLVING);
+  ck_assert_int_eq(r1->client_atype, S5ADDR_IPV6);
+  ck_assert_str_eq(r1->client_addr, "::1");
+  ck_assert_uint_eq(r1->client_port, 443);
+  ck_assert_int_eq(r1->remote_atype, S5ADDR_DNAME);
+  ck_assert_str_eq(r1->remote_fqdn, "example.com");
+  ck_assert_uint_eq(r1->remote_port, 8080);
+  ck_assert_str_eq(r1->uname, "bob");
+
+  // Empty page resets records and updates cursor.
+  u8 empty[SESSION_LIST_HEADER_SIZE] = {0};
+  put_u64_be(empty + 1, 0);
+  deliver_response(cli, &cs, AM_LIST_SESSION, AR_SUCCESS, empty, sizeof empty);
+  ck_assert_uint_eq(cs.sessions.n_records, 0);
+  ck_assert_uint_eq(cs.sessions.cursor, 0);
+
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_handle_list_session_rejects_malformed) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+  cs.sessions.n_records = 7;
+  cs.sessions.cursor = 99;
+
+  const usize body_len = SESSION_LIST_HEADER_SIZE + SESSION_RECORD_SIZE;
+  u8 *body = calloc(1, body_len);
+  ck_assert_ptr_nonnull(body);
+  body[0] = 1;
+  put_u64_be(body + 1, 55);
+  // Invalid state byte in the record.
+  body[SESSION_LIST_HEADER_SIZE + 8] = 0x42;
+
+  deliver_response(cli, &cs, AM_LIST_SESSION, AR_SUCCESS, body, body_len);
+  ck_assert_uint_eq(cs.sessions.n_records, 7);
+  ck_assert_uint_eq(cs.sessions.cursor, 99);
+
+  // Truncated response leaves state unchanged too.
+  deliver_response(cli, &cs, AM_LIST_SESSION, AR_SUCCESS, body, 4);
+  ck_assert_uint_eq(cs.sessions.n_records, 7);
+  ck_assert_uint_eq(cs.sessions.cursor, 99);
+
+  free(body);
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_handle_kill_session_marks_record) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+  cs.sessions.n_records = 2;
+  cs.sessions.records[0].session_id = 10;
+  cs.sessions.records[0].state = SS_RELAY;
+  cs.sessions.records[1].session_id = 20;
+  cs.sessions.records[1].state = SS_CONNECTING;
+
+  u8 body[8];
+  put_u64_be(body, 20);
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, sizeof body);
+  ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
+  ck_assert_int_eq(cs.sessions.records[1].state, SS_KILLED);
+
+  // A kill response for an unknown session marks nothing.
+  cs.sessions.records[0].state = SS_RELAY;
+  put_u64_be(body, 99);
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, sizeof body);
+  ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
+
+  // A malformed kill response is ignored.
+  cs.sessions.records[0].state = SS_RELAY;
+  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, 4);
+  ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_response_suite() {
@@ -373,6 +608,9 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_eof_mid_body_disconnects);
   tcase_add_test(tc, test_oversized_dlen_disconnects);
   tcase_add_test(tc, test_reconnect_resets_partial_and_queued_responses);
+  tcase_add_test(tc, test_handle_list_session_records);
+  tcase_add_test(tc, test_handle_list_session_rejects_malformed);
+  tcase_add_test(tc, test_handle_kill_session_marks_record);
 
   suite_add_tcase(s, tc);
   return s;

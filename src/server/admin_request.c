@@ -90,28 +90,226 @@ static void _sd_destroy(asd_request *sd) {
   free(sd);
 }
 
+/* -- Session list serialization -------------------------------------------- */
+
+#define LIST_SESSION_REQUEST_SIZE (1u + sizeof(u64))
+#define LIST_SESSION_RESPONSE_HEADER_SIZE (1u + sizeof(u64))
+#define LIST_SESSION_RECORD_SIZE 800u
+
+static u8 _session_state_code(socks_session *session) {
+  switch (stm_state(&session->stm)) {
+  case ST_HELLO:
+  case ST_HELLO_REPLY:
+    return 0x00; // HANDSHAKE
+  case ST_AUTH:
+  case ST_AUTH_REPLY:
+    return 0x01; // AUTH
+  case ST_REQUEST:
+    return 0x02; // REQUEST
+  case ST_RESOLVE:
+    return 0x03; // RESOLVING
+  case ST_CONNECT:
+    return 0x04; // CONNECTING
+  case ST_SOCKS_REPLY:
+    return 0x05; // REPLY
+  case ST_RELAY:
+    return 0x06; // RELAY
+  default:
+    return 0xFF; // CLOSING
+  }
+}
+
+static u8 *_write_ipv4_address(u8 *out, const struct sockaddr_in *addr) {
+  *out++ = S5ADDR_IPV4;
+  memcpy(out, &addr->sin_addr, IPV4_LEN);
+  memcpy(out + IPV4_LEN, &addr->sin_port, sizeof(u16));
+  return out + IPV4_LEN + sizeof(u16);
+}
+
+static u8 *_write_ipv6_address(u8 *out, const struct sockaddr_in6 *addr) {
+  *out++ = S5ADDR_IPV6;
+  memcpy(out, &addr->sin6_addr, IPV6_LEN);
+  memcpy(out + IPV6_LEN, &addr->sin6_port, sizeof(u16));
+  return out + IPV6_LEN + sizeof(u16);
+}
+
+static u8 *_write_client_address(u8 *out, const socks_address *addr) {
+  switch (addr->type) {
+  case S5ADDR_IPV6:
+    return _write_ipv6_address(out, &addr->ipv6);
+  case S5ADDR_IPV4:
+    return _write_ipv4_address(out, &addr->ipv4);
+  default: {
+    struct sockaddr_in unspecified = {0};
+    return _write_ipv4_address(out, &unspecified);
+  }
+  }
+}
+
+static u8 *_write_requested_address(u8 *out, const socks_access_info *access) {
+  const socks_address *addr = &access->requested_addr;
+
+  if (addr->type == S5ADDR_DNAME) {
+    usize len = strnlen(access->requested_fqdn, SOCKS_FQDN_CAPACITY - 1);
+    *out++ = S5ADDR_DNAME;
+    *out++ = (u8) len;
+    memcpy(out, access->requested_fqdn, len);
+    out += len;
+    u16 port = htons(access->requested_port);
+    memcpy(out, &port, sizeof port);
+    return out + sizeof port;
+  }
+
+  switch (addr->type) {
+  case S5ADDR_IPV6:
+    return _write_ipv6_address(out, &addr->ipv6);
+  case S5ADDR_IPV4:
+    return _write_ipv4_address(out, &addr->ipv4);
+  default: {
+    struct sockaddr_in unspecified = {0};
+    return _write_ipv4_address(out, &unspecified);
+  }
+  }
+}
+
+static void _serialize_session_record(u8 *out, socks_session *session) {
+  memset(out, 0, LIST_SESSION_RECORD_SIZE);
+
+  u8 *p = out;
+  u64 id = htonll(session->access.session_id);
+  memcpy(p, &id, sizeof id);
+  p += sizeof id;
+
+  *p++ = _session_state_code(session);
+  p = _write_client_address(p, &session->access.client);
+  p = _write_requested_address(p, &session->access);
+
+  usize ulen = strnlen(session->access.username, AUTH_MAX_CREDENTIAL_LENGTH);
+  *p++ = (u8) ulen;
+  memcpy(p, session->access.username, ulen);
+  p += ulen;
+
+  assert((usize) (p - out) <= LIST_SESSION_RECORD_SIZE);
+}
+
 /* -- Method handlers ------------------------------------------------------- */
 
 static admin_status _mh_stats(admin_session *session) {
-  session->response_dlen = sizeof(metrics_snapshot);
-  session->response_data = safe_calloc(1, sizeof(metrics_snapshot));
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  u8 *response = calloc(1, sizeof(metrics_snapshot));
+  if (response == NULL) return AR_SERVFAIL;
 
   metrics_snapshot met = met_get();
 
   // Stats response is just a sequence of u64 fields with no padding
-  u64 *data_u64 = (u64 *) session->response_data;
+  u64 *data_u64 = (u64 *) response;
   data_u64[0] = htonll(met.total_sessions);
   data_u64[1] = htonll(met.current_sessions);
   data_u64[2] = htonll(met.max_sessions);
   data_u64[3] = htonll(met.relayed_bytes_c2r);
   data_u64[4] = htonll(met.relayed_bytes_r2c);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    data_u64[4 + i] = htonll(met.replies_by_status[i]);
+    data_u64[5 + i] = htonll(met.replies_by_status[i]);
   }
-  data_u64[4 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
-  data_u64[4 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
-  data_u64[4 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
+  data_u64[5 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
+  data_u64[5 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
+  data_u64[5 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
 
+  session->response_data = response;
+  session->response_dlen = sizeof(metrics_snapshot);
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_list_session(admin_session *session) {
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  asd_request *request = session->state_data.request;
+  if (
+    request == NULL || request->data == NULL ||
+    request->data_len != LIST_SESSION_REQUEST_SIZE
+  ) {
+    return AR_BAD_REQUEST;
+  }
+
+  u8 pmax = request->data[0];
+  if (pmax == 0) return AR_BAD_REQUEST;
+
+  u64 cursor_net;
+  memcpy(&cursor_net, request->data + 1, sizeof cursor_net);
+  u64 cursor = ntohll(cursor_net);
+
+  if (session->socks == NULL) return AR_SERVFAIL;
+
+  usize total = socks_session_count(session->socks);
+  usize start = socks_session_lower_bound(session->socks, cursor);
+  if (start > total) start = total;
+  usize count = min((usize) pmax, total - start);
+
+  u64 next_cursor = 0;
+  if (start + count < total) {
+    socks_session *next = socks_session_at(session->socks, start + count);
+    if (next == NULL) return AR_SERVFAIL;
+    next_cursor = next->access.session_id;
+  }
+
+  usize response_len =
+    LIST_SESSION_RESPONSE_HEADER_SIZE + count * LIST_SESSION_RECORD_SIZE;
+  u8 *response = calloc(1, response_len);
+  if (response == NULL) return AR_SERVFAIL;
+  response[0] = (u8) count;
+  u64 next_net = htonll(next_cursor);
+  memcpy(response + 1, &next_net, sizeof next_net);
+
+  for (usize i = 0; i < count; i++) {
+    socks_session *ses = socks_session_at(session->socks, start + i);
+    if (ses == NULL) {
+      free(response);
+      return AR_SERVFAIL;
+    }
+    _serialize_session_record(
+      response + LIST_SESSION_RESPONSE_HEADER_SIZE +
+        i * LIST_SESSION_RECORD_SIZE,
+      ses
+    );
+  }
+
+  session->response_data = response;
+  session->response_dlen = response_len;
+  return AR_SUCCESS;
+}
+
+#define KILL_SESSION_REQUEST_SIZE sizeof(u64)
+
+static admin_status _mh_kill_session(admin_session *session) {
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  asd_request *request = session->state_data.request;
+  if (
+    request == NULL || request->data == NULL ||
+    request->data_len != KILL_SESSION_REQUEST_SIZE
+  ) {
+    return AR_BAD_REQUEST;
+  }
+
+  u64 id_net;
+  memcpy(&id_net, request->data, sizeof id_net);
+  u64 session_id = ntohll(id_net);
+  if (session_id == 0) return AR_BAD_REQUEST;
+
+  if (session->socks == NULL) return AR_SERVFAIL;
+
+  u8 *response = calloc(1, sizeof(u64));
+  if (response == NULL) return AR_SERVFAIL;
+
+  socks_session_kill(session->socks, session_id);
+  u64 echoed = htonll(session_id);
+  memcpy(response, &echoed, sizeof echoed);
+  session->response_data = response;
+  session->response_dlen = sizeof(u64);
   return AR_SUCCESS;
 }
 
@@ -156,6 +354,10 @@ static ar_method_handler _method_dispatch[256] = {
      .prepare = _mp_logs,
      .fn = _mh_logs,
      .min_role = ROLE_MONITOR},
+  [AM_LIST_SESSION] =
+    {.type = MH_BLOCKING, .fn = _mh_list_session, .min_role = ROLE_MONITOR},
+  [AM_KILL_SESSION] =
+    {.type = MH_BLOCKING, .fn = _mh_kill_session, .min_role = ROLE_ADMIN},
   // TODO other methods go here...
 };
 
