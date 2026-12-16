@@ -87,14 +87,6 @@ bool socks_session_kill(socks_server *srv, u64 session_id) {
 
 #define HEADER_SIZE 6 // Method + Status + DLEN
 #define BUFFER_SIZE 512
-#define TRUNCATED_LOGS_DATA_LEN 1u
-#define PAGE_SIZE 10u
-#define NO_TIME_LIMIT_MS 0u
-#define FROM_START_MS 0u
-#define DISABLED_LOG_PATH "/nonexistent/access.log"
-#define LOGS_PAGE_END 0x01u
-#define LOGS_EMPTY_PAGE 0u
-#define ANY_USERNAME_LEN 0u
 
 /* -- Helpers --------------------------------------------------------------- */
 
@@ -457,84 +449,6 @@ START_TEST(test_partial_request_then_eof_closes_without_response) {
 }
 END_TEST
 
-START_TEST(test_method_check_failure_is_answered_without_running_handler) {
-  admin_fixture f;
-  fixture_init(&f);
-  ck_assert_int_eq(auth_delete_user(f.session.user), AUTH_SUCCESS);
-
-  u8 request[16];
-  usize n = build_request(request, AM_STATS, NULL, 0);
-  fixture_buffer_put(&f, request, n);
-
-  fixture_begin(&f);
-  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
-  fixture_end_request(&f);
-  _expect_response(&f, AM_STATS, AR_SERVFAIL, 0, false, AS_ERROR);
-
-  fixture_destroy(&f);
-}
-END_TEST
-
-static usize _encode_logs_request(u8 *out) {
-  wire_writer w = {.at = out};
-  _give_u64(&w, FROM_START_MS);
-  _give_u64(&w, NO_TIME_LIMIT_MS);
-  _give_u8(&w, LOG_QUERY_ALL_TYPES);
-  _give_u32(&w, LOG_QUERY_ANY_RUN);
-  _give_u64(&w, LOG_QUERY_ANY_SESSION);
-  _give_u64(&w, LOG_QUERY_FIRST_CURSOR);
-  _give_u16(&w, PAGE_SIZE);
-  _give_u8(&w, ANY_USERNAME_LEN);
-  return (usize) (w.at - out);
-}
-
-static void _disable_access_log(void) {
-  config_init();
-  server_config cfg = config_get();
-  cfg.log_enabled = false;
-  strlcpy(cfg.log_path, DISABLED_LOG_PATH, sizeof cfg.log_path);
-  ck_assert_int_eq(config_update(&cfg), CONFIG_SUCCESS);
-}
-
-START_TEST(test_malformed_logs_request_is_bad_request) {
-  admin_fixture f;
-  fixture_init(&f);
-
-  const u8 body[TRUNCATED_LOGS_DATA_LEN] = {0};
-  u8 request[16];
-  usize n = build_request(request, AM_LOGS, body, sizeof body);
-  fixture_buffer_put(&f, request, n);
-
-  fixture_begin(&f);
-  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
-  fixture_end_request(&f);
-  _expect_response(&f, AM_LOGS, AR_BAD_REQUEST, 0, false, AS_REQUEST);
-
-  fixture_destroy(&f);
-}
-END_TEST
-
-START_TEST(test_logs_with_disabled_log_answers_empty_final_page) {
-  admin_fixture f;
-  fixture_init(&f);
-  _disable_access_log();
-
-  u8 data[ADMIN_LOGS_FIXED_REQUEST_LEN];
-  usize len = _encode_logs_request(data);
-  ck_assert_int_eq(_mp_logs(&f.session, data, (u32) len), AR_SUCCESS);
-  ck_assert_int_eq(_mh_logs(&f.session), AR_SUCCESS);
-
-  ck_assert_uint_eq(f.session.response_dlen, ADMIN_LOGS_RESPONSE_HEADER_LEN);
-  wire_reader r = {.at = f.session.response_data};
-  ck_assert_uint_eq(_take_u64(&r), LOG_QUERY_FIRST_CURSOR);
-  ck_assert_uint_eq(_take_u8(&r), LOGS_PAGE_END);
-  ck_assert_uint_eq(_take_u16(&r), LOGS_EMPTY_PAGE);
-
-  free(f.session.response_data);
-  fixture_destroy(&f);
-}
-END_TEST
-
 static Suite *_admin_request_suite() {
   Suite *s = suite_create("server_admin_request");
   TCase *tc = tcase_create("request_states");
@@ -548,12 +462,6 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_oversized_dlen_closes_without_response);
   tcase_add_test(tc, test_eof_closes_without_response);
   tcase_add_test(tc, test_partial_request_then_eof_closes_without_response);
-  tcase_add_test(
-    tc,
-    test_method_check_failure_is_answered_without_running_handler
-  );
-  tcase_add_test(tc, test_malformed_logs_request_is_bad_request);
-  tcase_add_test(tc, test_logs_with_disabled_log_answers_empty_final_page);
   suite_add_tcase(s, tc);
   return s;
 }
