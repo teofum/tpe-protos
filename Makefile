@@ -1,6 +1,6 @@
 LD					=	gcc
 GCC					=	gcc
-GCCFLAGS		=	-std=gnu11 -Wall -Wno-missing-braces -Werror
+GCCFLAGS		=	-D_GNU_SOURCE -std=gnu11 -Wall -Wno-missing-braces -Werror
 CHECK_LIBS 	= -lcheck -lsubunit -lpthread -lm
 DOCKER_USER	= $(shell id -u):$(shell id -g)
 
