@@ -1,9 +1,11 @@
 #include <string.h>
 
+#include <client/request.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
 #include <shared/mem.h>
 #include <shared/timer.h>
+#include <shared/utils.h>
 
 #include "state.h"
 
@@ -86,4 +88,91 @@ void cs_destroy(cs_client *cs) {
   _destroy_stats(&cs->stats);
 
   free(cs);
+}
+
+static void _dashboard_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _dashboard_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _sessions_enter(client *cli, cs_client *cs) {
+  (void) cs;
+  // The sessions window fills the content frame minus its border and padding,
+  // and the first body row is the table header.
+  i16 avail_h = ui_screen_bounds().h - 5;
+  i16 available = avail_h - 1;
+  if (available < 1) available = 1;
+  req_sessions(cli, (u8) min(SESSIONS_MAX, available), 0);
+}
+
+static void _sessions_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _users_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _users_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _config_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _config_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _panel_leave(client *cli, cs_client *cs) {
+  switch (cs->active_panel) {
+  case P_DASHBOARD:
+    _dashboard_leave(cli, cs);
+    break;
+  case P_SESSIONS:
+    _sessions_leave(cli, cs);
+    break;
+  case P_USERS:
+    _users_leave(cli, cs);
+    break;
+  case P_CONFIG:
+    _config_leave(cli, cs);
+    break;
+  }
+}
+
+static void _panel_enter(client *cli, cs_client *cs) {
+  switch (cs->active_panel) {
+  case P_DASHBOARD:
+    _dashboard_enter(cli, cs);
+    break;
+  case P_SESSIONS:
+    _sessions_enter(cli, cs);
+    break;
+  case P_USERS:
+    _users_enter(cli, cs);
+    break;
+  case P_CONFIG:
+    _config_enter(cli, cs);
+    break;
+  }
+}
+
+void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel) {
+  if (!cs || cs->active_panel == panel) return;
+
+  _panel_leave(cli, cs);
+  cs->active_panel = panel;
+  _panel_enter(cli, cs);
 }

@@ -21,7 +21,7 @@ void cui_main(client *cli, cs_client *cs);
 
 bool cui_login(cs_login *l, bool *quit, bool active);
 
-void cui_statusline(cs_client *cs);
+void cui_statusline(client *cli, cs_client *cs);
 
 void cui_dashboard(cs_client *cs);
 void cui_stats(cs_stats *l);
