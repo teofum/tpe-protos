@@ -26,7 +26,6 @@ typedef struct {
 
 void pop3_sniffer_init(pop3_sniffer *sniffer);
 
-// Consumes bytes sent from the POP3 client to the server.
 /** Returns the bytes consumed. Stops right after the line that completes a
  * USER/PASS pair, so the caller can read it, init again and feed the rest. */
 usize pop3_sniffer_feed(pop3_sniffer *sniffer, const u8 *data, usize len);
