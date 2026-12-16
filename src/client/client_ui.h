@@ -31,7 +31,7 @@ void cui_sessions(client *cli, cs_sessions *s);
 
 void cui_users();
 
-void cui_config(client *cli, cs_client *cs);
+void cui_config(client *cli, cs_client *cs, bool active);
 
 void cui_error_overlay(client *cli, cs_client *cs);
 

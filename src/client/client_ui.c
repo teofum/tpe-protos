@@ -50,7 +50,7 @@ void cui_main(client *cli, cs_client *cs) {
       cui_users();
       break;
     case P_CONFIG:
-      cui_config(cli, cs);
+      cui_config(cli, cs, !cs->error);
       break;
     }
     ui_frame_end();
@@ -130,11 +130,11 @@ void cui_statusline(client *cli, cs_client *cs) {
   }
   ui_frame_end();
 
-  if (ui_char() == 'q') cs->exit_requested = true;
-  if (ui_char() == 'd') cs_switch_panel(cli, cs, P_DASHBOARD);
-  if (ui_char() == 's') cs_switch_panel(cli, cs, P_SESSIONS);
-  if (ui_char() == 'u') cs_switch_panel(cli, cs, P_USERS);
-  if (is_admin && ui_char() == 'c') cs_switch_panel(cli, cs, P_CONFIG);
+  if (ui_take_char('q')) cs->exit_requested = true;
+  if (ui_take_char('d')) cs_switch_panel(cli, cs, P_DASHBOARD);
+  if (ui_take_char('s')) cs_switch_panel(cli, cs, P_SESSIONS);
+  if (ui_take_char('u')) cs_switch_panel(cli, cs, P_USERS);
+  if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
 }
 
 void cui_dashboard(cs_client *cs) {
@@ -204,10 +204,9 @@ void cui_stats(cs_stats *l) {
       iv >= 1000 ? "s " : "ms"
     );
 
-    i32 c = ui_char();
-    if (iv > STATS_TIMER_MIN && c == '-') {
+    if (iv > STATS_TIMER_MIN && ui_take_char('-')) {
       timer_set_interval(&l->timer, iv / 2);
-    } else if (iv < STATS_TIMER_MAX && c == '+') {
+    } else if (iv < STATS_TIMER_MAX && ui_take_char('+')) {
       timer_set_interval(&l->timer, iv * 2);
     }
 
@@ -388,10 +387,12 @@ void cui_sessions(client *cli, cs_sessions *s) {
   ui_frame_end();
 
   u8 pmax = _sessions_pmax(avail.y);
-  if (ui_char() == 'r')
+  if (ui_take_char('r'))
     req_sessions(cli, pmax, s->n_records > 0 ? s->records[0].session_id : 0);
-  if (ui_char() == 'b') req_sessions(cli, pmax, 0);
-  if (ui_char() == 'm') req_sessions(cli, pmax, s->cursor);
+  else if (ui_take_char('b'))
+    req_sessions(cli, pmax, 0);
+  else if (ui_take_char('m'))
+    req_sessions(cli, pmax, s->cursor);
 }
 
 void cui_users() {
@@ -444,7 +445,7 @@ static usize _config_collect_values(
   return count;
 }
 
-void cui_config(client *cli, cs_client *cs) {
+void cui_config(client *cli, cs_client *cs, bool active) {
   cs_config *cfg = &cs->config;
   ui_tabindex *ti = &cfg->ti;
 
@@ -467,7 +468,7 @@ void cui_config(client *cli, cs_client *cs) {
       r,
       "handshake buffer size",
       &cfg->handshake_buffer_size,
-      ui_tabitem(ti, 0)
+      ui_tabitem(ti, 0) && active
     );
 
     r.x = right_x;
@@ -475,7 +476,7 @@ void cui_config(client *cli, cs_client *cs) {
       r,
       "relay buffer size",
       &cfg->relay_buffer_size,
-      ui_tabitem(ti, 1)
+      ui_tabitem(ti, 1) && active
     );
 
     r.x = 0;
@@ -484,7 +485,7 @@ void cui_config(client *cli, cs_client *cs) {
       r,
       "handshake timeout (s)",
       &cfg->handshake_timeout_seconds,
-      ui_tabitem(ti, 2)
+      ui_tabitem(ti, 2) && active
     );
 
     r.x = right_x;
@@ -492,7 +493,7 @@ void cui_config(client *cli, cs_client *cs) {
       r,
       "connect timeout (s)",
       &cfg->connect_timeout_seconds,
-      ui_tabitem(ti, 3)
+      ui_tabitem(ti, 3) && active
     );
 
     r.x = 0;
@@ -501,7 +502,7 @@ void cui_config(client *cli, cs_client *cs) {
       r,
       "relay timeout (s)",
       &cfg->relay_timeout_seconds,
-      ui_tabitem(ti, 4)
+      ui_tabitem(ti, 4) && active
     );
 
     // Leave three rows free for the future log_enabled control.
@@ -512,19 +513,19 @@ void cui_config(client *cli, cs_client *cs) {
           r,
           "log path",
           &cfg->log_path,
-          ui_tabitem(ti, 5)
+          ui_tabitem(ti, 5) && active
         ))
       ui_tabindex_next(ti);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
     bool apply =
-      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 6));
+      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 6) && active);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
     bool reset =
-      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 7));
+      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 7) && active);
 
     if (apply) {
       admin_config_value values[ADMIN_CONFIG_KEY_COUNT];

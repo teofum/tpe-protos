@@ -190,6 +190,12 @@ i32 ui_char() {
   return _char;
 }
 
+bool ui_take_char(i32 key) {
+  if (_char != key) return false;
+  _char = ERR;
+  return true;
+}
+
 /* -- Helpers --------------------------------------------------------------- */
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap) {
@@ -214,9 +220,9 @@ ui_tabindex ui_tabindex_create(u16 n_items) {
 }
 
 void ui_tabindex_update(ui_tabindex *ti) {
-  if (_char == '\t') {
+  if (ui_take_char('\t')) {
     ui_tabindex_next(ti);
-  } else if (_char == KEY_BTAB) {
+  } else if (ui_take_char(KEY_BTAB)) {
     ui_tabindex_prev(ti);
   }
 }
@@ -418,8 +424,7 @@ bool ui_button(rect r, const char *label, bool active) {
   if (len < r.w) r.x += (r.w - len) / 2;
   mvaddnstr(r.y, r.x, label, r.w);
 
-  if (active && (_char == '\n' || _char == '\r')) {
-    _char = ERR; // Consume return
+  if (active && (ui_take_char('\n') || ui_take_char('\r'))) {
     return true;
   }
 
@@ -457,14 +462,13 @@ static bool _ui_textinput_impl(
   }
 
   if (active) {
-    if (_char == '\n' || _char == '\r') {
+    if (ui_take_char('\n') || ui_take_char('\r')) {
       ret = true;
-      _char = ERR; // Consume return
-    } else if (_char == KEY_LEFT) {
+    } else if (ui_take_char(KEY_LEFT)) {
       if (buf->cur > 0) buf->cur--;
-    } else if (_char == KEY_RIGHT) {
+    } else if (ui_take_char(KEY_RIGHT)) {
       if (buf->cur < buf->len) buf->cur++;
-    } else if (_char == KEY_BACKSPACE) {
+    } else if (ui_take_char(KEY_BACKSPACE)) {
       if (buf->cur > 0) {
         char *at_cur = buf->buf + buf->cur;
         usize len = buf->len - buf->cur + 1;
@@ -473,13 +477,14 @@ static bool _ui_textinput_impl(
         buf->len--;
       }
     } else if (isprint(_char)) {
-      if (buf->len < buf->cap) {
+      i32 key = _char;
+      if (ui_take_char(key) && buf->len < buf->cap) {
         if (buf->cur < buf->len) {
           char *at_cur = buf->buf + buf->cur;
           usize len = buf->len - buf->cur;
           memmove(at_cur + 1, at_cur, len);
         }
-        buf->buf[buf->cur++] = _char;
+        buf->buf[buf->cur++] = (char) key;
         buf->buf[++buf->len] = 0;
       }
     }
@@ -532,10 +537,10 @@ bool ui_numinput(rect r, const char *label, ui_numbuf *buf, bool active) {
     mvaddwstr(r.y + 1, r.x + 1, ARROW_LEFT);
     mvaddwstr(r.y + 1, r.x + r.w - 2, ARROW_RIGHT);
 
-    if (_char == '-' || _char == KEY_LEFT) {
+    if (ui_take_char('-') || ui_take_char(KEY_LEFT)) {
       i64 next = buf->val - buf->step;
       if (buf->val >= next && next >= buf->min) buf->val = next;
-    } else if (_char == '+' || _char == KEY_RIGHT) {
+    } else if (ui_take_char('+') || ui_take_char(KEY_RIGHT)) {
       i64 next = buf->val + buf->step;
       if (buf->val <= next && next <= buf->max) buf->val = next;
     }
