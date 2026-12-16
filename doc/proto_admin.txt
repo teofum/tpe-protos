@@ -238,12 +238,15 @@ CLOSE:   REASON 1 | LAST_STATE 1 | CLIENT ENDPOINT | USER | TARGET |
   - 0x01  CLIENT_CLOSED              El cliente cerró la conexión
   - 0x02  REMOTE_CLOSED              El destino cerró la conexión
   - 0x03  IO_ERROR                   Error de entrada/salida
+  - 0x04  HANDSHAKE_TIMEOUT          Venció el tiempo del handshake
+  - 0x05  CONNECT_TIMEOUT            Venció el tiempo de resolución o conexión
+  - 0x06  RELAY_IDLE_TIMEOUT         Relay sin actividad
   - 0x07  PROTOCOL_ERROR             Mensaje SOCKS5 mal formado
   - 0x08  NO_ACCEPTABLE_AUTH_METHOD  Sin método de autenticación aceptable
   - 0x09  AUTH_FAILED                Autenticación fallida
   - 0x0A  REQUEST_FAILED             Reply SOCKS5 con error
+  - 0x0B  KILLED_BY_ADMIN            Terminada con 0x21 KILL SESSION
   - 0x0C  SERVER_SHUTDOWN            El servidor se apagó
-  Los valores 0x04, 0x05, 0x06 y 0x0B están reservados.
 - LAST_STATE: estado en el que terminó la sesión, con los valores de STATE en
   0x20 LIST SESSION.
 - SENT_C2R, SENT_R2C: bytes transmitidos en RELAY en cada sentido.
