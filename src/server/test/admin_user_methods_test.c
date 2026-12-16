@@ -212,23 +212,35 @@ START_TEST(test_delete_user_removes_user) {
 }
 END_TEST
 
-START_TEST(test_last_admin_cannot_be_demoted_or_deleted) {
-  const u8 demote[] = {4, 'r', 'o', 'o', 't', ROLE_MONITOR};
+START_TEST(test_delete_rejects_self) {
+  // The session user is "root"; it can't delete itself.
   const u8 remove[] = {4, 'r', 'o', 'o', 't'};
-  ck_assert_int_eq(call(_mh_grant_user, demote, sizeof demote), AR_BAD_REQUEST);
   ck_assert_int_eq(
     call(_mh_delete_user, remove, sizeof remove),
     AR_BAD_REQUEST
   );
   ck_assert_int_eq(role_of("root"), ROLE_ADMIN);
 
-  // Granting ADMIN to itself again is a no-op and stays allowed.
-  const u8 keep[] = {4, 'r', 'o', 'o', 't', ROLE_ADMIN};
-  ck_assert_int_eq(call(_mh_grant_user, keep, sizeof keep), AR_SUCCESS);
+  // Another ADMIN can delete root.
+  ck_assert_int_eq(auth_add_user("root2", "pw", ROLE_ADMIN), AUTH_SUCCESS);
+  strlcpy(session.user, "root2", sizeof session.user);
+  ck_assert_int_eq(call(_mh_delete_user, remove, sizeof remove), AR_SUCCESS);
+  auth_role role;
+  ck_assert_int_eq(auth_get_role("root", &role), AUTH_USER_NOT_FOUND);
+}
+END_TEST
 
-  // With a second ADMIN, the first one can be demoted.
-  const u8 promote[] = {3, 'm', 'o', 'n', ROLE_ADMIN};
-  ck_assert_int_eq(call(_mh_grant_user, promote, sizeof promote), AR_SUCCESS);
+START_TEST(test_grant_rejects_own_role) {
+  // The session user is "root"; any role, even the current one, is rejected.
+  const u8 demote[] = {4, 'r', 'o', 'o', 't', ROLE_MONITOR};
+  const u8 keep[] = {4, 'r', 'o', 'o', 't', ROLE_ADMIN};
+  ck_assert_int_eq(call(_mh_grant_user, demote, sizeof demote), AR_BAD_REQUEST);
+  ck_assert_int_eq(call(_mh_grant_user, keep, sizeof keep), AR_BAD_REQUEST);
+  ck_assert_int_eq(role_of("root"), ROLE_ADMIN);
+
+  // Another ADMIN can change root's role.
+  ck_assert_int_eq(auth_add_user("root2", "pw", ROLE_ADMIN), AUTH_SUCCESS);
+  strlcpy(session.user, "root2", sizeof session.user);
   ck_assert_int_eq(call(_mh_grant_user, demote, sizeof demote), AR_SUCCESS);
   ck_assert_int_eq(role_of("root"), ROLE_MONITOR);
 }
@@ -274,7 +286,8 @@ static Suite *admin_user_methods_suite() {
   tcase_add_test(tc, test_passwd_user_changes_password);
   tcase_add_test(tc, test_grant_user_changes_role);
   tcase_add_test(tc, test_delete_user_removes_user);
-  tcase_add_test(tc, test_last_admin_cannot_be_demoted_or_deleted);
+  tcase_add_test(tc, test_delete_rejects_self);
+  tcase_add_test(tc, test_grant_rejects_own_role);
   tcase_add_test(tc, test_user_methods_require_role);
   tcase_add_test(tc, test_role_is_checked_on_every_request);
 

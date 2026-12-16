@@ -134,10 +134,13 @@ def run(server):
                     request(admin, 0x14, field("bob"))
                     with connect_admin(admin_port, "bob", "new", 2):
                         pass
-                    # The last ADMIN can't be removed, with a second one it can.
-                    request(admin, 0x14, field("admin"), 5)
+                    request(admin, 0x13, field("admin") + b"\x01", 5);
+                    request(admin, 0x14, field("admin"), 5)  # own user
+                    # Another ADMIN deletes admin; admin's open session loses
+                    # access on its next request.
                     request(admin, 0x11, field("admin2") + field("pass") + b"\x02")
-                    request(admin, 0x14, field("admin"))
+                    with connect_admin(admin_port, "admin2", "pass", 0, 2) as admin2:
+                        request(admin2, 0x14, field("admin"))
                     request(admin, 0x10, expected_status=3)
             except Exception:
                 log.seek(0)
