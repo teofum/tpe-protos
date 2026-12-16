@@ -62,3 +62,10 @@ La [guía de configuración](doc/configuration.md) describe las claves soportada
 el escapado, la precedencia al arrancar, los cambios en tiempo de ejecución, el guardado explícito
 y la API de arranque. [server.conf.example](server.conf.example) tiene todos los valores por defecto
 y ejemplos de usuarios comentados.
+
+## Disector de credenciales POP3
+
+El servidor inspecciona el tráfico que releva hacia el puerto 110 y, cuando
+detecta el par `USER`/`PASS` de una sesión POP3, registra las credenciales en el
+[access log](doc/access_log.md) como un registro `POP3_CRED`. Se deshabilita con
+`-N`.
