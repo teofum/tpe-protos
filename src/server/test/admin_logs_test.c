@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../admin_logs.c"
+#include "../admin_session_state.c"
 #include "../log_query.c"
 #include "../log_record.c"
 #include "../log_store.c"
@@ -382,7 +383,7 @@ START_TEST(test_close_record_without_client_or_user_is_encoded) {
 
   u8 body[ADMIN_LOGS_MAX_ENCODED_RECORD];
   u8 *end = _put_u8(body, LOG_CLOSE_REMOTE_CLOSED);
-  end = _put_u8(end, ADMIN_LOGS_STATE_RELAY);
+  end = _put_u8(end, ASS_RELAY);
   end = _put_u8(end, ADMIN_LOGS_ABSENT_ADDRESS);
   end = _put_name(end, EMPTY_USERNAME);
   end = _put_fqdn_target(end, TARGET_FQDN, TARGET_PORT);

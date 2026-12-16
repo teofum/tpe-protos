@@ -1,6 +1,7 @@
 #ifndef ADMIN_LOGS_HEADER
 #define ADMIN_LOGS_HEADER
 
+#include <server/admin_session_state.h>
 #include <server/config.h>
 #include <server/log_query.h>
 #include <shared/admin_types.h>
@@ -15,19 +16,6 @@
 // NEXT + END + COUNT
 #define ADMIN_LOGS_RESPONSE_HEADER_LEN 11u
 #define ADMIN_LOGS_SCAN_LIMIT 4096u
-
-// LAST_STATE values on the wire, independent of socks_state
-typedef enum {
-  ADMIN_LOGS_STATE_HELLO = 0x00,
-  ADMIN_LOGS_STATE_HELLO_REPLY = 0x01,
-  ADMIN_LOGS_STATE_AUTH = 0x02,
-  ADMIN_LOGS_STATE_AUTH_REPLY = 0x03,
-  ADMIN_LOGS_STATE_REQUEST = 0x04,
-  ADMIN_LOGS_STATE_RESOLVE = 0x05,
-  ADMIN_LOGS_STATE_CONNECT = 0x06,
-  ADMIN_LOGS_STATE_SOCKS_REPLY = 0x07,
-  ADMIN_LOGS_STATE_RELAY = 0x08,
-} admin_logs_state;
 
 typedef struct {
   log_query_filter filter;

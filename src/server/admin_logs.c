@@ -138,23 +138,6 @@ static void _give_target(wire_writer *w, const log_target *target) {
   _give_u16(w, target->port);
 }
 
-static const u8 _wire_state[N_SOCKS_STATES] = {
-  [ST_HELLO] = ADMIN_LOGS_STATE_HELLO,
-  [ST_HELLO_REPLY] = ADMIN_LOGS_STATE_HELLO_REPLY,
-  [ST_AUTH] = ADMIN_LOGS_STATE_AUTH,
-  [ST_AUTH_REPLY] = ADMIN_LOGS_STATE_AUTH_REPLY,
-  [ST_REQUEST] = ADMIN_LOGS_STATE_REQUEST,
-  [ST_RESOLVE] = ADMIN_LOGS_STATE_RESOLVE,
-  [ST_CONNECT] = ADMIN_LOGS_STATE_CONNECT,
-  [ST_SOCKS_REPLY] = ADMIN_LOGS_STATE_SOCKS_REPLY,
-  [ST_RELAY] = ADMIN_LOGS_STATE_RELAY,
-};
-
-static u8 _last_state_on_wire(u8 last_state) {
-  return last_state < N_SOCKS_STATES ? _wire_state[last_state]
-                                     : ADMIN_LOGS_STATE_HELLO;
-}
-
 static void _give_auth(wire_writer *w, const log_auth *auth) {
   _give_u8(w, auth->result);
   _give_endpoint(w, &auth->client);
@@ -171,7 +154,7 @@ static void _give_connect(wire_writer *w, const log_connect *connect) {
 
 static void _give_close(wire_writer *w, const log_close *close) {
   _give_u8(w, close->reason);
-  _give_u8(w, _last_state_on_wire(close->last_state));
+  _give_u8(w, admin_session_state_code(close->last_state));
   _give_endpoint(w, &close->client);
   _give_name(w, close->username, sizeof close->username);
   _give_target(w, &close->target);
