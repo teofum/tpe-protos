@@ -8,13 +8,21 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <server/access_log.h>
 #include <server/auth_store.h>
 #include <server/config_startup.h>
+#include <server/log_store.h>
 #include <server/metrics_store.h>
 #include <server/socks.h>
 #include <shared/time_utils.h>
 
 #include "config_test_utils.h"
+
+#define UNSUPPORTED_AUTH_VERSION (AUTH_VER + 1)
+#define ONE_METHOD 0x01
+#define HELLO_REPLY_SIZE 2
+#define ONE_RECORD 1u
+#define FIRST_INDEX 0u
 
 static char test_path[4096];
 static fd_selector test_selector;
@@ -37,6 +45,7 @@ static void _fixture_destroy() {
   if (client_fd >= 0) close(client_fd);
   if (test_server) socks_shutdown(test_server);
   if (test_selector) selector_destroy(test_selector);
+  access_log_shutdown();
   if (selector_ready) selector_close();
   if (held_fd >= 0) close(held_fd);
   auth_shutdown();
@@ -89,6 +98,13 @@ static u16 _available_port(int family, bool keep_bound) {
   return port;
 }
 
+static void _set_logging(bool enabled, const char *path) {
+  server_config cfg = config_get();
+  cfg.log_enabled = enabled;
+  strlcpy(cfg.log_path, path, sizeof cfg.log_path);
+  ck_assert_int_eq(config_update(&cfg), CONFIG_SUCCESS);
+}
+
 static void _initialize_endpoint(const char *address, u16 port) {
   config_startup_options options = {
     .overrides = {
@@ -105,6 +121,7 @@ static void _initialize_endpoint(const char *address, u16 port) {
     config_startup_initialize(&options, NULL),
     CONFIG_STARTUP_SUCCESS
   );
+  _set_logging(false, CONFIG_DEFAULT_LOG_PATH);
   _initialize_selector();
 }
 
@@ -437,6 +454,121 @@ START_TEST(test_session_metrics_lifecycle) {
 }
 END_TEST
 
+static void _log_to_temp_file(char *path, usize capacity) {
+  _create_temp_file(path, capacity, "server-access-log");
+  _set_logging(true, path);
+  ck_assert_int_eq(access_log_init(), LOG_STORE_OK);
+}
+
+static log_record _read_only_record(const char *path) {
+  access_log_shutdown();
+  log_store *store = log_store_open(path, NULL);
+  ck_assert_ptr_nonnull(store);
+  ck_assert_uint_eq(log_store_record_count(store), ONE_RECORD);
+  log_record rec;
+  ck_assert_int_eq(log_store_read(store, FIRST_INDEX, &rec), LOG_STORE_OK);
+  log_store_close(store);
+  return rec;
+}
+
+START_TEST(test_session_close_is_logged_with_reason_and_last_state) {
+  char log_path[sizeof test_path];
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  _log_to_temp_file(log_path, sizeof log_path);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  const u8 hello[] = {SOCKS_VER, ONE_METHOD, S5A_USER_PASS};
+  ck_assert_int_eq(write(client_fd, hello, sizeof hello), sizeof hello);
+  u8 hello_reply[HELLO_REPLY_SIZE];
+  while (recv(client_fd, hello_reply, sizeof hello_reply, MSG_DONTWAIT) <= 0)
+    ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  const u8 bad_auth[] = {UNSUPPORTED_AUTH_VERSION};
+  ck_assert_int_eq(
+    write(client_fd, bad_auth, sizeof bad_auth),
+    sizeof bad_auth
+  );
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  log_record rec = _read_only_record(log_path);
+  ck_assert_uint_eq(rec.header.type, LOG_TYPE_CLOSE);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_PROTOCOL_ERROR);
+  ck_assert_uint_eq(rec.close.last_state, ST_AUTH);
+  unlink(log_path);
+}
+END_TEST
+
+START_TEST(test_sessions_closed_on_shutdown_are_logged_as_shutdown) {
+  char log_path[sizeof test_path];
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  _log_to_temp_file(log_path, sizeof log_path);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  socks_shutdown(test_server);
+  test_server = NULL;
+  selector_destroy(test_selector);
+  test_selector = NULL;
+
+  log_record rec = _read_only_record(log_path);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_SERVER_SHUTDOWN);
+  unlink(log_path);
+}
+END_TEST
+
+START_TEST(test_killed_session_is_logged_as_killed_by_admin) {
+  char log_path[sizeof test_path];
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  _log_to_temp_file(log_path, sizeof log_path);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  u64 session_id =
+    socks_session_at(test_server, FIRST_INDEX)->access.session_id;
+  ck_assert(socks_session_kill(test_server, session_id));
+
+  log_record rec = _read_only_record(log_path);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_KILLED_BY_ADMIN);
+  unlink(log_path);
+}
+END_TEST
+
+START_TEST(test_expired_handshake_is_logged_as_handshake_timeout) {
+  char log_path[sizeof test_path];
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  _log_to_temp_file(log_path, sizeof log_path);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  const u8 hello[] = {SOCKS_VER, ONE_METHOD, S5A_USER_PASS};
+  ck_assert_int_eq(write(client_fd, hello, sizeof hello), sizeof hello);
+  u8 hello_reply[HELLO_REPLY_SIZE];
+  while (recv(client_fd, hello_reply, sizeof hello_reply, MSG_DONTWAIT) <= 0)
+    ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  socks_session_at(test_server, FIRST_INDEX)->deadline = get_monotonic_time();
+  socks_check_timeouts(test_server);
+
+  log_record rec = _read_only_record(log_path);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_HANDSHAKE_TIMEOUT);
+  ck_assert_uint_eq(rec.close.last_state, ST_AUTH);
+  unlink(log_path);
+}
+END_TEST
+
 START_TEST(test_tracks_active_sessions) {
   u16 port = _available_port(AF_INET, false);
   _initialize_endpoint("127.0.0.1", port);
@@ -600,9 +732,13 @@ static Suite *_server_config_suite() {
   tcase_add_test(tc, test_shutdown_closes_active_sessions);
   tcase_add_test(tc, test_shutdown_unregisters_and_closes_listener);
   tcase_add_test(tc, test_session_metrics_lifecycle);
+  tcase_add_test(tc, test_session_close_is_logged_with_reason_and_last_state);
+  tcase_add_test(tc, test_sessions_closed_on_shutdown_are_logged_as_shutdown);
   tcase_add_test(tc, test_tracks_active_sessions);
   tcase_add_test(tc, test_kill_session_by_id);
   tcase_add_test(tc, test_timeout_sweep_expires_all_due_sessions);
+  tcase_add_test(tc, test_killed_session_is_logged_as_killed_by_admin);
+  tcase_add_test(tc, test_expired_handshake_is_logged_as_handshake_timeout);
   suite_add_tcase(s, tc);
   return s;
 }

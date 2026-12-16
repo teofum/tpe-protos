@@ -56,6 +56,8 @@ struct admin_session {
   admin_status request_status;
   usize response_dlen;
   u8 *response_data;
+  // Set by a method's prepare step for its handler, which frees it
+  void *method_context;
 
   struct timespec deadline; // For the current state. DEADLINE_NONE = none;
 

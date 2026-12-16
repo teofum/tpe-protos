@@ -1,6 +1,7 @@
 #include <curses.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 #include <client/client.h>
@@ -10,11 +11,19 @@
 #include <shared/socks_types.h>
 #include <shared/timer.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
+#include "client/request.h"
 #include "client_ui.h"
+#include "shared/auth.h"
 
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
+
+#define CONFIG_WINDOW_WIDTH 60
+#define CONFIG_WINDOW_HEIGHT 23
+#define CONFIG_COLUMN_GAP 2
+#define CONFIG_WINDOW_BORDER_PADDING 6 // 2 * (window border + padding)
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -29,28 +38,24 @@ void cui_main(client *cli, cs_client *cs) {
     }
     break;
   case CS_READY: {
-    vec2i avail = ui_avail((vec2i){0, 0});
-    i16 h = avail.y >= 32 ? 15 : 0;
-    i16 w = avail.x >= 80 ? 30 : 0;
-
-    ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
-    cui_stats(&cs->stats);
+    ui_frame_begin((rect){0, 0, 0, -1}, UI_FRAME_NONE, (vec2i){0, 0});
+    switch (cs->active_panel) {
+    case P_DASHBOARD:
+      cui_dashboard(cs);
+      break;
+    case P_SESSIONS:
+      cui_sessions(cli, &cs->sessions);
+      break;
+    case P_USERS:
+      cui_users();
+      break;
+    case P_CONFIG:
+      cui_config(cli, cs, !cs->error);
+      break;
+    }
     ui_frame_end();
 
-    if (avail.y >= 32) {
-      if (avail.x >= 80) {
-        ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-        cui_stats_breakdown(&cs->stats);
-        ui_frame_end();
-      }
-      ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-      ui_rect((rect){0, 0}); // Placeholder
-      ui_anchor_next(UI_CENTER, UI_CENTER);
-      ui_origin_next(UI_CENTER, UI_CENTER);
-      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
-      // cui_stats(&cs->stats);
-      ui_frame_end();
-    }
+    cui_statusline(cli, cs);
     break;
   }
   case CS_CONNECT:
@@ -76,7 +81,7 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 13}, "login");
+  ui_window((rect){0, 0, 50, 13}, "login", (vec2i){2, 1});
   {
     ui_tabindex_update(ti);
 
@@ -101,6 +106,63 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
   return ret;
 }
 
+void cui_statusline(client *cli, cs_client *cs) {
+  bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
+
+  ui_anchor_next(UI_START, UI_END);
+  ui_frame_begin((rect){0, -1, 0, 1}, UI_FRAME_NONE, (vec2i){0, 0});
+  {
+    ui_text((rect){1, 0}, "quit");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){1, 0}, A_BOLD, "q");
+
+    for_range(i, 0, 4) {
+      if (i == P_CONFIG && !is_admin) continue;
+
+      ui_text((rect){12 + i * 12, 0}, cs_ui_panel_name[i]);
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_text_a(
+        (rect){12 + i * 12, 0},
+        A_BOLD,
+        (const char[]){cs_ui_panel_name[i][0], 0}
+      );
+    }
+  }
+  ui_frame_end();
+
+  if (ui_take_char('q')) cs->exit_requested = true;
+  if (ui_take_char('d')) cs_switch_panel(cli, cs, P_DASHBOARD);
+  if (ui_take_char('s')) cs_switch_panel(cli, cs, P_SESSIONS);
+  if (ui_take_char('u')) cs_switch_panel(cli, cs, P_USERS);
+  if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
+}
+
+void cui_dashboard(cs_client *cs) {
+  vec2i avail = ui_avail((vec2i){0, 0});
+  i16 h = avail.y >= 32 ? 15 : 0;
+  i16 w = avail.x >= 80 ? 30 : 0;
+
+  ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
+  cui_stats(&cs->stats);
+  ui_frame_end();
+
+  if (avail.y >= 32) {
+    if (avail.x >= 80) {
+      ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+      cui_stats_breakdown(&cs->stats);
+      ui_frame_end();
+    }
+    ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+    {
+      ui_rect((rect){0, 0}); // Placeholder
+      ui_anchor_next(UI_CENTER, UI_CENTER);
+      ui_origin_next(UI_CENTER, UI_CENTER);
+      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
+    }
+    ui_frame_end();
+  }
+}
+
 static u32 _get_history_c2r(void *data, usize i, u16 h) {
   cbuffer(cs_stats_history) *hist = data;
   return cb_peek_back(hist, i)->c2r / 1024 * h / HIST_SCALE;
@@ -123,13 +185,8 @@ _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit, u64 scale) {
 void cui_stats(cs_stats *l) {
   i16 w = STATS_WINDOW_WIDTH;
 
-  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){0, 0});
+  ui_window((rect){0, 0}, "stats", (vec2i){0, 0});
   {
-    ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){1, -1}, "┐     ┌");
-    ui_color_next(COLOR_WIN_TITLE);
-    ui_text_a((rect){2, -1}, A_BOLD, "stats");
-
     // Timer interval adjust
     u64 iv = timer_get_interval(&l->timer);
     ui_anchor(UI_END, UI_START);
@@ -147,10 +204,9 @@ void cui_stats(cs_stats *l) {
       iv >= 1000 ? "s " : "ms"
     );
 
-    i32 c = ui_char();
-    if (iv > STATS_TIMER_MIN && c == '-') {
+    if (iv > STATS_TIMER_MIN && ui_take_char('-')) {
       timer_set_interval(&l->timer, iv / 2);
-    } else if (iv < STATS_TIMER_MAX && c == '+') {
+    } else if (iv < STATS_TIMER_MAX && ui_take_char('+')) {
       timer_set_interval(&l->timer, iv * 2);
     }
 
@@ -231,13 +287,8 @@ void cui_stats(cs_stats *l) {
 }
 
 void cui_stats_breakdown(cs_stats *l) {
-  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){1, 0});
+  ui_window((rect){0, 0}, "session status", (vec2i){1, 0});
   {
-    ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){0, -1}, "┐              ┌");
-    ui_color_next(COLOR_WIN_TITLE);
-    ui_text_a((rect){1, -1}, A_BOLD, "session status");
-
     u64 finished = l->data.total_sessions - l->data.current_sessions;
     i16 y = 0;
     ui_color_next(COLOR_DIM);
@@ -269,10 +320,237 @@ void cui_stats_breakdown(cs_stats *l) {
   ui_frame_end();
 }
 
+static u8 _sessions_pmax(i16 avail_h) {
+  i16 available = avail_h - 1;
+  if (available < 1) available = 1;
+  return (u8) min(SESSIONS_MAX, available);
+}
+
+void cui_sessions(client *cli, cs_sessions *s) {
+  vec2i avail;
+  ui_window((rect){0, 0}, "sessions", (vec2i){2, 1});
+  {
+    avail = ui_avail((vec2i){0, 0});
+
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-23, -2}, "┐       ┌");
+    ui_text((rect){-22, -2}, "refresh");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-22, -2}, A_BOLD, "r");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-13, -2}, "┐    ┌");
+    ui_text((rect){-12, -2}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-12, -2}, A_BOLD, "m");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-6, -2}, "┐     ┌");
+    ui_text((rect){-5, -2}, "begin");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-5, -2}, A_BOLD, "b");
+    ui_anchor(UI_START, UI_START);
+
+    i16 y = 0;
+    ui_color_next(COLOR_DIM);
+    ui_text_a(
+      (rect){0, y++},
+      A_BOLD,
+      "%8s %-10s %-20s %-40s %-5s %-40s %-5s",
+      "id",
+      "state",
+      "username",
+      "client",
+      "port",
+      "remote",
+      "port"
+    );
+
+    for_range(i, 0, min(s->n_records, avail.y - 1)) {
+      cs_session_record *sr = &s->records[i];
+      ui_text(
+        (rect){0, y},
+        "%8lu %-10d %-20s %-40s %-5u %-40s %-5u",
+        sr->session_id,
+        sr->state,
+        sr->uname,
+        sr->client_addr,
+        sr->client_port,
+        sr->remote_addr,
+        sr->remote_port
+      );
+      ui_color_next(cs_session_state_color[sr->state]);
+      ui_text((rect){9, y++}, "%-10s", cs_session_state_name[sr->state]);
+    }
+  }
+  ui_frame_end();
+
+  u8 pmax = _sessions_pmax(avail.y);
+  if (ui_take_char('r'))
+    req_sessions(cli, pmax, s->n_records > 0 ? s->records[0].session_id : 0);
+  else if (ui_take_char('b'))
+    req_sessions(cli, pmax, 0);
+  else if (ui_take_char('m'))
+    req_sessions(cli, pmax, s->cursor);
+}
+
+void cui_users() {
+  ui_rect((rect){0, 0}); // Placeholder
+  ui_anchor_next(UI_CENTER, UI_CENTER);
+  ui_origin_next(UI_CENTER, UI_CENTER);
+  ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
+}
+
+static usize _config_collect_values(
+  const cs_config *cfg,
+  admin_config_value values[ADMIN_CONFIG_KEY_COUNT]
+) {
+  usize count = 0;
+
+  values[count++] = (admin_config_value){
+    .key = AC_HANDSHAKE_BUFFER_SIZE,
+    .type = AC_U32,
+    .value.number = (u32) cfg->handshake_buffer_size.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_RELAY_BUFFER_SIZE,
+    .type = AC_U32,
+    .value.number = (u32) cfg->relay_buffer_size.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_HANDSHAKE_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->handshake_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_CONNECT_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->connect_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_RELAY_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->relay_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_LOG_ENABLED,
+    .type = AC_BOOL,
+    .value.boolean = cfg->log_enabled,
+  };
+
+  admin_config_value path = {.key = AC_LOG_PATH, .type = AC_STRING};
+  strlcpy(
+    path.value.string,
+    cfg->log_path.buf ? cfg->log_path.buf : "",
+    sizeof path.value.string
+  );
+  values[count++] = path;
+
+  return count;
+}
+
+void cui_config(client *cli, cs_client *cs, bool active) {
+  cs_config *cfg = &cs->config;
+  ui_tabindex *ti = &cfg->ti;
+
+  ui_anchor_next(UI_CENTER, UI_CENTER);
+  ui_origin_next(UI_CENTER, UI_CENTER);
+  ui_window(
+    (rect){0, 0, CONFIG_WINDOW_WIDTH, CONFIG_WINDOW_HEIGHT},
+    "config",
+    (vec2i){2, 1}
+  );
+  {
+    ui_tabindex_update(ti);
+
+    i16 inner_w = CONFIG_WINDOW_WIDTH - CONFIG_WINDOW_BORDER_PADDING;
+    i16 col_w = (inner_w - CONFIG_COLUMN_GAP) / 2;
+    i16 right_x = col_w + CONFIG_COLUMN_GAP;
+
+    rect r = {0, 0, col_w, 0};
+    ui_numinput(
+      r,
+      "handshake buffer size",
+      &cfg->handshake_buffer_size,
+      ui_tabitem(ti, 0) && active
+    );
+
+    r.x = right_x;
+    ui_numinput(
+      r,
+      "relay buffer size",
+      &cfg->relay_buffer_size,
+      ui_tabitem(ti, 1) && active
+    );
+
+    r.x = 0;
+    r.y += 4;
+    ui_numinput(
+      r,
+      "handshake timeout (s)",
+      &cfg->handshake_timeout_seconds,
+      ui_tabitem(ti, 2) && active
+    );
+
+    r.x = right_x;
+    ui_numinput(
+      r,
+      "connect timeout (s)",
+      &cfg->connect_timeout_seconds,
+      ui_tabitem(ti, 3) && active
+    );
+
+    r.x = 0;
+    r.y += 4;
+    ui_numinput(
+      r,
+      "relay timeout (s)",
+      &cfg->relay_timeout_seconds,
+      ui_tabitem(ti, 4) && active
+    );
+
+    r.w = 0;
+    r.y += 4;
+    ui_checkbox(
+      r,
+      "enable logging",
+      &cfg->log_enabled,
+      ui_tabitem(ti, 5) && active
+    );
+
+    r.x = 0;
+    r.w = 0;
+    r.y += 2;
+    if (
+      ui_textinput(r, "log path", &cfg->log_path, ui_tabitem(ti, 6) && active)
+    )
+      ui_tabindex_next(ti);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_END, UI_END);
+    bool apply =
+      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 7) && active);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_START, UI_END);
+    bool reset =
+      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 8) && active);
+
+    if (apply) {
+      admin_config_value values[ADMIN_CONFIG_KEY_COUNT];
+      usize count = _config_collect_values(cfg, values);
+      req_set_config_batch(cli, values, count);
+    }
+    if (reset) req_get_config_batch(cli);
+  }
+  ui_frame_end();
+}
+
 void cui_error_overlay(client *cli, cs_client *cs) {
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 70, 9}, "Error");
+  ui_window((rect){0, 0, 70, 9}, "Error", (vec2i){2, 1});
   {
     ui_text((rect){0, 0}, "%s", cs->error);
 

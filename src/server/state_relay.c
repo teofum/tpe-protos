@@ -41,6 +41,7 @@ static void _sd_destroy(sd_relay *sd) {
 static void _on_client_eof(socks_session *session, fd_selector s) {
   sd_relay *sd = session->state_data.relay;
   sd->client_eof = true;
+  session_mark_end(session, SES_END_CLIENT_CLOSED);
 
   selector_clear_interest(s, session->client_fd, OP_READ);
   if (!buffer_can_read(&session->c2r) && !sd->remote_shutdown) {
@@ -52,6 +53,7 @@ static void _on_client_eof(socks_session *session, fd_selector s) {
 static void _on_remote_eof(socks_session *session, fd_selector s) {
   sd_relay *sd = session->state_data.relay;
   sd->remote_eof = true;
+  session_mark_end(session, SES_END_REMOTE_CLOSED);
 
   selector_clear_interest(s, session->remote_fd, OP_READ);
   if (!buffer_can_read(&session->r2c) && !sd->client_shutdown) {

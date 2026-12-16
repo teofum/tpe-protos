@@ -35,5 +35,6 @@ typedef enum {
   AR_UNAVAILABLE = 0x04,   // Request method is not available
   AR_BAD_REQUEST = 0x05,   // Request is ill-formed or contains invalid data
 } admin_status;
+extern const char *admin_status_name[];
 
 #endif

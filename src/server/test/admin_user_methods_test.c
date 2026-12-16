@@ -14,7 +14,12 @@
 #define _store _auth_store
 #include "../auth_store.c"
 #undef _store
+#include "../admin_logs.c"
+#include "../admin_session_state.c"
 #include "../config.c"
+#include "../log_query.c"
+#include "../log_record.c"
+#include "../log_store.c"
 #include "../metrics_store.c"
 
 // Link-time stubs for session handlers this suite never calls.

@@ -15,5 +15,10 @@ log_store_status access_log_connect(
   const socks_address *connected,
   socks_status status
 );
+log_store_status access_log_close(
+  const socks_access_info *access,
+  log_close_reason reason,
+  u64 duration_ms
+);
 
 #endif

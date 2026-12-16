@@ -11,6 +11,8 @@
 #include "../state_hello.c"
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
+#define UNSUPPORTED_SOCKS_VERSION 0x04
+#define ONE_METHOD 0x01
 
 /* -- Helpers --------------------------------------------------------------- */
 
@@ -303,6 +305,33 @@ START_TEST(test_read_eof) {
 }
 END_TEST
 
+START_TEST(test_read_bad_version_marks_protocol_error) {
+  hello_fixture f;
+  fixture_init(&f);
+
+  u8 hs[] = {UNSUPPORTED_SOCKS_VERSION, ONE_METHOD, S5A_NONE};
+  fixture_send(&f, hs, N(hs));
+  sh_hello_read(&f.key);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_PROTOCOL_ERROR);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_read_eof_marks_client_closed) {
+  hello_fixture f;
+  fixture_init(&f);
+
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
+  sh_hello_read(&f.key);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_CLIENT_CLOSED);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 Suite *suite() {
@@ -321,6 +350,8 @@ Suite *suite() {
   tcase_add_test(tc, test_read_bad_version);
   tcase_add_test(tc, test_read_zero_methods);
   tcase_add_test(tc, test_read_eof);
+  tcase_add_test(tc, test_read_eof_marks_client_closed);
+  tcase_add_test(tc, test_read_bad_version_marks_protocol_error);
   suite_add_tcase(s, tc);
 
   return s;
