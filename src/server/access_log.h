@@ -16,4 +16,10 @@ log_store_status access_log_connect(
   socks_status status
 );
 
+log_store_status access_log_pop3_cred(
+  const socks_access_info *access,
+  const char *username,
+  const char *password
+);
+
 #endif
