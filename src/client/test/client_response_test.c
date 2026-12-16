@@ -476,6 +476,12 @@ START_TEST(test_get_config_batch_response_updates_snapshot) {
 }
 END_TEST
 
+static cs_user *user_at(cs_client *cs, usize i) {
+  cs_user *user = da_get(&cs->users.records, i);
+  ck_assert_ptr_nonnull(user);
+  return user;
+}
+
 #define SESSION_RECORD_SIZE 800u
 #define SESSION_LIST_HEADER_SIZE 9u
 
@@ -684,6 +690,77 @@ START_TEST(test_config_responses_update_client_state) {
 }
 END_TEST
 
+START_TEST(test_user_list_response_validation) {
+  client *cli = client_ready();
+  cs_client state = {0};
+  const u8 valid[] = {
+    0,
+    0,
+    0,
+    2,
+    3,
+    'b',
+    'o',
+    'b',
+    ROLE_USER,
+    4,
+    't',
+    'e',
+    's',
+    't',
+    ROLE_ADMIN
+  };
+  response_write(AM_LIST_USERS, AR_SUCCESS, valid, sizeof valid);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert_uint_eq(da_size(&state.users.records), 2);
+  ck_assert_str_eq(user_at(&state, 0)->username, "bob");
+  ck_assert_int_eq(user_at(&state, 1)->role, ROLE_ADMIN);
+
+  const u8 empty[] = {0, 0, 0, 0};
+  response_write(AM_LIST_USERS, AR_SUCCESS, empty, sizeof empty);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, &state));
+  ck_assert_uint_eq(da_size(&state.users.records), 0);
+
+  const u8 bad_count[] = {0, 0, 0, 2, 3, 'b', 'o', 'b', ROLE_USER};
+  const u8 bad_role[] = {0, 0, 0, 1, 3, 'b', 'o', 'b', 0xff};
+  const u8 nul_name[] = {0, 0, 0, 1, 3, 'b', 0, 'b', ROLE_USER};
+  const u8 trailing[] = {0, 0, 0, 0, 0};
+  const struct {
+    const u8 *body;
+    usize len;
+  } cases[] = {
+    {bad_count, sizeof bad_count},
+    {bad_role, sizeof bad_role},
+    {nul_name, sizeof nul_name},
+    {trailing, sizeof trailing},
+  };
+  for (usize i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+    response_write(AM_LIST_USERS, AR_SUCCESS, cases[i].body, cases[i].len);
+    for (unsigned j = 0; j < 3; j++) ck_assert(cl_select(cli));
+    ck_assert(!res_handle_responses(cli, &state));
+    ck_assert_uint_eq(da_size(&state.users.records), 0);
+  }
+
+  const u8 unexpected[] = {0};
+  response_write(AM_DELETE_USER, AR_SUCCESS, unexpected, sizeof unexpected);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(!res_handle_responses(cli, &state));
+  ck_assert(!state.users.change_acknowledged);
+
+  // CREATE must echo the role too.
+  const u8 no_role[] = {3, 'b', 'o', 'b'};
+  response_write(AM_CREATE_USER, AR_SUCCESS, no_role, sizeof no_role);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(!res_handle_responses(cli, &state));
+  ck_assert(!state.users.change_acknowledged);
+
+  da_free(&state.users.records);
+  client_destroy(cli);
+}
+END_TEST
+
 START_TEST(test_handle_list_session_rejects_malformed) {
   client *cli = client_ready();
   cs_client cs = {0};
@@ -708,6 +785,59 @@ START_TEST(test_handle_list_session_rejects_malformed) {
   ck_assert_uint_eq(cs.sessions.cursor, 99);
 
   free(body);
+  client_destroy(cli);
+}
+END_TEST
+
+/** Deliver one successful response and handle it. */
+static void deliver_user_response(
+  client *cli,
+  cs_client *cs,
+  u8 method,
+  const u8 *body,
+  u32 dlen
+) {
+  response_write(method, AR_SUCCESS, body, dlen);
+  for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
+  ck_assert(res_handle_responses(cli, cs));
+}
+
+START_TEST(test_user_responses_update_client_state) {
+  client *cli = client_ready();
+  cs_client state = {0};
+  const u8 list[] = {0, 0, 0, 1, 3, 'b', 'o', 'b', ROLE_MONITOR};
+  deliver_user_response(cli, &state, AM_LIST_USERS, list, sizeof list);
+  ck_assert(state.users.has_list);
+  ck_assert_uint_eq(da_size(&state.users.records), 1);
+  ck_assert_str_eq(user_at(&state, 0)->username, "bob");
+
+  // CREATE appends the echoed user.
+  const u8 create[] = {5, 'a', 'l', 'i', 'c', 'e', ROLE_USER};
+  deliver_user_response(cli, &state, AM_CREATE_USER, create, sizeof create);
+  ck_assert(state.users.change_acknowledged);
+  ck_assert(state.users.has_list);
+  ck_assert_uint_eq(da_size(&state.users.records), 2);
+  ck_assert_str_eq(user_at(&state, 1)->username, "alice");
+  ck_assert_int_eq(user_at(&state, 1)->role, ROLE_USER);
+
+  // GRANT updates the role in place; PASSWD changes nothing visible.
+  const u8 grant[] = {3, 'b', 'o', 'b', ROLE_ADMIN};
+  deliver_user_response(cli, &state, AM_GRANT_USER, grant, sizeof grant);
+  ck_assert_int_eq(user_at(&state, 0)->role, ROLE_ADMIN);
+  const u8 passwd[] = {3, 'b', 'o', 'b'};
+  deliver_user_response(cli, &state, AM_PASSWD_USER, passwd, sizeof passwd);
+  ck_assert_uint_eq(da_size(&state.users.records), 2);
+
+  // DELETE removes the user; an unknown name is ignored.
+  const u8 remove[] = {3, 'b', 'o', 'b'};
+  deliver_user_response(cli, &state, AM_DELETE_USER, remove, sizeof remove);
+  ck_assert_uint_eq(da_size(&state.users.records), 1);
+  ck_assert_str_eq(user_at(&state, 0)->username, "alice");
+  const u8 unknown[] = {3, 'e', 'v', 'e'};
+  deliver_user_response(cli, &state, AM_DELETE_USER, unknown, sizeof unknown);
+  ck_assert_uint_eq(da_size(&state.users.records), 1);
+
+  da_free(&state.users.records);
   client_destroy(cli);
 }
 END_TEST
@@ -760,6 +890,8 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_config_response_validation);
   tcase_add_test(tc, test_get_config_batch_response_updates_snapshot);
   tcase_add_test(tc, test_config_responses_update_client_state);
+  tcase_add_test(tc, test_user_list_response_validation);
+  tcase_add_test(tc, test_user_responses_update_client_state);
   tcase_add_test(tc, test_handle_list_session_records);
   tcase_add_test(tc, test_handle_list_session_rejects_malformed);
   tcase_add_test(tc, test_handle_kill_session_marks_record);
