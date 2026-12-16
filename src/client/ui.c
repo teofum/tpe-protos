@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <curses.h>
 #include <locale.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -18,6 +19,8 @@
 #define R_URCORNER L"╮"
 #define R_LLCORNER L"╰"
 #define R_LRCORNER L"╯"
+#define ARROW_LEFT L"◂"
+#define ARROW_RIGHT L"▸"
 #define BRAILLE(dots) ((wchar_t[]){_braille((dots)), 0})
 
 typedef struct ui_frame ui_frame;
@@ -506,8 +509,9 @@ bool ui_numinput(rect r, const char *label, ui_numbuf *buf, bool active) {
   r = _align_default(r);
 
   bool ret = false;
+  i32 border_pair = active ? COLOR_HIGHLIGHT : COLOR_DIM;
 
-  attr_set(A_NORMAL, active ? COLOR_HIGHLIGHT : COLOR_DIM, NULL);
+  attr_set(A_NORMAL, border_pair, NULL);
   _rect(r);
 
   if (label) {
@@ -515,11 +519,19 @@ bool ui_numinput(rect r, const char *label, ui_numbuf *buf, bool active) {
     printw("%s ", label);
   }
 
+  char value[32];
+  i32 len = snprintf(value, sizeof value, "%ld", buf->val);
+  if (len > r.w - 2) len = r.w - 2;
+
   attr_set(A_NORMAL, COLOR_DEFAULT, NULL);
-  move(r.y + 1, r.x + 1);
-  printw("%ld", buf->val);
+  move(r.y + 1, r.x + 1 + max(0, (r.w - 2 - len) / 2));
+  printw("%s", value);
 
   if (active) {
+    attr_set(A_NORMAL, border_pair, NULL);
+    mvaddwstr(r.y + 1, r.x + 1, ARROW_LEFT);
+    mvaddwstr(r.y + 1, r.x + r.w - 2, ARROW_RIGHT);
+
     if (_char == '-' || _char == KEY_LEFT) {
       i64 next = buf->val - buf->step;
       if (buf->val >= next && next >= buf->min) buf->val = next;
