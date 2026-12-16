@@ -320,25 +320,8 @@ network command implemented by this module yet.
 
 ## Next steps
 
-<<<<<<< HEAD
-
-1. **Remaining admin integration.** Connect user commands and an explicit SAVE
-   command to the existing APIs. Report save completion after the worker
-   finishes.
-2. **Timeout integration.** Read current timeout settings when arming timers
-   for new connection and relay phases.
-   \=======
-3. **CLI integration — deferred.** Connect the argument parser to the startup
-   options. Track which flags were explicitly supplied, provide the configuration
-   file path and users before `config_startup_initialize()`, and leave parser
-   defaults unmarked. Add tests for the real parser-to-startup path, including
-   explicit default-valued flags.
-4. **Admin integration.** Connect configuration and user commands to the existing
-   APIs and an explicit SAVE command. Start the admin listener using the
-   configured endpoint before locking endpoints, keep live store access on the
-   server thread, and report save completion after the worker finishes.
-5. **Consumer integration.** Timeouts read current settings when arming a deadline
-   (see [Timeouts](#timeouts)). Call `socks_session_init_relay_buffers()` before
-   using either relay direction when the relay state is integrated.
-
-> > > > > > > master
+1. **Remaining admin integration.** Connect an explicit SAVE command to the
+   existing APIs. Report save completion after the worker finishes. User and
+   configuration commands already update the in-memory stores.
+2. **Relay buffers.** Call `socks_session_init_relay_buffers()` before using
+   either relay direction when the relay state is integrated.

@@ -28,4 +28,12 @@ bool req_logs_live_poll(client *cli, cs_client *cs);
 /** Poll the live tail request if its timer is due and no poll is pending. */
 bool req_logs_live_tick(client *cli, cs_client *cs);
 
+bool req_list_users(client *cli);
+bool req_create_user(
+  client *cli, const char *username, const char *password, auth_role role
+);
+bool req_passwd_user(client *cli, const char *username, const char *password);
+bool req_grant_user(client *cli, const char *username, auth_role role);
+bool req_delete_user(client *cli, const char *username);
+
 #endif

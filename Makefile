@@ -59,6 +59,8 @@ e2e:
 admin-config-e2e:
 	docker compose run -q --rm dev bash -c 'make $(SERVER) && python3 .script/admin_config_e2e.py $(SERVER)'
 
+admin-users-e2e:
+	docker compose run -q --rm dev bash -c 'make BUILD_DIR=/tmp/admin-users-build OUT_DIR=/tmp/admin-users-out /tmp/admin-users-out/server && python3 .script/admin_users_e2e.py /tmp/admin-users-out/server'
 # Run server, admin client and random SOCKS traffic in the docker container
 # Locally: make all && .script/stats_demo.sh
 stats:

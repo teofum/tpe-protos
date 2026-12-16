@@ -3,6 +3,7 @@
 #include <client/request.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
+#include <shared/dyn_array.h>
 #include <shared/mem.h>
 #include <shared/timer.h>
 #include <shared/utils.h>
@@ -70,6 +71,11 @@ static void _init_stats(cs_stats *stats) {
 static void _destroy_stats(cs_stats *stats) {
   timer_set_mode(&stats->timer, TIMER_DISABLED);
   cb_free(&stats->history);
+}
+
+static void _destroy_users(cs_users *users) {
+  da_free(&users->records);
+  memset(users, 0, sizeof(cs_users));
 }
 
 static void _init_sessions(cs_sessions *sessions) {
@@ -162,6 +168,8 @@ void cs_destroy(cs_client *cs) {
   _destroy_stats(&cs->stats);
   _destroy_logs(&cs->logs);
   _destroy_config(&cs->config);
+
+  _destroy_users(&cs->users);
 
   free(cs);
 }
