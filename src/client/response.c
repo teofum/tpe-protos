@@ -106,8 +106,8 @@ _handle_get_config(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   admin_config_value value;
   if (!_res_get_config(res, &value)) return false;
-  cs->last_config_value = value;
-  cs->has_config_value = true;
+  cs->config.last_config_value = value;
+  cs->config.has_config_value = true;
   return true;
 }
 
@@ -116,8 +116,8 @@ _handle_get_config_batch(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   admin_config_value values[ADMIN_CONFIG_KEY_COUNT];
   if (!_res_get_config_batch(res, values)) return false;
-  memcpy(cs->config_snapshot, values, sizeof values);
-  cs->has_config_snapshot = true;
+  memcpy(cs->config.config_snapshot, values, sizeof values);
+  cs->config.has_config_snapshot = true;
   return true;
 }
 
@@ -125,8 +125,8 @@ static bool
 _handle_set_config(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   if (!_res_set_config(res)) return false;
-  cs->has_config_snapshot = false;
-  cs->config_set_acknowledged = true;
+  cs->config.has_config_snapshot = false;
+  cs->config.config_set_acknowledged = true;
   return true;
 }
 
@@ -134,8 +134,8 @@ static bool
 _handle_set_config_batch(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   if (!_res_set_config_batch(res)) return false;
-  cs->has_config_snapshot = false;
-  cs->config_set_acknowledged = true;
+  cs->config.has_config_snapshot = false;
+  cs->config.config_set_acknowledged = true;
   return true;
 }
 

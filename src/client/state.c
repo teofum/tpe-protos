@@ -70,6 +70,10 @@ static void _init_sessions(cs_sessions *sessions) {
   memset(sessions, 0, sizeof(cs_sessions));
 }
 
+static void _init_config(cs_config *config) {
+  memset(config, 0, sizeof(cs_config));
+}
+
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
   cs->active_panel = P_DASHBOARD;
@@ -77,6 +81,7 @@ cs_client *cs_init() {
   _init_login(&cs->login);
   _init_stats(&cs->stats);
   _init_sessions(&cs->sessions);
+  _init_config(&cs->config);
 
   return cs;
 }
@@ -126,8 +131,8 @@ static void _users_leave(client *cli, cs_client *cs) {
 }
 
 static void _config_enter(client *cli, cs_client *cs) {
-  (void) cli;
   (void) cs;
+  req_get_config_batch(cli);
 }
 
 static void _config_leave(client *cli, cs_client *cs) {
