@@ -3,7 +3,9 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include <server/access_log.h>
 #include <server/metrics_store.h>
+#include <server/pop3_sniffer.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -24,6 +26,7 @@ struct sd_relay {
   bool remote_eof;
   bool client_shutdown;
   bool remote_shutdown;
+  pop3_sniffer *pop3;
 };
 
 static sd_relay *_sd_init() {
@@ -33,6 +36,7 @@ static sd_relay *_sd_init() {
 
 static void _sd_destroy(sd_relay *sd) {
   if (!sd) return;
+  free(sd->pop3);
   free(sd);
 }
 
@@ -77,12 +81,35 @@ static socks_state _on_eof(i32 fd, socks_session *session, fd_selector s) {
 
 /* -- I/O ------------------------------------------------------------------- */
 
+static void _sniff_client_bytes(
+  socks_session *session,
+  buffer *buffer,
+  isize recvd
+) {
+  sd_relay *sd = session->state_data.relay;
+  if (!sd->pop3) return;
+
+  usize pending;
+  const u8 *unread = buffer_read_ptr(buffer, &pending);
+  pop3_sniffer_feed(sd->pop3, unread + (pending - recvd), recvd);
+  if (!pop3_sniffer_ready(sd->pop3)) return;
+
+  access_log_pop3_cred(
+    &session->access,
+    pop3_sniffer_username(sd->pop3),
+    pop3_sniffer_password(sd->pop3)
+  );
+  free(sd->pop3);
+  sd->pop3 = NULL;
+}
+
 static socks_state _read(
   i32 from_fd,
   i32 to_fd,
   buffer *buffer,
   socks_session *session,
-  fd_selector s
+  fd_selector s,
+  bool sniff
 ) {
   // Read handler should never be called on a full buffer
   assert(buffer_can_write(buffer));
@@ -92,6 +119,7 @@ static socks_state _read(
   if (recvd < 0) return errno == EAGAIN ? ST_RELAY : ST_ERROR;
   if (recvd == 0) return _on_eof(from_fd, session, s);
   session->timeout_restart = true;
+  if (sniff) _sniff_client_bytes(session, buffer, recvd);
 
   if (!buffer_can_write(buffer)) selector_clear_interest(s, from_fd, OP_READ);
   if (buffer_can_read(buffer)) selector_append_interest(s, to_fd, OP_WRITE);
@@ -100,11 +128,11 @@ static socks_state _read(
 }
 
 static socks_state _read_from_client(socks_session *ses, fd_selector s) {
-  return _read(ses->client_fd, ses->remote_fd, &ses->c2r, ses, s);
+  return _read(ses->client_fd, ses->remote_fd, &ses->c2r, ses, s, true);
 }
 
 static socks_state _read_from_remote(socks_session *ses, fd_selector s) {
-  return _read(ses->remote_fd, ses->client_fd, &ses->r2c, ses, s);
+  return _read(ses->remote_fd, ses->client_fd, &ses->r2c, ses, s, false);
 }
 
 static socks_state _write(
@@ -175,6 +203,12 @@ void sh_relay_begin(u32 state, selector_key *key) {
   // State data MUST be null on handoff
   assert(session->state_data.relay == NULL);
   session->state_data.relay = _sd_init();
+
+  if (session->access.requested_port == POP3_PORT) {
+    sd_relay *sd = session->state_data.relay;
+    sd->pop3 = new(pop3_sniffer);
+    pop3_sniffer_init(sd->pop3);
+  }
 
   // Initialize relay buffers
   buffer_inita(&session->c2r, BUF_SIZE);

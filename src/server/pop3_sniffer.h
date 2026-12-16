@@ -5,6 +5,7 @@
 
 #include <shared/types.h>
 
+#define POP3_PORT 110u
 #define POP3_SNIFFER_FIELD_CAPACITY 256u
 #define POP3_SNIFFER_LINE_CAPACITY 512u
 
