@@ -289,8 +289,10 @@ START_TEST(test_relay_sniffs_pop3_credentials) {
 }
 END_TEST
 
-#define FAILED_LOGIN "USER bob\r\nPASS wrong\r\n"
-#define RETRIED_LOGIN "USER bob\r\nPASS hunter2\r\n"
+#define POP3_USER "bob"
+#define POP3_RIGHT_PASS "hunter2"
+#define FAILED_LOGIN "USER " POP3_USER "\r\nPASS wrong\r\n"
+#define RETRIED_LOGIN "USER " POP3_USER "\r\nPASS " POP3_RIGHT_PASS "\r\n"
 #define TWO_LOGIN_ATTEMPTS 2u
 
 START_TEST(test_relay_logs_every_pop3_login_attempt) {
@@ -304,8 +306,8 @@ START_TEST(test_relay_logs_every_pop3_login_attempt) {
   ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
 
   ck_assert_uint_eq(logged_pop3_creds, TWO_LOGIN_ATTEMPTS);
-  ck_assert_str_eq(logged_pop3_user, "bob");
-  ck_assert_str_eq(logged_pop3_pass, "hunter2");
+  ck_assert_str_eq(logged_pop3_user, POP3_USER);
+  ck_assert_str_eq(logged_pop3_pass, POP3_RIGHT_PASS);
 
   fixture_end(&f);
   fixture_destroy(&f);
