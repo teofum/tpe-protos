@@ -56,9 +56,29 @@ socks_session *socks_session_at(socks_server *srv, usize index) {
   return fake_sessions[index];
 }
 
+static usize fake_kill_calls;
+static u64 fake_last_kill_id;
+
+bool socks_session_kill(socks_server *srv, u64 session_id) {
+  if (srv != _fake_socks_server() || session_id == 0) return false;
+  fake_kill_calls++;
+  fake_last_kill_id = session_id;
+  for (usize i = 0; i < fake_session_count; i++) {
+    if (fake_sessions[i]->access.session_id != session_id) continue;
+    for (usize j = i + 1; j < fake_session_count; j++) {
+      fake_sessions[j - 1] = fake_sessions[j];
+    }
+    fake_session_count--;
+    return true;
+  }
+  return false;
+}
+
 static void _fake_reset() {
   memset(fake_sessions, 0, sizeof fake_sessions);
   fake_session_count = 0;
+  fake_kill_calls = 0;
+  fake_last_kill_id = 0;
 }
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
@@ -92,10 +112,19 @@ static void fixture_init(admin_fixture *f) {
   buffer_inita(&f->session.in, BUFFER_SIZE);
   buffer_inita(&f->session.out, BUFFER_SIZE);
 
+  auth_init();
+  ck_assert_int_eq(auth_add_user("admin", "passwd", ROLE_ADMIN), AUTH_SUCCESS);
+  ck_assert_int_eq(
+    auth_add_user("monitor", "passwd", ROLE_MONITOR),
+    AUTH_SUCCESS
+  );
+  strcpy(f->session.user, "admin");
+
   met_reset();
 }
 
 static void fixture_destroy(admin_fixture *f) {
+  auth_shutdown();
   free(f->session.in.data);
   free(f->session.out.data);
   close(f->key.fd);
@@ -671,6 +700,111 @@ START_TEST(test_list_session_record_serialization) {
 }
 END_TEST
 
+START_TEST(test_kill_session_validation_and_dispatch) {
+  _fake_reset();
+  socks_session *session = _make_session(7, ST_RELAY, "alice");
+  fake_sessions[0] = session;
+  fake_session_count = 1;
+
+  admin_fixture f;
+  fixture_init(&f);
+  f.session.socks = _fake_socks_server();
+
+  u8 request[16];
+  u8 body[9];
+  u64 id_net;
+  admin_status status;
+  usize dlen;
+  u8 *data;
+
+  // ID 0 is invalid.
+  id_net = htonll((u64) 0);
+  memcpy(body, &id_net, sizeof id_net);
+  usize request_len = build_request(request, AM_KILL_SESSION, body, 8);
+  fixture_buffer_put(&f, request, request_len);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  data = finish_response(&f, &status, &dlen);
+  ck_assert_int_eq(status, AR_BAD_REQUEST);
+  ck_assert_uint_eq(dlen, 0);
+  ck_assert_ptr_null(data);
+  ck_assert_uint_eq(fake_kill_calls, 0);
+
+  // Wrong request size is invalid.
+  memset(body, 0, sizeof body);
+  request_len = build_request(request, AM_KILL_SESSION, body, 7);
+  fixture_buffer_put(&f, request, request_len);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  data = finish_response(&f, &status, &dlen);
+  ck_assert_int_eq(status, AR_BAD_REQUEST);
+  ck_assert_uint_eq(dlen, 0);
+  ck_assert_ptr_null(data);
+  ck_assert_uint_eq(fake_kill_calls, 0);
+
+  // Nonexistent session is still SUCCESS and echoes the requested ID.
+  id_net = htonll((u64) 99);
+  memcpy(body, &id_net, sizeof id_net);
+  request_len = build_request(request, AM_KILL_SESSION, body, 8);
+  fixture_buffer_put(&f, request, request_len);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  data = finish_response(&f, &status, &dlen);
+  ck_assert_int_eq(status, AR_SUCCESS);
+  ck_assert_uint_eq(dlen, sizeof(u64));
+  ck_assert_ptr_nonnull(data);
+  u64 echoed_net;
+  memcpy(&echoed_net, data, sizeof echoed_net);
+  ck_assert_uint_eq(ntohll(echoed_net), 99);
+  free(data);
+  ck_assert_uint_eq(fake_kill_calls, 1);
+  ck_assert_uint_eq(fake_last_kill_id, 99);
+  ck_assert_uint_eq(fake_session_count, 1);
+
+  // Monitor role is not allowed to kill sessions.
+  strcpy(f.session.user, "monitor");
+  id_net = htonll((u64) 7);
+  memcpy(body, &id_net, sizeof id_net);
+  request_len = build_request(request, AM_KILL_SESSION, body, 8);
+  fixture_buffer_put(&f, request, request_len);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  data = finish_response(&f, &status, &dlen);
+  ck_assert_int_eq(status, AR_UNAUTHORIZED);
+  ck_assert_uint_eq(dlen, 0);
+  ck_assert_ptr_null(data);
+  ck_assert_uint_eq(fake_kill_calls, 1);
+  ck_assert_uint_eq(fake_session_count, 1);
+
+  // Existing session is killed and response has no data.
+  strcpy(f.session.user, "admin");
+  id_net = htonll((u64) 7);
+  memcpy(body, &id_net, sizeof id_net);
+  request_len = build_request(request, AM_KILL_SESSION, body, 8);
+  fixture_buffer_put(&f, request, request_len);
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  data = finish_response(&f, &status, &dlen);
+  ck_assert_int_eq(status, AR_SUCCESS);
+  ck_assert_uint_eq(dlen, sizeof(u64));
+  ck_assert_ptr_nonnull(data);
+  memcpy(&echoed_net, data, sizeof echoed_net);
+  ck_assert_uint_eq(ntohll(echoed_net), 7);
+  free(data);
+  ck_assert_uint_eq(fake_kill_calls, 2);
+  ck_assert_uint_eq(fake_last_kill_id, 7);
+  ck_assert_uint_eq(fake_session_count, 0);
+
+  fixture_destroy(&f);
+  free(session);
+}
+END_TEST
+
 START_TEST(test_session_state_codes) {
   socks_session session = {0};
   const struct {
@@ -713,6 +847,7 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_list_session_empty_and_validation);
   tcase_add_test(tc, test_list_session_pagination_and_cursor);
   tcase_add_test(tc, test_list_session_record_serialization);
+  tcase_add_test(tc, test_kill_session_validation_and_dispatch);
   tcase_add_test(tc, test_session_state_codes);
   suite_add_tcase(s, tc);
   return s;

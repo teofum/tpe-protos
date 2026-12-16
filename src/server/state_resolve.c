@@ -52,7 +52,6 @@ typedef struct {
   char fqdn[SOCKS_FQDN_CAPACITY];
   u16 port;
   fd_selector s;
-  i32 fd;
 
   // Output, written by the worker before `done` is set
   socks_status status;
@@ -72,8 +71,8 @@ static bool _job_release(resolve_job *job) {
 }
 
 /* -- Worker accounting -----------------------------------------------------
- * Workers are detached, so nothing joins them. They still use the selector
- * (selector_notify_block), so shutdown must not destroy it while any of them is
+ * Workers are detached, so nothing joins them. They wake the selector with
+ * selector_wake(), so shutdown must not destroy it while any of them is
  * running: count them and let shutdown wait until the count drops to zero.
  */
 
@@ -164,16 +163,14 @@ static void *_resolve_thread(void *arg) {
   resolve_job *job = arg;
   _resolve(job);
 
-  // Copy what we need: after our release the job may be freed by the session
+  // The selector thread owns all session/state data and polls completed jobs.
+  // The worker only publishes the result and wakes the selector: if the
+  // session was killed or timed out, nobody will pick this job up, so no stale
+  // fd-specific notification can ever reach a handler.
   fd_selector s = job->s;
-  i32 fd = job->fd;
   atomic_store(&job->done, true);
-
-  // If we were the last owner the session is gone: nobody to notify.
-  // TODO: Handle selector_notify_block failure; the session would otherwise be
-  // left waiting until its timeout.
-  if (!_job_release(job)) selector_notify_block(s, fd);
-  // From here on this thread no longer uses the selector
+  selector_wake(s);
+  _job_release(job);
   _worker_finished();
   return NULL;
 }
@@ -224,7 +221,6 @@ socks_state sh_resolve_write(selector_key *key) {
   *job = (resolve_job){
     .port = session->port,
     .s = key->s,
-    .fd = session->client_fd,
   };
   snprintf(job->fqdn, sizeof job->fqdn, "%s", session->fqdn);
   atomic_init(&job->done, false);

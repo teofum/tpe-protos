@@ -57,6 +57,7 @@ typedef enum {
   SS_REPLY = 0x05,
   SS_RELAY = 0x06,
   SS_CLOSING = 0xFF,
+  SS_KILLED = 0xFE, // Client-only marker for a successfully killed session
 } cs_session_state;
 
 typedef struct {

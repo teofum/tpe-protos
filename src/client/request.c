@@ -48,3 +48,16 @@ bool req_sessions(client *cli, u64 cursor) {
   if (!success) free(req.data);
   return success;
 }
+
+bool req_kill_session(client *cli, u64 session_id) {
+  if (!cli) return false;
+
+  client_request req;
+  u8 *out = _req_init(&req, AM_KILL_SESSION, sizeof(u64));
+  u64 id_net = htonll(session_id);
+  memcpy(out, &id_net, sizeof id_net);
+
+  bool success = cl_push_request(cli, &req);
+  if (!success) free(req.data);
+  return success;
+}

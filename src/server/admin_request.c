@@ -184,13 +184,16 @@ static void _serialize_session_record(u8 *out, socks_session *session) {
 /* -- Method handlers ------------------------------------------------------- */
 
 static admin_status _mh_stats(admin_session *session) {
-  session->response_dlen = sizeof(metrics_snapshot);
-  session->response_data = safe_calloc(1, sizeof(metrics_snapshot));
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  u8 *response = calloc(1, sizeof(metrics_snapshot));
+  if (response == NULL) return AR_SERVFAIL;
 
   metrics_snapshot met = met_get();
 
   // Stats response is just a sequence of u64 fields with no padding
-  u64 *data_u64 = (u64 *) session->response_data;
+  u64 *data_u64 = (u64 *) response;
   data_u64[0] = htonll(met.total_sessions);
   data_u64[1] = htonll(met.current_sessions);
   data_u64[2] = htonll(met.max_sessions);
@@ -203,6 +206,8 @@ static admin_status _mh_stats(admin_session *session) {
   data_u64[5 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
   data_u64[5 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
 
+  session->response_data = response;
+  session->response_dlen = sizeof(metrics_snapshot);
   return AR_SUCCESS;
 }
 
@@ -241,7 +246,8 @@ static admin_status _mh_list_session(admin_session *session) {
 
   usize response_len =
     LIST_SESSION_RESPONSE_HEADER_SIZE + count * LIST_SESSION_RECORD_SIZE;
-  u8 *response = safe_calloc(1, response_len);
+  u8 *response = calloc(1, response_len);
+  if (response == NULL) return AR_SERVFAIL;
   response[0] = (u8) count;
   u64 next_net = htonll(next_cursor);
   memcpy(response + 1, &next_net, sizeof next_net);
@@ -264,10 +270,44 @@ static admin_status _mh_list_session(admin_session *session) {
   return AR_SUCCESS;
 }
 
+#define KILL_SESSION_REQUEST_SIZE sizeof(u64)
+
+static admin_status _mh_kill_session(admin_session *session) {
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  asd_request *request = session->state_data.request;
+  if (
+    request == NULL || request->data == NULL ||
+    request->data_len != KILL_SESSION_REQUEST_SIZE
+  ) {
+    return AR_BAD_REQUEST;
+  }
+
+  u64 id_net;
+  memcpy(&id_net, request->data, sizeof id_net);
+  u64 session_id = ntohll(id_net);
+  if (session_id == 0) return AR_BAD_REQUEST;
+
+  if (session->socks == NULL) return AR_SERVFAIL;
+
+  u8 *response = calloc(1, sizeof(u64));
+  if (response == NULL) return AR_SERVFAIL;
+
+  socks_session_kill(session->socks, session_id);
+  u64 echoed = htonll(session_id);
+  memcpy(response, &echoed, sizeof echoed);
+  session->response_data = response;
+  session->response_dlen = sizeof(u64);
+  return AR_SUCCESS;
+}
+
 static ar_method_handler _method_dispatch[256] = {
   [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
   [AM_LIST_SESSION] =
     {.type = MH_BLOCKING, .fn = _mh_list_session, .min_role = ROLE_MONITOR},
+  [AM_KILL_SESSION] =
+    {.type = MH_BLOCKING, .fn = _mh_kill_session, .min_role = ROLE_ADMIN},
   // TODO other methods go here...
 };
 
@@ -463,7 +503,7 @@ admin_state ash_request_write(selector_key *key) {
 
   switch (sd->state) {
   case HANDLE_METHOD:
-    if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
+    if (session->request_status != AR_SUCCESS) return AS_RESPONSE;
     return _handle_method(session, key->s);
   case DONE:
     return AS_RESPONSE;

@@ -194,9 +194,28 @@ static void _handle_sessions(client_response *res, client *cli, cs_client *cs) {
   cs->sessions = parsed;
 }
 
+static void
+_handle_kill_session(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  if (res->data == NULL || res->dlen != sizeof(u64)) return;
+
+  u64 id_net;
+  memcpy(&id_net, res->data, sizeof id_net);
+  u64 session_id = ntohll(id_net);
+  if (session_id == 0) return;
+
+  for (usize i = 0; i < cs->sessions.n_records; i++) {
+    if (cs->sessions.records[i].session_id == session_id) {
+      cs->sessions.records[i].state = SS_KILLED;
+      return;
+    }
+  }
+}
+
 static response_handler _dispatch[256] = {
   [AM_STATS] = _handle_stats,
   [AM_LIST_SESSION] = _handle_sessions,
+  [AM_KILL_SESSION] = _handle_kill_session,
   // TODO other methods go here...
 };
 
