@@ -60,6 +60,8 @@ typedef enum {
   SS_CLOSING = 0xFF,
   SS_KILLED = 0xFE, // Client-only marker for a successfully killed session
 } cs_session_state;
+extern const char *cs_session_state_name[];
+extern i32 cs_session_state_color[];
 
 typedef struct {
   u64 session_id;

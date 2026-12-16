@@ -105,8 +105,7 @@ void ui_rect(rect r);
 
 void ui_frame_begin(rect r, ui_frame_style style, vec2i padding);
 void ui_frame_end();
-
-void ui_window(rect r, const char *title);
+void ui_window(rect r, const char *title, vec2i padding);
 
 void ui_text(rect r, const char *fmt, ...);
 void ui_text_a(rect r, i32 attr, const char *fmt, ...);

@@ -10,7 +10,9 @@
 #include <shared/socks_types.h>
 #include <shared/timer.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
+#include "client/request.h"
 #include "client_ui.h"
 
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
@@ -35,10 +37,13 @@ void cui_main(client *cli, cs_client *cs) {
       cui_dashboard(cs);
       break;
     case P_SESSIONS:
-      cui_sessions();
+      cui_sessions(cli, &cs->sessions);
       break;
     case P_USERS:
+      cui_users();
+      break;
     case P_CONFIG:
+      cui_config();
       break;
     }
     ui_frame_end();
@@ -69,7 +74,7 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 13}, "login");
+  ui_window((rect){0, 0, 50, 13}, "login", (vec2i){2, 1});
   {
     ui_tabindex_update(ti);
 
@@ -97,14 +102,28 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 void cui_statusline(cs_client *cs) {
   ui_anchor_next(UI_START, UI_END);
   ui_frame_begin((rect){0, -1, 0, 1}, UI_FRAME_NONE, (vec2i){0, 0});
-  ui_text(
-    (rect){0, 0},
-    "STATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINE"
-    "STATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINE"
-  );
+  {
+    ui_text((rect){1, 0}, "quit");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){1, 0}, A_BOLD, "q");
+
+    for_range(i, 0, 4) {
+      ui_text((rect){12 + i * 12, 0}, cs_ui_panel_name[i]);
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_text_a(
+        (rect){12 + i * 12, 0},
+        A_BOLD,
+        (const char[]){cs_ui_panel_name[i][0], 0}
+      );
+    }
+  }
   ui_frame_end();
 
-  if (ui_char() == ('q' & 0x1f)) cs->exit_requested = true;
+  if (ui_char() == 'q') cs->exit_requested = true;
+  if (ui_char() == 'd') cs->active_panel = P_DASHBOARD;
+  if (ui_char() == 's') cs->active_panel = P_SESSIONS;
+  if (ui_char() == 'u') cs->active_panel = P_USERS;
+  if (ui_char() == 'c') cs->active_panel = P_CONFIG;
 }
 
 void cui_dashboard(cs_client *cs) {
@@ -155,13 +174,8 @@ _human_readable_bytes(u64 bytes, u64 *out, const char **out_unit, u64 scale) {
 void cui_stats(cs_stats *l) {
   i16 w = STATS_WINDOW_WIDTH;
 
-  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){0, 0});
+  ui_window((rect){0, 0}, "stats", (vec2i){0, 0});
   {
-    ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){1, -1}, "┐     ┌");
-    ui_color_next(COLOR_WIN_TITLE);
-    ui_text_a((rect){2, -1}, A_BOLD, "stats");
-
     // Timer interval adjust
     u64 iv = timer_get_interval(&l->timer);
     ui_anchor(UI_END, UI_START);
@@ -263,13 +277,8 @@ void cui_stats(cs_stats *l) {
 }
 
 void cui_stats_breakdown(cs_stats *l) {
-  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){1, 0});
+  ui_window((rect){0, 0}, "session status", (vec2i){1, 0});
   {
-    ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){0, -1}, "┐              ┌");
-    ui_color_next(COLOR_WIN_TITLE);
-    ui_text_a((rect){1, -1}, A_BOLD, "session status");
-
     u64 finished = l->data.total_sessions - l->data.current_sessions;
     i16 y = 0;
     ui_color_next(COLOR_DIM);
@@ -301,11 +310,71 @@ void cui_stats_breakdown(cs_stats *l) {
   ui_frame_end();
 }
 
-void cui_sessions() {
-  ui_rect((rect){0, 0}); // Placeholder
-  ui_anchor_next(UI_CENTER, UI_CENTER);
-  ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_text((rect){0, 0, 0, 1}, "Sessions not yet implemented");
+void cui_sessions(client *cli, cs_sessions *s) {
+  vec2i avail;
+  ui_window((rect){0, 0}, "sessions", (vec2i){2, 1});
+  {
+    avail = ui_avail((vec2i){0, 0});
+
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-23, -2}, "┐       ┌");
+    ui_text((rect){-22, -2}, "refresh");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-22, -2}, A_BOLD, "r");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-13, -2}, "┐    ┌");
+    ui_text((rect){-12, -2}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-12, -2}, A_BOLD, "m");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-6, -2}, "┐     ┌");
+    ui_text((rect){-5, -2}, "begin");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-5, -2}, A_BOLD, "b");
+    ui_anchor(UI_START, UI_START);
+
+    i16 y = 0;
+    ui_color_next(COLOR_DIM);
+    ui_text_a(
+      (rect){0, y++},
+      A_BOLD,
+      "%8s %-10s %-20s %-40s %-5s %-40s %-5s",
+      "id",
+      "state",
+      "username",
+      "client",
+      "port",
+      "remote",
+      "port"
+    );
+
+    for_range(i, 0, min(s->n_records, avail.y - 1)) {
+      cs_session_record *sr = &s->records[i];
+      ui_text(
+        (rect){0, y},
+        "%8lu %-10d %-20s %-40s %-5u %-40s %-5u",
+        sr->session_id,
+        sr->state,
+        sr->uname,
+        sr->client_addr,
+        sr->client_port,
+        sr->remote_addr,
+        sr->remote_port
+      );
+      ui_color_next(cs_session_state_color[sr->state]);
+      ui_text((rect){9, y++}, "%-10s", cs_session_state_name[sr->state]);
+    }
+  }
+  ui_frame_end();
+
+  u8 pmax = min(SESSIONS_MAX, avail.y - 1);
+  if (ui_char() == 'r')
+    req_sessions(cli, pmax, s->n_records > 0 ? s->records[0].session_id : 0);
+  if (ui_char() == 'b') req_sessions(cli, pmax, 0);
+  if (ui_char() == 'm') req_sessions(cli, pmax, s->cursor);
 }
 
 void cui_users() {
@@ -325,7 +394,7 @@ void cui_config() {
 void cui_error_overlay(client *cli, cs_client *cs) {
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 70, 9}, "Error");
+  ui_window((rect){0, 0, 70, 9}, "Error", (vec2i){2, 1});
   {
     ui_text((rect){0, 0}, "%s", cs->error);
 

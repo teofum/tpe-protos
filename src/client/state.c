@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include <client/ui.h>
 #include <shared/circular_buffer.h>
 #include <shared/mem.h>
 #include <shared/timer.h>
@@ -16,6 +17,30 @@ const char *cs_ui_panel_name[] = {
   [P_SESSIONS] = "sessions",
   [P_USERS] = "users",
   [P_CONFIG] = "config",
+};
+
+const char *cs_session_state_name[] = {
+  [SS_HANDSHAKE] = "handshake",
+  [SS_AUTH] = "auth",
+  [SS_REQUEST] = "request",
+  [SS_RESOLVING] = "resolving",
+  [SS_CONNECTING] = "connecting",
+  [SS_REPLY] = "reply",
+  [SS_RELAY] = "relay",
+  [SS_CLOSING] = "closing",
+  [SS_KILLED] = "killed",
+};
+
+i32 cs_session_state_color[] = {
+  [SS_HANDSHAKE] = RGB(2, 3, 5),
+  [SS_AUTH] = RGB(2, 3, 5),
+  [SS_REQUEST] = COLOR_DEFAULT,
+  [SS_RESOLVING] = RGB(5, 4, 2),
+  [SS_CONNECTING] = RGB(5, 4, 2),
+  [SS_REPLY] = COLOR_DEFAULT,
+  [SS_RELAY] = RGB(2, 5, 3),
+  [SS_CLOSING] = GREY(7),
+  [SS_KILLED] = RGB(5, 1, 1),
 };
 
 static void _init_login(cs_login *login) {

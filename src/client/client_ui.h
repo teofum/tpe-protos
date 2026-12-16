@@ -27,7 +27,7 @@ void cui_dashboard(cs_client *cs);
 void cui_stats(cs_stats *l);
 void cui_stats_breakdown(cs_stats *l);
 
-void cui_sessions();
+void cui_sessions(client *cli, cs_sessions *s);
 
 void cui_users();
 
