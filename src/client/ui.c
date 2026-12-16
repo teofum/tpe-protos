@@ -424,7 +424,38 @@ bool ui_button(rect r, const char *label, bool active) {
   if (len < r.w) r.x += (r.w - len) / 2;
   mvaddnstr(r.y, r.x, label, r.w);
 
-  if (active && (ui_take_char('\n') || ui_take_char('\r'))) {
+  if (active && (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' ')))
+    return true;
+
+  return false;
+}
+
+/* -- Checkbox -------------------------------------------------------------- */
+
+bool ui_checkbox(rect r, const char *label, bool *checked, bool active) {
+  r.h = 1;
+  r = _align_default(r);
+
+  i32 pair = active ? COLOR_HIGHLIGHT : COLOR_DIM;
+  attr_set(A_NORMAL, 0, &pair);
+  mvaddch(r.y, r.x, '[');
+  mvaddch(r.y, r.x + 2, ']');
+
+  if (checked && *checked) {
+    i32 pair = active ? COLOR_HIGHLIGHT : COLOR_WIN_TITLE;
+    attr_set(A_BOLD, 0, &pair);
+    mvaddstr(r.y, r.x + 1, "✔");
+  }
+
+  pair = active ? COLOR_HIGHLIGHT : COLOR_DEFAULT;
+  attr_set(A_NORMAL, 0, &pair);
+  r.x += 3;
+  mvaddnstr(r.y, r.x, label, r.w);
+
+  if (
+    active && (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' '))
+  ) {
+    if (checked) *checked = !(*checked);
     return true;
   }
 

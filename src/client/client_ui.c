@@ -505,27 +505,32 @@ void cui_config(client *cli, cs_client *cs, bool active) {
       ui_tabitem(ti, 4) && active
     );
 
-    // Leave three rows free for the future log_enabled control.
+    r.w = 0;
+    r.y += 4;
+    ui_checkbox(
+      r,
+      "enable logging",
+      &cfg->log_enabled,
+      ui_tabitem(ti, 5) && active
+    );
+
     r.x = 0;
     r.w = 0;
-    r.y += 6;
-    if (ui_textinput(
-          r,
-          "log path",
-          &cfg->log_path,
-          ui_tabitem(ti, 5) && active
-        ))
+    r.y += 2;
+    if (
+      ui_textinput(r, "log path", &cfg->log_path, ui_tabitem(ti, 6) && active)
+    )
       ui_tabindex_next(ti);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
     bool apply =
-      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 6) && active);
+      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 7) && active);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
     bool reset =
-      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 7) && active);
+      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 8) && active);
 
     if (apply) {
       admin_config_value values[ADMIN_CONFIG_KEY_COUNT];

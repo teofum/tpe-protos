@@ -120,6 +120,8 @@ void ui_text_wrap(rect r, const char *fmt, ...);
 
 bool ui_button(rect r, const char *label, bool active);
 
+bool ui_checkbox(rect r, const char *label, bool *checked, bool active);
+
 bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active);
 bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active);
 
