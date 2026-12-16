@@ -71,10 +71,10 @@ static sigset_t emptyset, blockset;
 selector_status selector_init(const struct selector_init *c) {
   memcpy(&conf, c, sizeof(conf));
 
-  // inicializamos el sistema de comunicación entre threads y el selector
-  // principal. La técnica se encuentra descripta en
-  // "The new epoll_pwait() system call" <https://lwn.net/Articles/176911/>
-  //  March 24, 2006
+  // Inicializamos el sistema de comunicación entre threads y el selector
+  // principal. La técnica, adaptada para su uso con epoll_pwait, se encuentra
+  // descripta en "The new pselect() system call"
+  // <https://lwn.net/Articles/176911/> March 24, 2006
   selector_status ret = SELECTOR_SUCCESS;
   struct sigaction act = {
     .sa_handler = wake_handler,
@@ -92,7 +92,6 @@ selector_status selector_init(const struct selector_init *c) {
   // 1. Registramos una función que atenderá la señal de interrupción
   //    del selector.
   //    Esta interrupción es útil en entornos multi-hilos.
-
   if (sigaction(conf.signal, &act, 0)) {
     ret = SELECTOR_IO;
     goto finally;
@@ -223,10 +222,8 @@ static uint32_t interest_to_epoll(fd_interest interest) {
   return events;
 }
 
-static selector_status item_update_epoll(
-  fd_selector s,
-  const struct item *item
-) {
+static selector_status
+item_update_epoll(fd_selector s, const struct item *item) {
   struct epoll_event ev = {
     .events = interest_to_epoll(item->interest),
     .data.fd = item->fd,
@@ -304,8 +301,7 @@ fd_selector selector_new(const size_t initial_elements) {
     ret->resolution_jobs = 0;
     pthread_mutex_init(&ret->resolution_mutex, 0);
     ret->epfd = epoll_create1(EPOLL_CLOEXEC);
-    if (ret->epfd == -1 ||
-        0 != ensure_capacity(ret, initial_elements)) {
+    if (ret->epfd == -1 || 0 != ensure_capacity(ret, initial_elements)) {
       selector_destroy(ret);
       ret = NULL;
     }
@@ -403,8 +399,10 @@ selector_status selector_unregister_fd(fd_selector s, const int fd) {
   }
 
   // Quitar del epoll antes de handle_close: el callback puede cerrar el fd.
-  if (-1 == epoll_ctl(s->epfd, EPOLL_CTL_DEL, fd, NULL) &&
-      errno != ENOENT && errno != EBADF) {
+  if (
+    -1 == epoll_ctl(s->epfd, EPOLL_CTL_DEL, fd, NULL) && errno != ENOENT &&
+    errno != EBADF
+  ) {
     ret = SELECTOR_IO;
     goto finally;
   }
@@ -506,7 +504,8 @@ finally:
  * se encarga de manejar los resultados de epoll_pwait().
  * se encuentra separado para facilitar el testing
  */
-static void handle_events(fd_selector s, const struct epoll_event *events, int n) {
+static void
+handle_events(fd_selector s, const struct epoll_event *events, int n) {
   struct selector_key key = {
     .s = s,
   };
@@ -648,13 +647,8 @@ selector_status selector_select(fd_selector s) {
   ret = ensure_events_capacity(s, s->fd_count);
   if (ret != SELECTOR_SUCCESS) { goto finally; }
 
-  int fds = epoll_pwait(
-    s->epfd,
-    s->events,
-    (int) s->events_size,
-    timeout,
-    &emptyset
-  );
+  int fds =
+    epoll_pwait(s->epfd, s->events, (int) s->events_size, timeout, &emptyset);
   if (-1 == fds) {
     switch (errno) {
     case EAGAIN:
