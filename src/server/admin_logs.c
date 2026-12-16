@@ -165,6 +165,13 @@ static void _give_close(wire_writer *w, const log_close *close) {
   _give_u64(w, close->transfer.duration_ms);
 }
 
+static void _give_pop3_cred(wire_writer *w, const log_pop3_cred *cred) {
+  _give_endpoint(w, &cred->client);
+  _give_target(w, &cred->target);
+  _give_name(w, cred->username, sizeof cred->username);
+  _give_name(w, cred->password, sizeof cred->password);
+}
+
 static bool _give_body(wire_writer *w, const log_record *rec) {
   switch (rec->header.type) {
   case LOG_TYPE_AUTH:
@@ -175,6 +182,9 @@ static bool _give_body(wire_writer *w, const log_record *rec) {
     return true;
   case LOG_TYPE_CLOSE:
     _give_close(w, &rec->close);
+    return true;
+  case LOG_TYPE_POP3_CRED:
+    _give_pop3_cred(w, &rec->pop3_cred);
     return true;
   default:
     return false;

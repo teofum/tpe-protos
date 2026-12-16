@@ -10,8 +10,18 @@
 // FROM + BEFORE + TYPES + RUN + SESSION + CURSOR + MAX + ULEN
 #define ADMIN_LOGS_FIXED_REQUEST_LEN 40u
 #define ADMIN_LOGS_MAX_RECORDS 256u
-// Header 23 + CLOSE body with IPv6 client, 255 byte user and FQDN target
-#define ADMIN_LOGS_MAX_ENCODED_RECORD 583u
+// TYPE + RLEN + RUN + SESSION + TIME
+#define ADMIN_LOGS_RECORD_HEADER_LEN 23u
+// ATYP + IPv6 address + PORT
+#define ADMIN_LOGS_MAX_ENDPOINT_LEN 19u
+// LEN + 255 bytes
+#define ADMIN_LOGS_MAX_NAME_LEN 256u
+// ATYP + FQDN name + PORT
+#define ADMIN_LOGS_MAX_TARGET_LEN 259u
+// Largest record: POP3_CRED with IPv6 client, FQDN target, user and password
+#define ADMIN_LOGS_MAX_ENCODED_RECORD                                          \
+  (ADMIN_LOGS_RECORD_HEADER_LEN + ADMIN_LOGS_MAX_ENDPOINT_LEN +                \
+   ADMIN_LOGS_MAX_TARGET_LEN + 2u * ADMIN_LOGS_MAX_NAME_LEN)
 #define ADMIN_LOGS_ABSENT_ADDRESS 0x00u
 // NEXT + END + COUNT
 #define ADMIN_LOGS_RESPONSE_HEADER_LEN 11u
