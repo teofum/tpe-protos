@@ -8,13 +8,27 @@ does not enable any users; its example user records are comments.
 
 ## Current integration status
 
-`main.c` parses command-line options, initializes the config and auth stores,
-loads an explicitly selected configuration file, and starts the SOCKS and
-admin listeners. It does not automatically look for `server.conf` or the sample
-file. The admin server supports GET CONFIG, GET CONFIG BATCH, SET CONFIG and
-SET CONFIG BATCH. The administration client has request builders and response
-parsers for these methods; its TUI
-currently shows only the login screen. Timeout enforcement remains pending.
+The C APIs described below are implemented. `main.c` initializes configuration
+and auth explicitly, then calls `config_startup_initialize(&options, &error)`,
+but currently creates `options` with `{0}`. That means no file path, no explicit
+overrides, and no users from the command line: the executable starts with
+defaults and an empty user store.
+It does not automatically look for `server.conf` or the sample file.
+
+The CLI parser integration will provide the file path, explicitly supplied
+flags, and users before that call. No configuration-file flag is connected in
+this branch yet. The examples below demonstrate the C API and file format.
+
+This branch has no admin listener/protocol or access
+logger. The administration client is a stub. The relay buffer helper is
+implemented, but no relay state calls it yet.
+
+The SOCKS server also has an incomplete state table in
+[socks.c](../src/server/socks.c). `stm_init()` checks every table entry and
+currently aborts session creation when a client is accepted. Listener and
+individual handler tests pass, but the complete proxy flow requires those
+states to be integrated. The configuration API examples can run independently
+of the listener and state machine.
 
 ## File format
 
@@ -40,20 +54,20 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 
 ### Keys and defaults
 
-| Key | Default | Accepted values and meaning |
-| --- | --- | --- |
-| `socks_address` | `127.0.0.1` | Numeric IPv4 or IPv6 listening address. |
-| `socks_port` | `1080` | Listening port, 1–65535. |
-| `admin_address` | `127.0.0.1` | Numeric IPv4 or IPv6 address for the admin listener. |
-| `admin_port` | `1081` | Admin listening port, 1–65535. |
-| `handshake_buffer_size` | `512` | Bytes per handshake input/output buffer, 512–65536. |
-| `relay_buffer_size` | `8192` | Bytes per relay direction, 512–65536; allocated on demand by the relay helper. |
-| `handshake_timeout_seconds` | `30` | Seconds per greeting/authentication/request phase, 1–3600. Enforcement pending. |
-| `connect_timeout_seconds` | `30` | Seconds per outbound connection attempt, 1–3600. Enforcement pending. |
-| `relay_timeout_seconds` | `120` | Seconds of relay inactivity, 1–3600. Enforcement pending; intended to refresh on I/O progress in either direction. |
-| `log_enabled` | `true` | `true` or `false`. See [access_log.md](access_log.md). |
-| `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. |
-| `user` | None | Repeatable `username:password[:role]` record. Each credential must contain 1–255 decoded bytes. `role` is `USER` (default), `MONITOR` or `ADMIN`. |
+| Key                         | Default      | Accepted values and meaning                                                                                                                       |
+| --------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `socks_address`             | `127.0.0.1`  | Numeric IPv4 or IPv6 listening address.                                                                                                           |
+| `socks_port`                | `1080`       | Listening port, 1–65535.                                                                                                                          |
+| `admin_address`             | `127.0.0.1`  | Numeric IPv4 or IPv6 address for the admin listener.                                                                                              |
+| `admin_port`                | `1081`       | Admin listening port, 1–65535.                                                                                                                    |
+| `handshake_buffer_size`     | `512`        | Bytes per handshake input/output buffer, 512–65536.                                                                                               |
+| `relay_buffer_size`         | `8192`       | Bytes per relay direction, 512–65536; allocated on demand by the relay helper.                                                                    |
+| `handshake_timeout_seconds` | `30`         | Seconds per SOCKS greeting, authentication, request and reply phase, and for the admin handshake, 1–3600. See [Timeouts](#timeouts).              |
+| `connect_timeout_seconds`   | `30`         | Seconds for DNS resolution and for each outbound connection attempt, 1–3600.                                                                      |
+| `relay_timeout_seconds`     | `120`        | Seconds of SOCKS relay inactivity, restarted on I/O progress in either direction, 1–3600.                                                         |
+| `log_enabled`               | `true`       | `true` or `false`. See [access_log.md](access_log.md).                                                                                            |
+| `log_path`                  | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled.                                                                        |
+| `user`                      | None         | Repeatable `username:password[:role]` record. Each credential must contain 1–255 decoded bytes. `role` is `USER` (default), `MONITOR` or `ADMIN`. |
 
 Use plain IPv4 or unbracketed IPv6 literals, for example `127.0.0.1` or `::1`.
 Address validation uses the platform's `inet_pton()`; it performs no hostname
@@ -73,14 +87,14 @@ case-sensitive. The `-u`/`--user` command-line option accepts exactly this recor
 syntax and escapes (quote or otherwise protect the backslashes from the shell).
 These escapes are supported in values, both credentials, and the role:
 
-| File text | Decoded byte |
-| --- | --- |
-| `\\` | Backslash |
-| `\:` | Colon |
-| `\n` | Line feed |
-| `\r` | Carriage return |
-| `\t` | Tab |
-| `\xHH` | One nonzero byte, with exactly two hexadecimal digits |
+| File text | Decoded byte                                          |
+| --------- | ----------------------------------------------------- |
+| `\\`      | Backslash                                             |
+| `\:`      | Colon                                                 |
+| `\n`      | Line feed                                             |
+| `\r`      | Carriage return                                       |
+| `\t`      | Tab                                                   |
+| `\xHH`    | One nonzero byte, with exactly two hexadecimal digits |
 
 To preserve leading or trailing spaces, write them as `\x20`; use `\t` for
 tabs. `\x00` is rejected. Limits count decoded bytes, not characters, so a
@@ -107,11 +121,11 @@ space. These records are examples, not built-in accounts.
 Roles are ordered by increasing access level and stored as the admin protocol's
 `ROLE` field values:
 
-| Role name | Value | Access |
-| --- | --- | --- |
-| `USER` | `0x00` | SOCKS5 user/password authentication only. This is the default when a record omits the role. |
-| `MONITOR` | `0x01` | SOCKS5 plus read-only admin requests whose access level is `MONITOR`. |
-| `ADMIN` | `0x02` | SOCKS5 plus every admin request. |
+| Role name | Value  | Access                                                                                      |
+| --------- | ------ | ------------------------------------------------------------------------------------------- |
+| `USER`    | `0x00` | SOCKS5 user/password authentication only. This is the default when a record omits the role. |
+| `MONITOR` | `0x01` | SOCKS5 plus read-only admin requests whose access level is `MONITOR`.                       |
+| `ADMIN`   | `0x02` | SOCKS5 plus every admin request.                                                            |
 
 Role names are case-sensitive. The SOCKS5 server ignores the role: every user,
 including `USER`, can authenticate. The admin server, when implemented, will use
@@ -198,6 +212,31 @@ or duplicate CLI users use `error.user_index`. File details include the line/key
 and system error where available. Success and invalid arguments have no error
 payload.
 
+## Timeouts
+
+Each session keeps one absolute deadline on the monotonic clock. The main loop
+calls `socks_check_timeouts()` and `admin_check_timeouts()` after every
+`selector_select()`. The select timeout is 1 second, so an expired deadline is
+handled at most about one second late.
+
+| SOCKS phase                           | Deadline                                                                                   | On expiry                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| Greeting and method reply             | `handshake_timeout_seconds`, from accept                                                   | Close                                                  |
+| Authentication and its reply          | `handshake_timeout_seconds`                                                                | Close                                                  |
+| Request                               | `handshake_timeout_seconds`                                                                | Close                                                  |
+| DNS resolution (domain name requests) | `connect_timeout_seconds`, separate from the connection attempts                           | Reply `0x06` (TTL expired), then close                 |
+| Each connection attempt               | `connect_timeout_seconds` per address                                                      | Try the next address; after the last one, reply `0x06` |
+| Reply                                 | `handshake_timeout_seconds`                                                                | Close                                                  |
+| Relay                                 | `relay_timeout_seconds`, restarted whenever bytes are received or sent in either direction | Close both sockets                                     |
+
+| Admin phase                | Deadline                                                                  | On expiry |
+| -------------------------- | ------------------------------------------------------------------------- | --------- |
+| Handshake and its response | `handshake_timeout_seconds`, from accept                                  | Close     |
+| Requests and responses     | None: an authenticated client may stay connected without sending anything | —         |
+
+A timed-out DNS lookup cannot be cancelled: its worker thread finishes in the
+background, owns its result and frees it. Shutdown waits for these workers.
+
 ## Runtime changes
 
 The live stores belong to the server thread. Use `config_get()` to obtain an
@@ -207,13 +246,13 @@ live settings unchanged. The admin protocol exposes one-key GET CONFIG and SET
 CONFIG operations, plus GET CONFIG BATCH and atomic SET CONFIG BATCH
 operations; see [proto_admin.txt](proto_admin.txt).
 
-| Setting | Runtime behavior |
-| --- | --- |
-| Listening addresses and ports | After `config_finish_startup()`, changing either endpoint returns `CONFIG_STARTUP_ONLY`. Restart with the desired startup settings. |
+| Setting                          | Runtime behavior                                                                                                                                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listening addresses and ports    | After `config_finish_startup()`, changing either endpoint returns `CONFIG_STARTUP_ONLY`. Restart with the desired startup settings.                                                               |
 | Handshake and relay buffer sizes | Allocations use the current global settings. Existing buffers keep their size and queued data. Relay buffers allocated after an update use the new size, including for sessions accepted earlier. |
-| Timeout settings | Stored in the global configuration. Connecting the timeout service remains pending. |
-| Log settings | Stored immediately. The access logger reads current settings on every append and reopens the file when the path changes. |
-| Users, passwords and roles | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
+| Timeout settings                 | Read when a deadline is armed. Deadlines already armed keep their expiry; the next phase or relay progress uses the new value.                                                                    |
+| Log settings                     | Stored immediately. The access logger reads current settings on every append and reopens the file when the path changes.                                                                          |
+| Users, passwords and roles       | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected.                                          |
 
 Manage users directly through [auth_store.h](../src/server/auth_store.h):
 `auth_add_user()`, `auth_update_password()`, `auth_update_role()`, and
@@ -281,8 +320,25 @@ network command implemented by this module yet.
 
 ## Next steps
 
+<<<<<<< HEAD
+
 1. **Remaining admin integration.** Connect user commands and an explicit SAVE
    command to the existing APIs. Report save completion after the worker
    finishes.
 2. **Timeout integration.** Read current timeout settings when arming timers
    for new connection and relay phases.
+   \=======
+3. **CLI integration — deferred.** Connect the argument parser to the startup
+   options. Track which flags were explicitly supplied, provide the configuration
+   file path and users before `config_startup_initialize()`, and leave parser
+   defaults unmarked. Add tests for the real parser-to-startup path, including
+   explicit default-valued flags.
+4. **Admin integration.** Connect configuration and user commands to the existing
+   APIs and an explicit SAVE command. Start the admin listener using the
+   configured endpoint before locking endpoints, keep live store access on the
+   server thread, and report save completion after the worker finishes.
+5. **Consumer integration.** Timeouts read current settings when arming a deadline
+   (see [Timeouts](#timeouts)). Call `socks_session_init_relay_buffers()` before
+   using either relay direction when the relay state is integrated.
+
+> > > > > > > master
