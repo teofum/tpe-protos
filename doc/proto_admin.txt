@@ -102,7 +102,7 @@ METHOD  NAME              ROLE      DESCRIPTION
 0x11    CREATE USER       ADMIN     Registra un nuevo usuario
 0x12    PASSWD USER       ADMIN     Cambia la contraseña de un usuario
 0x13    GRANT USER        ADMIN     Cambia los permisos de un usuario
-0x14    SUSPEND USER      ADMIN     Deshabilita (o rehabilita) un usuario
+0x14    DELETE USER       ADMIN     Elimina un usuario
 0x20    LIST SESSION      MONITOR   Trae la lista de sesiones activas
 0x21    KILL SESSION      ADMIN     Termina una sesión activa
 
@@ -337,6 +337,136 @@ RESPONSE DATA en SUCCESS:
 
 COUNT siempre es 7. Las entradas se codifican como en SET CONFIG y aparecen
 en orden ascendente de KEY (0x04 a 0x0A). No se permiten bytes extra.
+
+|- 0x10 LIST USERS ----------------------------------------------------------|
+
+REQUEST DATA
+
+No lleva datos.
+
+RESPONSE DATA
+
++-------+---------------------------+
+| COUNT | USERS                     |
++-------+---------------------------+
+| 4     | [COUNT] * (2 + ULEN)      |
++-------+---------------------------+
+
+- COUNT: cantidad de usuarios, entero sin signo en orden de red. Para una
+  lista vacía es 0 y DLEN es 4.
+- USERS: una secuencia de COUNT registros ordenados por nombre de usuario,
+  cada uno con el formato:
+
++------+--------+------+
+| ULEN | UNAME  | ROLE |
++------+--------+------+
+| 1    | [ULEN] | 1    |
++------+--------+------+
+
+- ULEN: largo del nombre de usuario, entre 1 y 255.
+- UNAME: nombre de usuario, sin terminador NUL.
+- ROLE: rol del usuario, con los valores del AUTH RESPONSE.
+
+Las contraseñas no se envían. No se permiten bytes extra.
+
+|- 0x11 CREATE USER ---------------------------------------------------------|
+
+REQUEST DATA
+
++------+--------+------+--------+------+
+| ULEN | UNAME  | PLEN | PASSWD | ROLE |
++------+--------+------+--------+------+
+| 1    | [ULEN] | 1    | [PLEN] | 1    |
++------+--------+------+--------+------+
+
+- ULEN, UNAME: nombre del usuario a crear. NO DEBE existir.
+- PLEN, PASSWD: contraseña del usuario, entre 1 y 255 bytes.
+- ROLE: rol inicial, 0x00 USER, 0x01 MONITOR o 0x02 ADMIN.
+
+RESPONSE DATA en SUCCESS
+
++------+--------+------+
+| ULEN | UNAME  | ROLE |
++------+--------+------+
+| 1    | [ULEN] | 1    |
++------+--------+------+
+
+El usuario creado y su rol, sin la contraseña.
+
+|- 0x12 PASSWD USER ---------------------------------------------------------|
+
+REQUEST DATA
+
++------+--------+------+--------+
+| ULEN | UNAME  | PLEN | PASSWD |
++------+--------+------+--------+
+| 1    | [ULEN] | 1    | [PLEN] |
++------+--------+------+--------+
+
+- ULEN, UNAME: usuario existente al que se le cambia la contraseña.
+- PLEN, PASSWD: nueva contraseña, entre 1 y 255 bytes.
+
+RESPONSE DATA en SUCCESS
+
++------+--------+
+| ULEN | UNAME  |
++------+--------+
+| 1    | [ULEN] |
++------+--------+
+
+El usuario modificado, sin la contraseña.
+
+|- 0x13 GRANT USER ----------------------------------------------------------|
+
+REQUEST DATA
+
++------+--------+------+
+| ULEN | UNAME  | ROLE |
++------+--------+------+
+| 1    | [ULEN] | 1    |
++------+--------+------+
+
+- ULEN, UNAME: usuario existente al que se le cambia el rol. NO PUEDE ser el
+  mismo que hace el request.
+- ROLE: nuevo rol, 0x00 USER, 0x01 MONITOR o 0x02 ADMIN.
+
+RESPONSE DATA en SUCCESS
+Repite el REQUEST DATA: ULEN | UNAME | ROLE.
+
+|- 0x14 DELETE USER ---------------------------------------------------------|
+
+REQUEST DATA
+
++------+--------+
+| ULEN | UNAME  |
++------+--------+
+| 1    | [ULEN] |
++------+--------+
+
+- ULEN, UNAME: usuario existente a eliminar. NO PUEDE ser el mismo que hace
+  el request.
+
+RESPONSE DATA en SUCCESS
+
+Repite el REQUEST DATA: ULEN | UNAME.
+
+|- Notas sobre los métodos de usuarios ---------------------------------------|
+- ULEN y PLEN están entre 1 y 255, como en el AUTH REQUEST. Los campos no
+  pueden contener bytes NUL y DLEN DEBE terminar justo al final del último
+  campo.
+- Datos mal formados, un rol inválido, un usuario ya existente en CREATE o
+  inexistente en PASSWD, GRANT y DELETE, o un GRANT/DELETE sobre el propio
+  usuario devuelven BAD_REQUEST con DATA vacío. En cualquier error, RESPONSE
+  DATA está vacío.
+- Las respuestas de CREATE, PASSWD, GRANT y DELETE permiten que el cliente
+  actualice su copia de la lista sin volver a pedir LIST USERS.
+- Como nadie puede cambiar su propio rol ni eliminarse, y sólo un ADMIN puede
+  usar estos métodos, el servidor nunca queda sin usuarios ADMIN.
+- Los cambios afectan las próximas autenticaciones; las sesiones ya abiertas
+  no se cierran. El servidor revisa el rol vigente del solicitante en cada
+  request.
+- Los cambios son en memoria y no se guardan automáticamente en el archivo de
+  configuración.
 
 |- 0x20 LIST SESSION ----------------------------------------------------------|
 
