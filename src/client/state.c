@@ -1,10 +1,11 @@
 #include <string.h>
 
-#include <client/client_ui.h>
+#include <client/request.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
 #include <shared/mem.h>
 #include <shared/timer.h>
+#include <shared/utils.h>
 
 #include "state.h"
 
@@ -89,19 +90,64 @@ void cs_destroy(cs_client *cs) {
   free(cs);
 }
 
+static void _dashboard_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _dashboard_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _sessions_enter(client *cli, cs_client *cs) {
+  (void) cs;
+  // The sessions window fills the content frame minus its border and padding,
+  // and the first body row is the table header.
+  i16 avail_h = ui_screen_bounds().h - 5;
+  i16 available = avail_h - 1;
+  if (available < 1) available = 1;
+  req_sessions(cli, (u8) min(SESSIONS_MAX, available), 0);
+}
+
+static void _sessions_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _users_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _users_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _config_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+static void _config_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
 static void _panel_leave(client *cli, cs_client *cs) {
   switch (cs->active_panel) {
   case P_DASHBOARD:
-    cui_dashboard_leave(cli, cs);
+    _dashboard_leave(cli, cs);
     break;
   case P_SESSIONS:
-    cui_sessions_leave(cli, cs);
+    _sessions_leave(cli, cs);
     break;
   case P_USERS:
-    cui_users_leave(cli, cs);
+    _users_leave(cli, cs);
     break;
   case P_CONFIG:
-    cui_config_leave(cli, cs);
+    _config_leave(cli, cs);
     break;
   }
 }
@@ -109,16 +155,16 @@ static void _panel_leave(client *cli, cs_client *cs) {
 static void _panel_enter(client *cli, cs_client *cs) {
   switch (cs->active_panel) {
   case P_DASHBOARD:
-    cui_dashboard_enter(cli, cs);
+    _dashboard_enter(cli, cs);
     break;
   case P_SESSIONS:
-    cui_sessions_enter(cli, cs);
+    _sessions_enter(cli, cs);
     break;
   case P_USERS:
-    cui_users_enter(cli, cs);
+    _users_enter(cli, cs);
     break;
   case P_CONFIG:
-    cui_config_enter(cli, cs);
+    _config_enter(cli, cs);
     break;
   }
 }

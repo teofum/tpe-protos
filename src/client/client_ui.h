@@ -33,17 +33,6 @@ void cui_users();
 
 void cui_config();
 
-/* -- Panel lifecycle ------------------------------------------------------- */
-
-void cui_dashboard_enter(client *cli, cs_client *cs);
-void cui_dashboard_leave(client *cli, cs_client *cs);
-void cui_sessions_enter(client *cli, cs_client *cs);
-void cui_sessions_leave(client *cli, cs_client *cs);
-void cui_users_enter(client *cli, cs_client *cs);
-void cui_users_leave(client *cli, cs_client *cs);
-void cui_config_enter(client *cli, cs_client *cs);
-void cui_config_leave(client *cli, cs_client *cs);
-
 void cui_error_overlay(client *cli, cs_client *cs);
 
 #endif

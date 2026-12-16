@@ -397,51 +397,6 @@ void cui_config() {
   ui_text((rect){0, 0, 0, 1}, "Config not yet implemented");
 }
 
-/* -- Panel lifecycle ------------------------------------------------------- */
-
-void cui_dashboard_enter(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
-void cui_dashboard_leave(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
-void cui_sessions_enter(client *cli, cs_client *cs) {
-  (void) cs;
-  // The sessions window fills the content frame minus its border and padding,
-  // and the first body row is the table header.
-  i16 avail_h = ui_screen_bounds().h - 5;
-  req_sessions(cli, _sessions_pmax(avail_h), 0);
-}
-
-void cui_sessions_leave(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
-void cui_users_enter(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
-void cui_users_leave(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
-void cui_config_enter(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
-void cui_config_leave(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
-}
-
 void cui_error_overlay(client *cli, cs_client *cs) {
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
