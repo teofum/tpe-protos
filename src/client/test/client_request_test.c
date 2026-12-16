@@ -591,6 +591,142 @@ START_TEST(test_req_kill_session_builds_request) {
 }
 END_TEST
 
+START_TEST(test_req_logs_builds_request) {
+  client *cli = client_ready();
+
+  const cs_log_filter filter = {
+    .from_ms = 0x0102030405060708ull,
+    .before_ms = 0x1112131415161718ull,
+    .type_mask = 0x06,
+    .run_id = 0x0A0B0C0D,
+    .session_id = 0x2021222324252627ull,
+    .username = "alice",
+  };
+  const u64 cursor = 0x3031323334353637ull;
+  const u16 max_records = 17;
+
+  ck_assert(req_logs(cli, &filter, cursor, max_records));
+  ck_assert(cl_select(cli));
+
+  u8 received[128];
+  usize n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 40 + 5);
+  ck_assert_uint_eq(received[0], AM_LOGS);
+
+  u32 dlen_net;
+  memcpy(&dlen_net, received + 1, sizeof dlen_net);
+  ck_assert_uint_eq(ntohl(dlen_net), 45);
+
+  const u8 *p = received + 5;
+  u64 value64;
+  u32 value32;
+  u16 value16;
+
+  memcpy(&value64, p, sizeof value64);
+  ck_assert_uint_eq(ntohll(value64), filter.from_ms);
+  p += 8;
+  memcpy(&value64, p, sizeof value64);
+  ck_assert_uint_eq(ntohll(value64), filter.before_ms);
+  p += 8;
+  ck_assert_uint_eq(*p++, filter.type_mask);
+  memcpy(&value32, p, sizeof value32);
+  ck_assert_uint_eq(ntohl(value32), filter.run_id);
+  p += 4;
+  memcpy(&value64, p, sizeof value64);
+  ck_assert_uint_eq(ntohll(value64), filter.session_id);
+  p += 8;
+  memcpy(&value64, p, sizeof value64);
+  ck_assert_uint_eq(ntohll(value64), cursor);
+  p += 8;
+  memcpy(&value16, p, sizeof value16);
+  ck_assert_uint_eq(ntohs(value16), max_records);
+  p += 2;
+  ck_assert_uint_eq(*p++, 5);
+  ck_assert_mem_eq(p, "alice", 5);
+
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_req_logs_rejects_invalid_requests) {
+  client *cli = client_ready();
+  const cs_log_filter valid = {0};
+
+  ck_assert(!req_logs(NULL, &valid, 0, 1));
+  ck_assert(!req_logs(cli, NULL, 0, 1));
+  ck_assert(!req_logs(cli, &valid, 0, 0));
+  ck_assert(!req_logs(cli, &valid, 0, LOGS_MAX + 1));
+
+  cs_log_filter bad_range = {.from_ms = 10, .before_ms = 5};
+  ck_assert(!req_logs(cli, &bad_range, 0, 1));
+
+  cs_log_filter bad_name = {.type_mask = 0x01};
+  memset(bad_name.username, 'a', sizeof bad_name.username);
+  ck_assert(!req_logs(cli, &bad_name, 0, 1));
+
+  u8 received[16];
+  ck_assert_uint_eq(server_drain(received, sizeof received), 0);
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_logs_live_poll_pattern) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+  const cs_log_filter filter = {
+    .from_ms = 1234,
+    .type_mask = 0x02,
+    .username = "bob",
+  };
+
+  cs_logs_start_live(&cs, &filter, 1000);
+  ck_assert_int_eq(cs.logs.fill_mode, CS_LOGS_FILL_PREPEND);
+  ck_assert(!cs.logs.loaded);
+  ck_assert_uint_eq(cs.logs.cursor, 0);
+  ck_assert_int_eq(cs.logs.timer.mode, TIMER_ENABLED);
+
+  ck_assert(req_logs_live_poll(cli, &cs));
+  ck_assert(cs.logs.poll_pending);
+  ck_assert(!req_logs_live_poll(cli, &cs));
+
+  ck_assert(cl_select(cli));
+  u8 received[128];
+  usize n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 40 + 3);
+  ck_assert_uint_eq(received[0], AM_LOGS);
+
+  u64 value64;
+  memcpy(&value64, received + 5, sizeof value64);
+  ck_assert_uint_eq(ntohll(value64), filter.from_ms);
+  ck_assert_uint_eq(received[5 + 16], filter.type_mask);
+  u16 max_net;
+  memcpy(&max_net, received + 5 + 37, sizeof max_net);
+  ck_assert_uint_eq(ntohs(max_net), LOGS_MAX);
+  ck_assert_uint_eq(received[5 + 39], 3);
+  ck_assert_mem_eq(received + 5 + 40, "bob", 3);
+
+  // Cursor from the previous response is reused by the next poll.
+  cs.logs.poll_pending = false;
+  cs.logs.cursor = 0x0102030405060708ull;
+  ck_assert(req_logs_live_poll(cli, &cs));
+  ck_assert(cl_select(cli));
+  n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 40 + 3);
+  memcpy(&value64, received + 5 + 29, sizeof value64);
+  ck_assert_uint_eq(ntohll(value64), cs.logs.cursor);
+
+  // A due timer queues a poll while the logs timer is running.
+  cs.logs.poll_pending = false;
+  cs.logs.timer.counter.tv_sec = 5;
+  ck_assert(req_logs_live_tick(cli, &cs));
+  ck_assert(cs.logs.poll_pending);
+
+  cs_logs_stop_live(&cs);
+  ck_assert_int_eq(cs.logs.timer.mode, TIMER_DISABLED);
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -611,6 +747,9 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_invalid_user_requests_are_not_queued);
   tcase_add_test(tc, test_req_sessions_builds_list_request);
   tcase_add_test(tc, test_req_kill_session_builds_request);
+  tcase_add_test(tc, test_req_logs_builds_request);
+  tcase_add_test(tc, test_req_logs_rejects_invalid_requests);
+  tcase_add_test(tc, test_logs_live_poll_pattern);
 
   suite_add_tcase(s, tc);
   return s;

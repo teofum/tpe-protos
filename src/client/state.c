@@ -82,6 +82,38 @@ static void _init_sessions(cs_sessions *sessions) {
   memset(sessions, 0, sizeof(cs_sessions));
 }
 
+static void _init_logs(cs_logs *logs) {
+  memset(logs, 0, sizeof(cs_logs));
+  timer_init(&logs->timer, LOGS_LIVE_TIMER_DEFAULT, TIMER_DISABLED);
+}
+
+static void _destroy_logs(cs_logs *logs) {
+  timer_set_mode(&logs->timer, TIMER_DISABLED);
+}
+
+void cs_logs_start_live(
+  cs_client *cs,
+  const cs_log_filter *filter,
+  u64 interval_ms
+) {
+  if (!cs || !filter) return;
+
+  cs_logs *logs = &cs->logs;
+  logs->n_records = 0;
+  logs->cursor = 0;
+  logs->reached_end = false;
+  logs->loaded = false;
+  logs->poll_pending = false;
+  logs->fill_mode = CS_LOGS_FILL_PREPEND;
+  logs->filter = *filter;
+  timer_init(&logs->timer, interval_ms, TIMER_ENABLED);
+}
+
+void cs_logs_stop_live(cs_client *cs) {
+  if (!cs) return;
+  timer_set_mode(&cs->logs.timer, TIMER_DISABLED);
+}
+
 static void _init_config(cs_config *config) {
   memset(config, 0, sizeof(cs_config));
   ui_numbuf_init(
@@ -124,12 +156,7 @@ static void _destroy_config(cs_config *config) {
 
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
-  cs->active_panel = P_DASHBOARD;
-
-  _init_login(&cs->login);
-  _init_stats(&cs->stats);
-  _init_sessions(&cs->sessions);
-  _init_config(&cs->config);
+  cs_reset(cs);
 
   return cs;
 }
@@ -139,11 +166,22 @@ void cs_destroy(cs_client *cs) {
 
   _destroy_login(&cs->login);
   _destroy_stats(&cs->stats);
+  _destroy_logs(&cs->logs);
   _destroy_config(&cs->config);
 
   _destroy_users(&cs->users);
 
   free(cs);
+}
+
+void cs_reset(cs_client *cs) {
+  cs->active_panel = P_DASHBOARD;
+
+  _init_login(&cs->login);
+  _init_stats(&cs->stats);
+  _init_sessions(&cs->sessions);
+  _init_logs(&cs->logs);
+  _init_config(&cs->config);
 }
 
 static void _dashboard_enter(client *cli, cs_client *cs) {

@@ -7,6 +7,7 @@
 #include <shared/admin_config.h>
 #include <shared/circular_buffer.h>
 #include <shared/dyn_array.h>
+#include <shared/log_types.h>
 #include <shared/socks_types.h>
 #include <shared/timer.h>
 #include <shared/types.h>
@@ -15,6 +16,8 @@
 #define STATS_TIMER_MAX 8000
 
 #define SESSIONS_MAX 64
+#define LOGS_MAX 64
+#define LOGS_LIVE_TIMER_DEFAULT 1000
 
 /* -- UI state -------------------------------------------------------------- */
 
@@ -90,6 +93,92 @@ typedef struct {
   u64 cursor;
 } cs_sessions;
 
+/** Logs */
+typedef struct {
+  bool present;
+  socks_address_type atype;
+  char addr[SOCKS_FQDN_CAPACITY];
+  u16 port;
+} cs_log_endpoint;
+
+typedef struct {
+  bool present;
+  socks_address_type atype;
+  union {
+    char addr[SOCKS_FQDN_CAPACITY];
+    char fqdn[SOCKS_FQDN_CAPACITY];
+  };
+  u16 port;
+} cs_log_target;
+
+typedef struct {
+  log_auth_result result;
+  cs_log_endpoint client;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+} cs_log_auth;
+
+typedef struct {
+  socks_status status;
+  cs_log_endpoint client;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  cs_log_target target;
+  cs_log_endpoint connected;
+} cs_log_connect;
+
+typedef struct {
+  log_close_reason reason;
+  cs_session_state last_state;
+  cs_log_endpoint client;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  cs_log_target target;
+  u64 bytes_c2r, bytes_r2c;
+  u64 duration_ms;
+} cs_log_close;
+
+typedef struct {
+  log_type type;
+  u32 run_id;
+  u64 session_id;
+  u64 timestamp_ms;
+  union {
+    cs_log_auth auth;
+    cs_log_connect connect;
+    cs_log_close close;
+  };
+} cs_log_record;
+
+typedef struct {
+  u64 from_ms;
+  u64 before_ms;
+  u8 type_mask;
+  u32 run_id;
+  u64 session_id;
+  char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+} cs_log_filter;
+
+typedef enum {
+  CS_LOGS_FILL_REPLACE = 0,
+  CS_LOGS_FILL_PREPEND,
+  CS_LOGS_FILL_APPEND,
+} cs_logs_fill_mode;
+
+typedef struct {
+  // Records are stored newest first regardless of response order.
+  cs_log_record records[LOGS_MAX];
+  usize n_records;
+  u64 cursor;
+  bool reached_end;
+  bool loaded;
+
+  // Controls how the next LOGS response fills records.
+  cs_logs_fill_mode fill_mode;
+
+  // Live tailing state: filter and cursor are reused by timer polls.
+  cs_log_filter filter;
+  timer timer;
+  bool poll_pending;
+} cs_logs;
+
 /** Users */
 typedef struct {
   char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
@@ -136,6 +225,7 @@ typedef struct cs_client {
   cs_login login;
   cs_stats stats;
   cs_sessions sessions;
+  cs_logs logs;
   cs_users users;
   cs_config config;
 
@@ -144,13 +234,24 @@ typedef struct cs_client {
   bool exit_requested;
 } cs_client;
 
-/* -- Init helpers ---------------------------------------------------------- */
+/* -- State lifecycle ------------------------------------------------------- */
 
 cs_client *cs_init();
 void cs_destroy(cs_client *cs);
+void cs_reset(cs_client *cs);
 
 /* -- Panel state ----------------------------------------------------------- */
 
 void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel);
+
+/* -- Logs state ------------------------------------------------------------ */
+
+/** Reset logs state and start tailing records matching filter on the timer. */
+void cs_logs_start_live(
+  cs_client *cs,
+  const cs_log_filter *filter,
+  u64 interval_ms
+);
+void cs_logs_stop_live(cs_client *cs);
 
 #endif
