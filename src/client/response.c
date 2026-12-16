@@ -298,8 +298,291 @@ _handle_kill_session(client_response *res, client *cli, cs_client *cs) {
   return true;
 }
 
+#define LOGS_RESPONSE_HEADER_SIZE 11u
+
+typedef struct {
+  const u8 *p;
+  const u8 *end;
+} log_wire_reader;
+
+static bool _log_read_bytes(log_wire_reader *r, usize len, const u8 **out) {
+  if ((usize) (r->end - r->p) < len) return false;
+  *out = r->p;
+  r->p += len;
+  return true;
+}
+
+static bool _log_read_u8(log_wire_reader *r, u8 *out) {
+  const u8 *bytes;
+  if (!_log_read_bytes(r, sizeof *out, &bytes)) return false;
+  *out = *bytes;
+  return true;
+}
+
+static bool _log_read_u16(log_wire_reader *r, u16 *out) {
+  const u8 *bytes;
+  if (!_log_read_bytes(r, sizeof *out, &bytes)) return false;
+  u16 value;
+  memcpy(&value, bytes, sizeof value);
+  *out = ntohs(value);
+  return true;
+}
+
+static bool _log_read_u32(log_wire_reader *r, u32 *out) {
+  const u8 *bytes;
+  if (!_log_read_bytes(r, sizeof *out, &bytes)) return false;
+  u32 value;
+  memcpy(&value, bytes, sizeof value);
+  *out = ntohl(value);
+  return true;
+}
+
+static bool _log_read_u64(log_wire_reader *r, u64 *out) {
+  const u8 *bytes;
+  if (!_log_read_bytes(r, sizeof *out, &bytes)) return false;
+  u64 value;
+  memcpy(&value, bytes, sizeof value);
+  *out = ntohll(value);
+  return true;
+}
+
+static bool _parse_log_endpoint(log_wire_reader *r, cs_log_endpoint *out) {
+  memset(out, 0, sizeof *out);
+  u8 atype;
+  if (!_log_read_u8(r, &atype)) return false;
+  if (atype == 0) return true;
+
+  usize addr_len;
+  int family;
+  switch (atype) {
+  case S5ADDR_IPV4:
+    addr_len = 4;
+    family = AF_INET;
+    break;
+  case S5ADDR_IPV6:
+    addr_len = 16;
+    family = AF_INET6;
+    break;
+  default:
+    return false;
+  }
+
+  const u8 *addr;
+  if (!_log_read_bytes(r, addr_len, &addr)) return false;
+  if (!_log_read_u16(r, &out->port)) return false;
+  if (!inet_ntop(family, addr, out->addr, sizeof out->addr)) return false;
+
+  out->present = true;
+  out->atype = atype;
+  return true;
+}
+
+static bool _parse_log_target(log_wire_reader *r, cs_log_target *out) {
+  memset(out, 0, sizeof *out);
+  u8 atype;
+  if (!_log_read_u8(r, &atype)) return false;
+  if (atype == 0) return true;
+
+  if (atype == S5ADDR_DNAME) {
+    u8 len;
+    if (!_log_read_u8(r, &len) || len >= sizeof out->fqdn) return false;
+    const u8 *name;
+    if (!_log_read_bytes(r, len, &name)) return false;
+    memcpy(out->fqdn, name, len);
+    out->fqdn[len] = '\0';
+  } else {
+    usize addr_len;
+    int family;
+    switch (atype) {
+    case S5ADDR_IPV4:
+      addr_len = 4;
+      family = AF_INET;
+      break;
+    case S5ADDR_IPV6:
+      addr_len = 16;
+      family = AF_INET6;
+      break;
+    default:
+      return false;
+    }
+    const u8 *addr;
+    if (!_log_read_bytes(r, addr_len, &addr)) return false;
+    if (!inet_ntop(family, addr, out->addr, sizeof out->addr)) return false;
+  }
+
+  if (!_log_read_u16(r, &out->port)) return false;
+  out->present = true;
+  out->atype = atype;
+  return true;
+}
+
+static bool _parse_log_username(
+  log_wire_reader *r,
+  char out[AUTH_MAX_CREDENTIAL_LENGTH + 1]
+) {
+  u8 len;
+  if (!_log_read_u8(r, &len) || len > AUTH_MAX_CREDENTIAL_LENGTH) return false;
+  const u8 *name;
+  if (!_log_read_bytes(r, len, &name)) return false;
+  memcpy(out, name, len);
+  out[len] = '\0';
+  return true;
+}
+
+static bool _parse_log_record(
+  log_wire_reader *r,
+  cs_log_record *rec,
+  bool *include
+) {
+  memset(rec, 0, sizeof *rec);
+  *include = false;
+
+  u8 raw_type;
+  u16 rlen;
+  if (
+    !_log_read_u8(r, &raw_type) || !_log_read_u16(r, &rlen) ||
+    !_log_read_u32(r, &rec->run_id) || !_log_read_u64(r, &rec->session_id) ||
+    !_log_read_u64(r, &rec->timestamp_ms)
+  )
+    return false;
+
+  const u8 *body;
+  if (!_log_read_bytes(r, rlen, &body)) return false;
+  log_wire_reader br = {.p = body, .end = body + rlen};
+
+  switch (raw_type) {
+  case CS_LOG_TYPE_AUTH: {
+    u8 raw_result;
+    if (!_log_read_u8(&br, &raw_result) ||
+        raw_result > CS_LOG_AUTH_INVALID_CREDENTIAL)
+      return false;
+    rec->type = CS_LOG_TYPE_AUTH;
+    rec->auth.result = (cs_log_auth_result) raw_result;
+    if (!_parse_log_endpoint(&br, &rec->auth.client)) return false;
+    if (!_parse_log_username(&br, rec->auth.uname)) return false;
+    *include = true;
+    return true;
+  }
+  case CS_LOG_TYPE_CONNECT: {
+    u8 raw_status;
+    if (!_log_read_u8(&br, &raw_status) ||
+        raw_status >= N_SOCKS_STATUSES)
+      return false;
+    rec->type = CS_LOG_TYPE_CONNECT;
+    rec->connect.status = (socks_status) raw_status;
+    if (!_parse_log_endpoint(&br, &rec->connect.client)) return false;
+    if (!_parse_log_username(&br, rec->connect.uname)) return false;
+    if (!_parse_log_target(&br, &rec->connect.target)) return false;
+    if (!_parse_log_endpoint(&br, &rec->connect.connected)) return false;
+    *include = true;
+    return true;
+  }
+  case CS_LOG_TYPE_CLOSE: {
+    u8 raw_reason, raw_state;
+    if (
+      !_log_read_u8(&br, &raw_reason) ||
+      raw_reason < CS_LOG_CLOSE_CLIENT_CLOSED ||
+      raw_reason > CS_LOG_CLOSE_SERVER_SHUTDOWN ||
+      !_log_read_u8(&br, &raw_state) ||
+      !_parse_session_state(raw_state, &rec->close.last_state)
+    )
+      return false;
+    rec->type = CS_LOG_TYPE_CLOSE;
+    rec->close.reason = (cs_log_close_reason) raw_reason;
+    if (!_parse_log_endpoint(&br, &rec->close.client)) return false;
+    if (!_parse_log_username(&br, rec->close.uname)) return false;
+    if (!_parse_log_target(&br, &rec->close.target)) return false;
+    if (
+      !_log_read_u64(&br, &rec->close.bytes_c2r) ||
+      !_log_read_u64(&br, &rec->close.bytes_r2c) ||
+      !_log_read_u64(&br, &rec->close.duration_ms)
+    )
+      return false;
+    *include = true;
+    return true;
+  }
+  default:
+    // Skip unknown record types.
+    return true;
+  }
+}
+
+static void
+_apply_logs_page(cs_logs *logs, const cs_log_record *records, usize count) {
+  switch (logs->fill_mode) {
+  case CS_LOGS_FILL_REPLACE:
+    logs->n_records = min(count, (usize) LOGS_MAX);
+    for (usize i = 0; i < logs->n_records; i++) {
+      logs->records[i] = records[count - 1 - i];
+    }
+    break;
+  case CS_LOGS_FILL_PREPEND: {
+    usize new_count = min(count, (usize) LOGS_MAX);
+    const cs_log_record *newest_new = records + (count - new_count);
+    usize old_keep = min(logs->n_records, (usize) LOGS_MAX - new_count);
+    if (old_keep > 0) {
+      memmove(
+        logs->records + new_count,
+        logs->records,
+        old_keep * sizeof *logs->records
+      );
+    }
+    for (usize i = 0; i < new_count; i++) {
+      logs->records[i] = newest_new[new_count - 1 - i];
+    }
+    logs->n_records = new_count + old_keep;
+    break;
+  }
+  case CS_LOGS_FILL_APPEND: {
+    usize space = LOGS_MAX - logs->n_records;
+    usize take = min(count, space);
+    for (usize i = 0; i < take; i++) {
+      logs->records[logs->n_records + i] = records[count - 1 - i];
+    }
+    logs->n_records += take;
+    break;
+  }
+  }
+}
+
+static bool _handle_logs(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  cs_logs *logs = &cs->logs;
+  logs->poll_pending = false;
+
+  if (!res->data || res->dlen < LOGS_RESPONSE_HEADER_SIZE) return false;
+  log_wire_reader r = {.p = res->data, .end = res->data + res->dlen};
+
+  u64 next_cursor;
+  u8 end_flag;
+  u16 count;
+  if (
+    !_log_read_u64(&r, &next_cursor) || !_log_read_u8(&r, &end_flag) ||
+    !_log_read_u16(&r, &count)
+  )
+    return false;
+  if (end_flag > 1 || count > LOGS_MAX) return false;
+
+  cs_log_record parsed[LOGS_MAX];
+  usize parsed_count = 0;
+  for (u16 i = 0; i < count; i++) {
+    cs_log_record rec;
+    bool include;
+    if (!_parse_log_record(&r, &rec, &include)) return false;
+    if (include) parsed[parsed_count++] = rec;
+  }
+  if (r.p != r.end) return false;
+
+  _apply_logs_page(logs, parsed, parsed_count);
+  logs->cursor = next_cursor;
+  logs->reached_end = end_flag == 1;
+  logs->loaded = true;
+  return true;
+}
+
 static response_handler _dispatch[256] = {
   [AM_STATS] = _handle_stats,
+  [AM_LOGS] = _handle_logs,
   [AM_GET_CONFIG] = _handle_get_config,
   [AM_GET_CONFIG_BATCH] = _handle_get_config_batch,
   [AM_SET_CONFIG] = _handle_set_config,
@@ -313,7 +596,7 @@ static response_handler _dispatch[256] = {
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  (void) cs;
+  if (res->method == AM_LOGS) cs->logs.poll_pending = false;
   cs->error = strdup("Error response from server");
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));

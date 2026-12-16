@@ -33,6 +33,7 @@ int main(int argc, char *const *argv) {
 
     bool stats_due = timer_update(&cs->stats.timer);
     if (cl_state(cli) == CS_READY && stats_due) req_stats(cli);
+    req_logs_live_tick(cli, cs);
 
     res_handle_responses(cli, cs);
 
