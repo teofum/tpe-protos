@@ -29,6 +29,8 @@
 
 #define HEADER_SIZE 6 // Method + Status + DLEN
 #define BUFFER_SIZE 512
+#define MONITOR_USER "monitor"
+#define MONITOR_PASSWORD "secret"
 
 /* -- Helpers --------------------------------------------------------------- */
 
@@ -47,9 +49,15 @@ static void fixture_init(admin_fixture *f) {
     setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) == 0
   );
 
+  auth_init();
+  assert(
+    auth_add_user(MONITOR_USER, MONITOR_PASSWORD, ROLE_MONITOR) == AUTH_SUCCESS
+  );
+
   memset(&f->session, 0, sizeof f->session);
   f->session.client_fd = sv[0];
   f->session.authenticated_role = ROLE_MONITOR;
+  strlcpy(f->session.user, MONITOR_USER, sizeof f->session.user);
   f->session.request_status = AR_SUCCESS;
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
@@ -65,6 +73,7 @@ static void fixture_destroy(admin_fixture *f) {
   free(f->session.out.data);
   close(f->key.fd);
   close(f->peer_fd);
+  auth_shutdown();
 }
 
 static void fixture_send(admin_fixture *f, const u8 *bytes, usize n) {
@@ -383,6 +392,24 @@ START_TEST(test_partial_request_then_eof_closes_without_response) {
 }
 END_TEST
 
+START_TEST(test_method_check_failure_is_answered_without_running_handler) {
+  admin_fixture f;
+  fixture_init(&f);
+  ck_assert_int_eq(auth_delete_user(MONITOR_USER), AUTH_SUCCESS);
+
+  u8 request[16];
+  usize n = build_request(request, AM_STATS, NULL, 0);
+  fixture_buffer_put(&f, request, n);
+
+  fixture_begin(&f);
+  ck_assert_int_eq(fixture_write(&f), AS_RESPONSE);
+  fixture_end_request(&f);
+  _expect_response(&f, AM_STATS, AR_SERVFAIL, 0, false, AS_ERROR);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 static Suite *_admin_request_suite() {
   Suite *s = suite_create("server_admin_request");
   TCase *tc = tcase_create("request_states");
@@ -396,6 +423,10 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_oversized_dlen_closes_without_response);
   tcase_add_test(tc, test_eof_closes_without_response);
   tcase_add_test(tc, test_partial_request_then_eof_closes_without_response);
+  tcase_add_test(
+    tc,
+    test_method_check_failure_is_answered_without_running_handler
+  );
   suite_add_tcase(s, tc);
   return s;
 }

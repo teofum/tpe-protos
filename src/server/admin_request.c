@@ -301,7 +301,7 @@ admin_state ash_request_write(selector_key *key) {
 
   switch (sd->state) {
   case HANDLE_METHOD:
-    if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
+    if (session->request_status != AR_SUCCESS) return AS_RESPONSE;
     return _handle_method(session, key->s);
   case DONE:
     return AS_RESPONSE;
