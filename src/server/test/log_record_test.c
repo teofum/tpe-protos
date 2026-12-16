@@ -450,6 +450,23 @@ START_TEST(test_pop3_cred_record_stores_credentials) {
 }
 END_TEST
 
+START_TEST(test_pop3_cred_record_username_is_sniffed_user) {
+  log_target target = log_target_from_fqdn(TARGET_FQDN, POP3_PORT);
+  log_record rec;
+  log_record_build_pop3_cred(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    NULL,
+    &target,
+    POP3_USERNAME,
+    POP3_PASSWORD
+  );
+
+  ck_assert_str_eq(log_record_username(&rec), POP3_USERNAME);
+}
+END_TEST
+
 START_TEST(test_username_of_connect_record) {
   socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
   log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
@@ -526,6 +543,7 @@ Suite *log_record_suite(void) {
   );
   tcase_add_test(tc, test_close_record_leaves_unused_bytes_zeroed);
   tcase_add_test(tc, test_pop3_cred_record_stores_credentials);
+  tcase_add_test(tc, test_pop3_cred_record_username_is_sniffed_user);
   tcase_add_test(tc, test_username_of_connect_record);
   tcase_add_test(tc, test_username_of_close_record);
   tcase_add_test(tc, test_username_of_record_without_user_is_null);
