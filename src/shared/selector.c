@@ -1,7 +1,6 @@
 /**
  * selector.c - un muliplexor de entrada salida
  */
-#define _GNU_SOURCE
 #include <assert.h> // :)
 #include <errno.h>  // :)
 #include <limits.h>
@@ -18,18 +17,6 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
-
-// Tests include this file after other headers, so _GNU_SOURCE above may be too
-// late to expose epoll_pwait() from <sys/epoll.h>.
-#ifndef __USE_GNU
-extern int epoll_pwait(
-  int epfd,
-  struct epoll_event *events,
-  int maxevents,
-  int timeout,
-  const sigset_t *sigmask
-);
-#endif
 
 #define N(x) (sizeof(x) / sizeof((x)[0]))
 
