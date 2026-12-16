@@ -1,6 +1,7 @@
 #include <string.h>
 
 #include <shared/circular_buffer.h>
+#include <shared/dyn_array.h>
 #include <shared/mem.h>
 #include <shared/timer.h>
 
@@ -33,7 +34,7 @@ static void _destroy_stats(cs_stats *stats) {
 }
 
 static void _destroy_users(cs_users *users) {
-  free(users->records);
+  da_free(&users->records);
   memset(users, 0, sizeof(cs_users));
 }
 

@@ -6,6 +6,7 @@
 #include <client/ui.h>
 #include <shared/admin_config.h>
 #include <shared/circular_buffer.h>
+#include <shared/dyn_array.h>
 #include <shared/socks_types.h>
 #include <shared/timer.h>
 #include <shared/types.h>
@@ -94,9 +95,10 @@ typedef struct {
 } cs_user;
 
 typedef struct {
-  cs_user *records; // Owned, sorted by username. NULL when n_records is 0
-  usize n_records;
-  bool has_list;            // records holds the last LIST USERS response
+  // Sorted by username as LIST USERS returns them; users created afterwards are
+  // appended until the next LIST. Zeroed (no storage) until the first LIST.
+  dyn_array(cs_user) records;
+  bool has_list;            // records holds the result of a LIST USERS
   bool change_acknowledged; // Last CREATE/PASSWD/GRANT/DELETE succeeded
 } cs_users;
 

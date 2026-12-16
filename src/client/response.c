@@ -56,49 +56,36 @@ static bool _res_get_config_batch(
   return offset == res->dlen;
 }
 
-static bool
-_res_list_users(const client_response *res, cs_user **users, usize *count) {
-  if (
-    !res || !users || !count || res->method != AM_LIST_USERS ||
-    res->status != AR_SUCCESS || !res->data || res->dlen < sizeof(u32)
-  )
-    return false;
-
-  u32 network_count;
-  memcpy(&network_count, res->data, sizeof network_count);
-  usize n = ntohl(network_count);
-  if (n > (res->dlen - sizeof(u32)) / 3) return false;
-  cs_user *parsed = n ? calloc(n, sizeof(*parsed)) : NULL;
-  if (n && !parsed) return false;
-
-  usize offset = sizeof(u32);
-  for (usize i = 0; i < n; i++) {
-    if (offset >= res->dlen) goto invalid;
-    u8 length = res->data[offset++];
-    if (length == 0 || length >= res->dlen - offset) goto invalid;
-    if (memchr(res->data + offset, '\0', length)) goto invalid;
-    memcpy(parsed[i].username, res->data + offset, length);
-    parsed[i].username[length] = '\0';
-    offset += length;
-    parsed[i].role = res->data[offset++];
-    if (!auth_role_is_valid(parsed[i].role)) goto invalid;
-  }
-  if (offset != res->dlen) goto invalid;
-
-  *users = parsed;
-  *count = n;
-  return true;
-
-invalid:
-  free(parsed);
-  return false;
+// Parse ULEN | UNAME, plus ROLE when with_role, starting at *offset. Names
+// use
+// the AUTH REQUEST rules: 1-255 bytes without NUL.
+static bool _parse_user(
+  const client_response *res,
+  usize *offset,
+  cs_user *out,
+  bool with_role
+) {
+  if (*offset >= res->dlen) return false;
+  u8 length = res->data[(*offset)++];
+  if (length == 0 || length > res->dlen - *offset) return false;
+  if (memchr(res->data + *offset, '\0', length)) return false;
+  memcpy(out->username, res->data + *offset, length);
+  out->username[length] = '\0';
+  *offset += length;
+  if (!with_role) return true;
+  if (*offset >= res->dlen) return false;
+  out->role = res->data[(*offset)++];
+  return auth_role_is_valid(out->role);
 }
 
-static bool _res_user_change(const client_response *res) {
-  if (!res || res->status != AR_SUCCESS || res->dlen != 0 || res->data)
-    return false;
-  return res->method == AM_CREATE_USER || res->method == AM_PASSWD_USER ||
-         res->method == AM_GRANT_USER || res->method == AM_DELETE_USER;
+// Index of username in the list, or the list size if it isn't there.
+static usize _find_user(cs_users *users, const char *username) {
+  usize n = da_size(&users->records);
+  for (usize i = 0; i < n; i++) {
+    cs_user *user = da_get(&users->records, i);
+    if (strcmp(user->username, username) == 0) return i;
+  }
+  return n;
 }
 
 typedef bool (*response_handler)(client_response *, client *, cs_client *);
@@ -187,25 +174,72 @@ _handle_set_config_batch(client_response *res, client *cli, cs_client *cs) {
 static bool
 _handle_list_users(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  cs_user *users;
-  usize count;
-  if (!_res_list_users(res, &users, &count)) return false;
-  free(cs->users.records);
-  cs->users.records = users;
-  cs->users.n_records = count;
+  if (!res->data || res->dlen < sizeof(u32)) return false;
+
+  u32 network_count;
+  memcpy(&network_count, res->data, sizeof network_count);
+  usize count = ntohl(network_count);
+  // Each entry takes at least 3 bytes: ULEN, one name byte and ROLE.
+  if (count > (res->dlen - sizeof(u32)) / 3) return false;
+
+  // Parse into a new array, so a malformed response leaves the list untouched.
+  typeof(cs->users.records) parsed;
+  da_init(&parsed);
+  da_reserve(&parsed, count);
+  usize offset = sizeof(u32);
+  for (usize i = 0; i < count; i++) {
+    cs_user user = {0};
+    if (!_parse_user(res, &offset, &user, true)) {
+      da_free(&parsed);
+      return false;
+    }
+    da_push(&parsed, &user);
+  }
+  if (offset != res->dlen) {
+    da_free(&parsed);
+    return false;
+  }
+
+  da_free(&cs->users.records);
+  cs->users.records = parsed;
   cs->users.has_list = true;
   return true;
 }
 
+// CREATE and GRANT echo ULEN | UNAME | ROLE; PASSWD and DELETE echo ULEN |
+// UNAME. Apply the change to the local list instead of fetching it again.
 static bool
 _handle_user_change(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  if (!_res_user_change(res)) return false;
-  free(cs->users.records);
-  cs->users.records = NULL;
-  cs->users.n_records = 0;
-  cs->users.has_list = false;
-  cs->users.change_acknowledged = true;
+  bool with_role =
+    res->method == AM_CREATE_USER || res->method == AM_GRANT_USER;
+  cs_user changed = {0};
+  usize offset = 0;
+  if (
+    !res->data || !_parse_user(res, &offset, &changed, with_role) ||
+    offset != res->dlen
+  )
+    return false;
+
+  cs_users *users = &cs->users;
+  users->change_acknowledged = true;
+  if (!users->has_list) return true; // Nothing to update yet
+
+  usize i = _find_user(users, changed.username);
+  cs_user *existing = da_get(&users->records, i); // NULL if not found
+  switch (res->method) {
+  case AM_CREATE_USER:
+    if (existing == NULL) da_push(&users->records, &changed);
+    break;
+  case AM_GRANT_USER:
+    if (existing != NULL) existing->role = changed.role;
+    break;
+  case AM_DELETE_USER:
+    da_remove(&users->records, i); // No-op if not found
+    break;
+  default: // PASSWD: passwords are not kept on the client
+    break;
+  }
   return true;
 }
 
