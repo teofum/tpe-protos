@@ -89,6 +89,21 @@ typedef struct {
   u64 cursor;
 } cs_sessions;
 
+/** Config */
+typedef struct {
+  ui_numbuf handshake_buffer_size;
+  ui_numbuf relay_buffer_size;
+  ui_numbuf handshake_timeout_seconds;
+  ui_numbuf connect_timeout_seconds;
+  ui_numbuf relay_timeout_seconds;
+  bool log_enabled;
+  ui_textbuf log_path;
+
+  bool config_fetched;
+  bool config_set_acknowledged;
+  ui_tabindex ti;
+} cs_config;
+
 /* -- Main state ------------------------------------------------------------ */
 
 typedef enum {
@@ -106,12 +121,7 @@ typedef struct cs_client {
   cs_login login;
   cs_stats stats;
   cs_sessions sessions;
-
-  admin_config_value last_config_value;
-  bool has_config_value;
-  admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
-  bool has_config_snapshot;
-  bool config_set_acknowledged;
+  cs_config config;
 
   cs_ui_panel active_panel;
   char *error;

@@ -10,9 +10,15 @@
 #include "state.h"
 
 #define LOGIN_UI_ITEMS 4
+#define CONFIG_UI_ITEMS 9
 
 #define STATS_TIMER_DEFAULT 1000
 #define STATS_HISTORY_SIZE 256
+
+#define CONFIG_MIN_BUFFER_SIZE 512
+#define CONFIG_MAX_BUFFER_SIZE (64 * 1024)
+#define CONFIG_MIN_TIMEOUT_SECONDS 1
+#define CONFIG_MAX_TIMEOUT_SECONDS 3600
 
 const char *cs_ui_panel_name[] = {
   [P_DASHBOARD] = "dashboard",
@@ -70,6 +76,46 @@ static void _init_sessions(cs_sessions *sessions) {
   memset(sessions, 0, sizeof(cs_sessions));
 }
 
+static void _init_config(cs_config *config) {
+  memset(config, 0, sizeof(cs_config));
+  ui_numbuf_init(
+    &config->handshake_buffer_size,
+    CONFIG_MIN_BUFFER_SIZE,
+    CONFIG_MAX_BUFFER_SIZE,
+    512
+  );
+  ui_numbuf_init(
+    &config->relay_buffer_size,
+    CONFIG_MIN_BUFFER_SIZE,
+    CONFIG_MAX_BUFFER_SIZE,
+    512
+  );
+  ui_numbuf_init(
+    &config->handshake_timeout_seconds,
+    CONFIG_MIN_TIMEOUT_SECONDS,
+    CONFIG_MAX_TIMEOUT_SECONDS,
+    5
+  );
+  ui_numbuf_init(
+    &config->connect_timeout_seconds,
+    CONFIG_MIN_TIMEOUT_SECONDS,
+    CONFIG_MAX_TIMEOUT_SECONDS,
+    5
+  );
+  ui_numbuf_init(
+    &config->relay_timeout_seconds,
+    CONFIG_MIN_TIMEOUT_SECONDS,
+    CONFIG_MAX_TIMEOUT_SECONDS,
+    5
+  );
+  ui_textbuf_init(&config->log_path, ADMIN_CONFIG_STRING_MAX);
+  config->ti = ui_tabindex_create(CONFIG_UI_ITEMS);
+}
+
+static void _destroy_config(cs_config *config) {
+  if (config->log_path.buf) free(config->log_path.buf);
+}
+
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
   cs->active_panel = P_DASHBOARD;
@@ -77,6 +123,7 @@ cs_client *cs_init() {
   _init_login(&cs->login);
   _init_stats(&cs->stats);
   _init_sessions(&cs->sessions);
+  _init_config(&cs->config);
 
   return cs;
 }
@@ -86,6 +133,7 @@ void cs_destroy(cs_client *cs) {
 
   _destroy_login(&cs->login);
   _destroy_stats(&cs->stats);
+  _destroy_config(&cs->config);
 
   free(cs);
 }
@@ -126,8 +174,8 @@ static void _users_leave(client *cli, cs_client *cs) {
 }
 
 static void _config_enter(client *cli, cs_client *cs) {
-  (void) cli;
   (void) cs;
+  req_get_config_batch(cli);
 }
 
 static void _config_leave(client *cli, cs_client *cs) {

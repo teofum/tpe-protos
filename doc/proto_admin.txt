@@ -90,21 +90,21 @@ el formato de DATA para el request/response de cada uno.
 Para REQUEST, RESPONSE, o ambos, un método PUEDE indicar "no lleva datos", lo
 cual especifica DLEN = 0 y DATA vacío.
 
-METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
+METHOD  NAME              ROLE      DESCRIPTION
 --------------------------------------------------------------------------------
-0x00    STATS         MONITOR       Trae las métricas del servidor
-0x01    LOGS          MONITOR       Trae logs del servidor (accesos, sesiones)
-0x03    GET CONFIG    ADMIN         Trae la configuración del servidor
-0x04    SET CONFIG    ADMIN         Modifica la configuración del servidor
+0x00    STATS             MONITOR   Trae las métricas del servidor
+0x01    LOGS              MONITOR   Trae logs del servidor (accesos, sesiones)
+0x03    GET CONFIG        ADMIN     Trae la configuración del servidor
+0x04    SET CONFIG        ADMIN     Modifica la configuración del servidor
 0x05    SET CONFIG BATCH  ADMIN     Modifica varias claves de forma atómica
 0x06    GET CONFIG BATCH  ADMIN     Trae todas las claves modificables
-0x10    LIST USERS    MONITOR       Trae la lista de usuarios
-0x11    CREATE USER   ADMIN         Registra un nuevo usuario
-0x12    PASSWD USER   ADMIN         Cambia la contraseña de un usuario
-0x13    GRANT USER    ADMIN         Cambia los permisos de un usuario
-0x14    SUSPEND USER  ADMIN         Deshabilita (o rehabilita) un usuario
-0x20    LIST SESSION  MONITOR       Trae la lista de sesiones activas
-0x21    KILL SESSION  ADMIN         Termina una sesión activa
+0x10    LIST USERS        MONITOR   Trae la lista de usuarios
+0x11    CREATE USER       ADMIN     Registra un nuevo usuario
+0x12    PASSWD USER       ADMIN     Cambia la contraseña de un usuario
+0x13    GRANT USER        ADMIN     Cambia los permisos de un usuario
+0x14    SUSPEND USER      ADMIN     Deshabilita (o rehabilita) un usuario
+0x20    LIST SESSION      MONITOR   Trae la lista de sesiones activas
+0x21    KILL SESSION      ADMIN     Termina una sesión activa
 
 |- 0x00 STATS -----------------------------------------------------------------|
 

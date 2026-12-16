@@ -1,6 +1,7 @@
 #include <curses.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 #include <client/client.h>
@@ -14,9 +15,15 @@
 
 #include "client/request.h"
 #include "client_ui.h"
+#include "shared/auth.h"
 
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
+
+#define CONFIG_WINDOW_WIDTH 60
+#define CONFIG_WINDOW_HEIGHT 23
+#define CONFIG_COLUMN_GAP 2
+#define CONFIG_WINDOW_BORDER_PADDING 6 // 2 * (window border + padding)
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -43,7 +50,7 @@ void cui_main(client *cli, cs_client *cs) {
       cui_users();
       break;
     case P_CONFIG:
-      cui_config();
+      cui_config(cli, cs, !cs->error);
       break;
     }
     ui_frame_end();
@@ -100,6 +107,8 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 }
 
 void cui_statusline(client *cli, cs_client *cs) {
+  bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
+
   ui_anchor_next(UI_START, UI_END);
   ui_frame_begin((rect){0, -1, 0, 1}, UI_FRAME_NONE, (vec2i){0, 0});
   {
@@ -108,6 +117,8 @@ void cui_statusline(client *cli, cs_client *cs) {
     ui_text_a((rect){1, 0}, A_BOLD, "q");
 
     for_range(i, 0, 4) {
+      if (i == P_CONFIG && !is_admin) continue;
+
       ui_text((rect){12 + i * 12, 0}, cs_ui_panel_name[i]);
       ui_color_next(COLOR_HIGHLIGHT);
       ui_text_a(
@@ -119,11 +130,11 @@ void cui_statusline(client *cli, cs_client *cs) {
   }
   ui_frame_end();
 
-  if (ui_char() == 'q') cs->exit_requested = true;
-  if (ui_char() == 'd') cs_switch_panel(cli, cs, P_DASHBOARD);
-  if (ui_char() == 's') cs_switch_panel(cli, cs, P_SESSIONS);
-  if (ui_char() == 'u') cs_switch_panel(cli, cs, P_USERS);
-  if (ui_char() == 'c') cs_switch_panel(cli, cs, P_CONFIG);
+  if (ui_take_char('q')) cs->exit_requested = true;
+  if (ui_take_char('d')) cs_switch_panel(cli, cs, P_DASHBOARD);
+  if (ui_take_char('s')) cs_switch_panel(cli, cs, P_SESSIONS);
+  if (ui_take_char('u')) cs_switch_panel(cli, cs, P_USERS);
+  if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
 }
 
 void cui_dashboard(cs_client *cs) {
@@ -193,10 +204,9 @@ void cui_stats(cs_stats *l) {
       iv >= 1000 ? "s " : "ms"
     );
 
-    i32 c = ui_char();
-    if (iv > STATS_TIMER_MIN && c == '-') {
+    if (iv > STATS_TIMER_MIN && ui_take_char('-')) {
       timer_set_interval(&l->timer, iv / 2);
-    } else if (iv < STATS_TIMER_MAX && c == '+') {
+    } else if (iv < STATS_TIMER_MAX && ui_take_char('+')) {
       timer_set_interval(&l->timer, iv * 2);
     }
 
@@ -377,10 +387,12 @@ void cui_sessions(client *cli, cs_sessions *s) {
   ui_frame_end();
 
   u8 pmax = _sessions_pmax(avail.y);
-  if (ui_char() == 'r')
+  if (ui_take_char('r'))
     req_sessions(cli, pmax, s->n_records > 0 ? s->records[0].session_id : 0);
-  if (ui_char() == 'b') req_sessions(cli, pmax, 0);
-  if (ui_char() == 'm') req_sessions(cli, pmax, s->cursor);
+  else if (ui_take_char('b'))
+    req_sessions(cli, pmax, 0);
+  else if (ui_take_char('m'))
+    req_sessions(cli, pmax, s->cursor);
 }
 
 void cui_users() {
@@ -390,11 +402,149 @@ void cui_users() {
   ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
 }
 
-void cui_config() {
-  ui_rect((rect){0, 0}); // Placeholder
+static usize _config_collect_values(
+  const cs_config *cfg,
+  admin_config_value values[ADMIN_CONFIG_KEY_COUNT]
+) {
+  usize count = 0;
+
+  values[count++] = (admin_config_value){
+    .key = AC_HANDSHAKE_BUFFER_SIZE,
+    .type = AC_U32,
+    .value.number = (u32) cfg->handshake_buffer_size.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_RELAY_BUFFER_SIZE,
+    .type = AC_U32,
+    .value.number = (u32) cfg->relay_buffer_size.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_HANDSHAKE_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->handshake_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_CONNECT_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->connect_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_RELAY_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->relay_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_LOG_ENABLED,
+    .type = AC_BOOL,
+    .value.boolean = cfg->log_enabled,
+  };
+
+  admin_config_value path = {.key = AC_LOG_PATH, .type = AC_STRING};
+  strlcpy(
+    path.value.string,
+    cfg->log_path.buf ? cfg->log_path.buf : "",
+    sizeof path.value.string
+  );
+  values[count++] = path;
+
+  return count;
+}
+
+void cui_config(client *cli, cs_client *cs, bool active) {
+  cs_config *cfg = &cs->config;
+  ui_tabindex *ti = &cfg->ti;
+
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_text((rect){0, 0, 0, 1}, "Config not yet implemented");
+  ui_window(
+    (rect){0, 0, CONFIG_WINDOW_WIDTH, CONFIG_WINDOW_HEIGHT},
+    "config",
+    (vec2i){2, 1}
+  );
+  {
+    ui_tabindex_update(ti);
+
+    i16 inner_w = CONFIG_WINDOW_WIDTH - CONFIG_WINDOW_BORDER_PADDING;
+    i16 col_w = (inner_w - CONFIG_COLUMN_GAP) / 2;
+    i16 right_x = col_w + CONFIG_COLUMN_GAP;
+
+    rect r = {0, 0, col_w, 0};
+    ui_numinput(
+      r,
+      "handshake buffer size",
+      &cfg->handshake_buffer_size,
+      ui_tabitem(ti, 0) && active
+    );
+
+    r.x = right_x;
+    ui_numinput(
+      r,
+      "relay buffer size",
+      &cfg->relay_buffer_size,
+      ui_tabitem(ti, 1) && active
+    );
+
+    r.x = 0;
+    r.y += 4;
+    ui_numinput(
+      r,
+      "handshake timeout (s)",
+      &cfg->handshake_timeout_seconds,
+      ui_tabitem(ti, 2) && active
+    );
+
+    r.x = right_x;
+    ui_numinput(
+      r,
+      "connect timeout (s)",
+      &cfg->connect_timeout_seconds,
+      ui_tabitem(ti, 3) && active
+    );
+
+    r.x = 0;
+    r.y += 4;
+    ui_numinput(
+      r,
+      "relay timeout (s)",
+      &cfg->relay_timeout_seconds,
+      ui_tabitem(ti, 4) && active
+    );
+
+    r.w = 0;
+    r.y += 4;
+    ui_checkbox(
+      r,
+      "enable logging",
+      &cfg->log_enabled,
+      ui_tabitem(ti, 5) && active
+    );
+
+    r.x = 0;
+    r.w = 0;
+    r.y += 2;
+    if (
+      ui_textinput(r, "log path", &cfg->log_path, ui_tabitem(ti, 6) && active)
+    )
+      ui_tabindex_next(ti);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_END, UI_END);
+    bool apply =
+      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 7) && active);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_START, UI_END);
+    bool reset =
+      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 8) && active);
+
+    if (apply) {
+      admin_config_value values[ADMIN_CONFIG_KEY_COUNT];
+      usize count = _config_collect_values(cfg, values);
+      req_set_config_batch(cli, values, count);
+    }
+    if (reset) req_get_config_batch(cli);
+  }
+  ui_frame_end();
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {
