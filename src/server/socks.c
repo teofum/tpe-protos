@@ -125,16 +125,6 @@ static void session_write_handler(selector_key *key) {
   session_after_event(key, prev, st);
 }
 
-static void session_block_handler(selector_key *key) {
-  state_machine *stm = &get_session(key)->stm;
-  socks_state prev = stm_state(stm);
-  // Block notifications carry only a fd. One meant for a session that is gone
-  // can reach a new session that reused the fd. Only RESOLVE handles them.
-  if (prev != ST_RESOLVE) return;
-  socks_state st = stm_handler_block(stm, key);
-  session_after_event(key, prev, st);
-}
-
 static void session_close_handler(selector_key *key) {
   socks_session *session = get_session(key);
   assert(session->registered_fds > 0);
@@ -148,7 +138,7 @@ static void session_close_handler(selector_key *key) {
 static fd_handler session_handler = {
   .handle_read = session_read_handler,
   .handle_write = session_write_handler,
-  .handle_block = session_block_handler,
+  .handle_block = NULL,
   .handle_close = session_close_handler,
 };
 
