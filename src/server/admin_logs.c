@@ -10,6 +10,8 @@
 #define NO_UPPER_LIMIT_MS 0u
 #define MIN_RECORDS 1u
 #define BODY_LEN_PLACEHOLDER 0u
+#define PAGE_COUNT_PLACEHOLDER 0u
+#define RECORD_NOT_ENCODED 0u
 #define PAGE_END 0x01u
 #define PAGE_MAY_CONTINUE 0x00u
 
@@ -205,12 +207,6 @@ static bool _alloc_response(admin_logs_response *out, u16 record_slots) {
   return out->data != NULL;
 }
 
-static void _give_page_header(wire_writer *w, const log_query_page *page) {
-  _give_u64(w, page->next_cursor);
-  _give_u8(w, page->reached_end ? PAGE_END : PAGE_MAY_CONTINUE);
-  _give_u16(w, (u16) page->count);
-}
-
 static admin_status _respond_with_page(
   admin_logs_response *out,
   const log_query_page *page,
@@ -218,10 +214,21 @@ static admin_status _respond_with_page(
 ) {
   if (!_alloc_response(out, (u16) page->count)) return AR_SERVFAIL;
   wire_writer w = {.at = out->data};
-  _give_page_header(&w, page);
+  _give_u64(&w, page->next_cursor);
+  _give_u8(&w, page->reached_end ? PAGE_END : PAGE_MAY_CONTINUE);
+  u8 *count_at = w.at;
+  _give_u16(&w, PAGE_COUNT_PLACEHOLDER);
+
+  u16 sent = 0;
   for_range(i, 0, page->count) {
-    w.at += admin_logs_encode_record(&records[i], w.at);
+    usize encoded = admin_logs_encode_record(&records[i], w.at);
+    if (encoded == RECORD_NOT_ENCODED) continue;
+    w.at += encoded;
+    sent++;
   }
+
+  wire_writer count = {.at = count_at};
+  _give_u16(&count, sent);
   out->len = (usize) (w.at - out->data);
   return AR_SUCCESS;
 }

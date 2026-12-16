@@ -49,6 +49,9 @@
 #define ONE_RECORD_SENT 1u
 #define RECORDS_WRITTEN 2u
 #define CLOSE_RECORD_INDEX 1u
+#define AUTH_RECORD_INDEX 0u
+#define POP3_USERNAME "bob"
+#define POP3_PASSWORD "s3cret"
 #define MISSING_LOG_PATH "/nonexistent/access.log"
 #define NOT_A_LOG_FILE "not a log file"
 
@@ -494,6 +497,32 @@ static void _write_auth_then_close(const char *path) {
   log_store_close(store);
 }
 
+static void _write_auth_then_pop3_cred(const char *path) {
+  log_store *store = log_store_open(path, NULL);
+  log_record rec;
+  log_record_build_auth(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    NULL,
+    USERNAME,
+    LOG_AUTH_OK
+  );
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+  log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
+  log_record_build_pop3_cred(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    NULL,
+    &target,
+    POP3_USERNAME,
+    POP3_PASSWORD
+  );
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+  log_store_close(store);
+}
+
 static void _assert_empty_final_page(const admin_logs_response *res, u64 next) {
   page_header h = _page_header(res);
   ck_assert_uint_eq(res->len, ADMIN_LOGS_RESPONSE_HEADER_LEN);
@@ -547,6 +576,40 @@ START_TEST(test_matching_records_are_sent_encoded) {
   );
   u8 expected[ADMIN_LOGS_MAX_ENCODED_RECORD];
   usize expected_len = admin_logs_encode_record(&close_record, expected);
+  ck_assert_uint_eq(res.len, ADMIN_LOGS_RESPONSE_HEADER_LEN + expected_len);
+  ck_assert_mem_eq(
+    res.data + ADMIN_LOGS_RESPONSE_HEADER_LEN,
+    expected,
+    expected_len
+  );
+
+  log_reader_close(reader);
+  free(res.data);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_pop3_cred_records_are_excluded_from_logs) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_then_pop3_cred(t.path);
+  admin_logs_request req = _whole_log_request(PAGE_SIZE);
+  admin_logs_source source = _source(t.path, true);
+  admin_logs_response res;
+
+  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  page_header h = _page_header(&res);
+  ck_assert_uint_eq(h.count, ONE_RECORD_SENT);
+  ck_assert(h.end);
+  ck_assert_uint_eq(h.next, RECORDS_WRITTEN);
+
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_record auth_record;
+  ck_assert_int_eq(
+    log_reader_read(reader, AUTH_RECORD_INDEX, &auth_record),
+    LOG_STORE_OK
+  );
+  u8 expected[ADMIN_LOGS_MAX_ENCODED_RECORD];
+  usize expected_len = admin_logs_encode_record(&auth_record, expected);
   ck_assert_uint_eq(res.len, ADMIN_LOGS_RESPONSE_HEADER_LEN + expected_len);
   ck_assert_mem_eq(
     res.data + ADMIN_LOGS_RESPONSE_HEADER_LEN,
@@ -618,6 +681,7 @@ Suite *suite(void) {
   tcase_add_test(response, test_disabled_log_answers_empty_final_page);
   tcase_add_test(response, test_missing_log_file_answers_empty_final_page);
   tcase_add_test(response, test_matching_records_are_sent_encoded);
+  tcase_add_test(response, test_pop3_cred_records_are_excluded_from_logs);
   tcase_add_test(response, test_full_page_points_to_next_record);
   tcase_add_test(response, test_unreadable_log_file_is_server_failure);
   suite_add_tcase(s, response);
