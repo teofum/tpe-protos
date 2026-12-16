@@ -48,7 +48,7 @@ void cui_main(client *cli, cs_client *cs) {
     }
     ui_frame_end();
 
-    cui_statusline(cs);
+    cui_statusline(cli, cs);
     break;
   }
   case CS_CONNECT:
@@ -99,7 +99,7 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
   return ret;
 }
 
-void cui_statusline(cs_client *cs) {
+void cui_statusline(client *cli, cs_client *cs) {
   ui_anchor_next(UI_START, UI_END);
   ui_frame_begin((rect){0, -1, 0, 1}, UI_FRAME_NONE, (vec2i){0, 0});
   {
@@ -120,10 +120,10 @@ void cui_statusline(cs_client *cs) {
   ui_frame_end();
 
   if (ui_char() == 'q') cs->exit_requested = true;
-  if (ui_char() == 'd') cs->active_panel = P_DASHBOARD;
-  if (ui_char() == 's') cs->active_panel = P_SESSIONS;
-  if (ui_char() == 'u') cs->active_panel = P_USERS;
-  if (ui_char() == 'c') cs->active_panel = P_CONFIG;
+  if (ui_char() == 'd') cs_switch_panel(cli, cs, P_DASHBOARD);
+  if (ui_char() == 's') cs_switch_panel(cli, cs, P_SESSIONS);
+  if (ui_char() == 'u') cs_switch_panel(cli, cs, P_USERS);
+  if (ui_char() == 'c') cs_switch_panel(cli, cs, P_CONFIG);
 }
 
 void cui_dashboard(cs_client *cs) {
@@ -310,6 +310,12 @@ void cui_stats_breakdown(cs_stats *l) {
   ui_frame_end();
 }
 
+static u8 _sessions_pmax(i16 avail_h) {
+  i16 available = avail_h - 1;
+  if (available < 1) available = 1;
+  return (u8) min(SESSIONS_MAX, available);
+}
+
 void cui_sessions(client *cli, cs_sessions *s) {
   vec2i avail;
   ui_window((rect){0, 0}, "sessions", (vec2i){2, 1});
@@ -370,7 +376,7 @@ void cui_sessions(client *cli, cs_sessions *s) {
   }
   ui_frame_end();
 
-  u8 pmax = min(SESSIONS_MAX, avail.y - 1);
+  u8 pmax = _sessions_pmax(avail.y);
   if (ui_char() == 'r')
     req_sessions(cli, pmax, s->n_records > 0 ? s->records[0].session_id : 0);
   if (ui_char() == 'b') req_sessions(cli, pmax, 0);
@@ -389,6 +395,51 @@ void cui_config() {
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
   ui_text((rect){0, 0, 0, 1}, "Config not yet implemented");
+}
+
+/* -- Panel lifecycle ------------------------------------------------------- */
+
+void cui_dashboard_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+void cui_dashboard_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+void cui_sessions_enter(client *cli, cs_client *cs) {
+  (void) cs;
+  // The sessions window fills the content frame minus its border and padding,
+  // and the first body row is the table header.
+  i16 avail_h = ui_screen_bounds().h - 5;
+  req_sessions(cli, _sessions_pmax(avail_h), 0);
+}
+
+void cui_sessions_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+void cui_users_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+void cui_users_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+void cui_config_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
+}
+
+void cui_config_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {

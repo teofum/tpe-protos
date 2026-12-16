@@ -123,4 +123,8 @@ typedef struct cs_client {
 cs_client *cs_init();
 void cs_destroy(cs_client *cs);
 
+/* -- Panel state ----------------------------------------------------------- */
+
+void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel);
+
 #endif

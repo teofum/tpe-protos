@@ -21,7 +21,7 @@ void cui_main(client *cli, cs_client *cs);
 
 bool cui_login(cs_login *l, bool *quit, bool active);
 
-void cui_statusline(cs_client *cs);
+void cui_statusline(client *cli, cs_client *cs);
 
 void cui_dashboard(cs_client *cs);
 void cui_stats(cs_stats *l);
@@ -32,6 +32,17 @@ void cui_sessions(client *cli, cs_sessions *s);
 void cui_users();
 
 void cui_config();
+
+/* -- Panel lifecycle ------------------------------------------------------- */
+
+void cui_dashboard_enter(client *cli, cs_client *cs);
+void cui_dashboard_leave(client *cli, cs_client *cs);
+void cui_sessions_enter(client *cli, cs_client *cs);
+void cui_sessions_leave(client *cli, cs_client *cs);
+void cui_users_enter(client *cli, cs_client *cs);
+void cui_users_leave(client *cli, cs_client *cs);
+void cui_config_enter(client *cli, cs_client *cs);
+void cui_config_leave(client *cli, cs_client *cs);
 
 void cui_error_overlay(client *cli, cs_client *cs);
 

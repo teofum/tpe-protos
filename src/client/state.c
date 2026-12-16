@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include <client/client_ui.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>
 #include <shared/mem.h>
@@ -86,4 +87,46 @@ void cs_destroy(cs_client *cs) {
   _destroy_stats(&cs->stats);
 
   free(cs);
+}
+
+static void _panel_leave(client *cli, cs_client *cs) {
+  switch (cs->active_panel) {
+  case P_DASHBOARD:
+    cui_dashboard_leave(cli, cs);
+    break;
+  case P_SESSIONS:
+    cui_sessions_leave(cli, cs);
+    break;
+  case P_USERS:
+    cui_users_leave(cli, cs);
+    break;
+  case P_CONFIG:
+    cui_config_leave(cli, cs);
+    break;
+  }
+}
+
+static void _panel_enter(client *cli, cs_client *cs) {
+  switch (cs->active_panel) {
+  case P_DASHBOARD:
+    cui_dashboard_enter(cli, cs);
+    break;
+  case P_SESSIONS:
+    cui_sessions_enter(cli, cs);
+    break;
+  case P_USERS:
+    cui_users_enter(cli, cs);
+    break;
+  case P_CONFIG:
+    cui_config_enter(cli, cs);
+    break;
+  }
+}
+
+void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel) {
+  if (!cs || cs->active_panel == panel) return;
+
+  _panel_leave(cli, cs);
+  cs->active_panel = panel;
+  _panel_enter(cli, cs);
 }
