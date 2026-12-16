@@ -236,9 +236,9 @@ typedef struct cs_client {
 
 /* -- State lifecycle ------------------------------------------------------- */
 
-cs_client *cs_init();
+cs_client *cs_init(client *cli);
 void cs_destroy(cs_client *cs);
-void cs_reset(cs_client *cs);
+void cs_reset(cs_client *cs, client *cli);
 
 /* -- Panel state ----------------------------------------------------------- */
 

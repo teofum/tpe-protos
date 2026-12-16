@@ -5,9 +5,11 @@
 #include <shared/circular_buffer.h>
 #include <shared/dyn_array.h>
 #include <shared/mem.h>
+#include <shared/time_utils.h>
 #include <shared/timer.h>
 #include <shared/utils.h>
 
+#include "client/client.h"
 #include "state.h"
 
 #define LOGIN_UI_ITEMS 4
@@ -154,9 +156,9 @@ static void _destroy_config(cs_config *config) {
   if (config->log_path.buf) free(config->log_path.buf);
 }
 
-cs_client *cs_init() {
+cs_client *cs_init(client *cli) {
   cs_client *cs = new(cs_client);
-  cs_reset(cs);
+  cs_reset(cs, cli);
 
   return cs;
 }
@@ -174,24 +176,18 @@ void cs_destroy(cs_client *cs) {
   free(cs);
 }
 
-void cs_reset(cs_client *cs) {
-  cs->active_panel = P_DASHBOARD;
-
-  _init_login(&cs->login);
-  _init_stats(&cs->stats);
-  _init_sessions(&cs->sessions);
-  _init_logs(&cs->logs);
-  _init_config(&cs->config);
-}
-
 static void _dashboard_enter(client *cli, cs_client *cs) {
   (void) cli;
-  (void) cs;
+
+  cs_log_filter live_log_filter = {
+    .from_ms = timespec_to_ms(get_wall_time()),
+  };
+  cs_logs_start_live(cs, &live_log_filter, LOGS_LIVE_TIMER_DEFAULT);
 }
 
 static void _dashboard_leave(client *cli, cs_client *cs) {
   (void) cli;
-  (void) cs;
+  cs_logs_stop_live(cs);
 }
 
 static void _sessions_enter(client *cli, cs_client *cs) {
@@ -261,6 +257,17 @@ static void _panel_enter(client *cli, cs_client *cs) {
     _config_enter(cli, cs);
     break;
   }
+}
+
+void cs_reset(cs_client *cs, client *cli) {
+  cs->active_panel = P_DASHBOARD;
+  _panel_enter(cli, cs);
+
+  _init_login(&cs->login);
+  _init_stats(&cs->stats);
+  _init_sessions(&cs->sessions);
+  _init_logs(&cs->logs);
+  _init_config(&cs->config);
 }
 
 void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel) {

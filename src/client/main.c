@@ -20,7 +20,7 @@
 
 int main(int argc, char *const *argv) {
   client *cli = cl_init();
-  cs_client *cs = cs_init();
+  cs_client *cs = cs_init(cli);
   ui_init();
 
   bool connected = false;
@@ -29,7 +29,7 @@ int main(int argc, char *const *argv) {
 
     // On successful connection, reset the client state
     if (!connected && cl_state(cli) == CS_READY) {
-      cs_reset(cs);
+      cs_reset(cs, cli);
       connected = true;
     }
 

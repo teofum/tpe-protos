@@ -16,6 +16,8 @@
 #include "client/request.h"
 #include "client_ui.h"
 #include "shared/auth.h"
+#include "shared/log_types.h"
+#include "shared/time_utils.h"
 
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
@@ -75,6 +77,8 @@ void cui_main(client *cli, cs_client *cs) {
 
 /* -- UI screens ------------------------------------------------------------ */
 
+/* -- Login ----------------------------------------------------------------- */
+
 bool cui_login(cs_login *l, bool *quit, bool active) {
   bool ret = false;
   ui_tabindex *ti = &l->ti;
@@ -105,6 +109,8 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
   return ret;
 }
+
+/* -- Shared statusline/nav help -------------------------------------------- */
 
 void cui_statusline(client *cli, cs_client *cs) {
   bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
@@ -137,6 +143,8 @@ void cui_statusline(client *cli, cs_client *cs) {
   if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
 }
 
+/* -- Dashboard ------------------------------------------------------------- */
+
 void cui_dashboard(cs_client *cs) {
   vec2i avail = ui_avail((vec2i){0, 0});
   i16 h = avail.y >= 32 ? 15 : 0;
@@ -153,12 +161,7 @@ void cui_dashboard(cs_client *cs) {
       ui_frame_end();
     }
     ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-    {
-      ui_rect((rect){0, 0}); // Placeholder
-      ui_anchor_next(UI_CENTER, UI_CENTER);
-      ui_origin_next(UI_CENTER, UI_CENTER);
-      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
-    }
+    cui_live_logs(&cs->logs);
     ui_frame_end();
   }
 }
@@ -320,6 +323,42 @@ void cui_stats_breakdown(cs_stats *l) {
   ui_frame_end();
 }
 
+void cui_live_logs(cs_logs *l) {
+  ui_window((rect){0, 0}, "server log", (vec2i){1, 0});
+  if (!l->loaded) {
+    ui_anchor_next(UI_CENTER, UI_CENTER);
+    ui_origin_next(UI_CENTER, UI_CENTER);
+    ui_text((rect){0, 0, 0, 1}, "Fetching logs...");
+  } else {
+    for_range(i, 0, l->n_records) {
+      cs_log_record *r = &l->records[i];
+
+      char time_iso[TIMESTAMP_MIN_BUF_SIZE];
+      format_timestamp_ms(r->timestamp_ms, time_iso);
+
+      ui_text((rect){0, i}, "%19s", time_iso);
+      ui_text((rect){20, i}, "%4d", r->type);
+      switch (r->type) {
+      case LOG_TYPE_AUTH:
+        ui_text((rect){26, i}, "-%20s", r->auth.uname);
+        // ui_text((rect){26, i}, "-%20s", r->auth.result);
+        break;
+      case LOG_TYPE_CLOSE:
+        break;
+      case LOG_TYPE_CONNECT:
+        break;
+      case LOG_TYPE_ADMIN:
+        break;
+      case LOG_TYPE_POP3_CRED:
+        break;
+      }
+    }
+  }
+  ui_frame_end();
+}
+
+/* -- Sessions -------------------------------------------------------------- */
+
 static u8 _sessions_pmax(i16 avail_h) {
   i16 available = avail_h - 1;
   if (available < 1) available = 1;
@@ -395,12 +434,16 @@ void cui_sessions(client *cli, cs_sessions *s) {
     req_sessions(cli, pmax, s->cursor);
 }
 
+/* -- Users ----------------------------------------------------------------- */
+
 void cui_users() {
   ui_rect((rect){0, 0}); // Placeholder
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
   ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
 }
+
+/* -- Config ---------------------------------------------------------------- */
 
 static usize _config_collect_values(
   const cs_config *cfg,

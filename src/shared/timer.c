@@ -2,17 +2,6 @@
 
 #include "timer.h"
 
-static struct timespec _ms_to_timespec(u64 ms) {
-  return (struct timespec){
-    .tv_sec = ms / 1000,
-    .tv_nsec = (ms % 1000) * 1000000,
-  };
-}
-
-static u64 _timespec_to_ms(struct timespec ts) {
-  return ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 static void _timespec_add(struct timespec *a, struct timespec b) {
   a->tv_sec += b.tv_sec;
   a->tv_nsec += b.tv_nsec;
@@ -38,7 +27,7 @@ static bool _timespec_gt(struct timespec a, struct timespec b) {
 
 void timer_init(timer *t, u64 interval_ms, timer_mode mode) {
   *t = (timer){
-    .interval = _ms_to_timespec(interval_ms),
+    .interval = ms_to_timespec(interval_ms),
     .counter = {0},
     .last_update = get_monotonic_time(),
     .mode = mode,
@@ -46,11 +35,11 @@ void timer_init(timer *t, u64 interval_ms, timer_mode mode) {
 }
 
 void timer_set_interval(timer *t, u64 interval_ms) {
-  t->interval = _ms_to_timespec(interval_ms);
+  t->interval = ms_to_timespec(interval_ms);
 }
 
 u64 timer_get_interval(timer *t) {
-  return _timespec_to_ms(t->interval);
+  return timespec_to_ms(t->interval);
 }
 
 void timer_set_mode(timer *t, timer_mode mode) {
