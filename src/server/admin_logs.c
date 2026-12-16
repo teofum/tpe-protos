@@ -217,10 +217,8 @@ static bool _alloc_response(admin_logs_response *out, u16 record_slots) {
   return out->data != NULL;
 }
 
-static bool _is_hidden_from_reader(
-  const log_record *rec,
-  bool reader_sees_credentials
-) {
+static bool
+_is_hidden_from_reader(const log_record *rec, bool reader_sees_credentials) {
   return rec->header.type == LOG_TYPE_POP3_CRED && !reader_sees_credentials;
 }
 
@@ -278,9 +276,10 @@ static admin_status _query_log(
     req->max_records,
     &page
   );
-  admin_status result = status == LOG_STORE_OK
-    ? _respond_with_page(out, &page, records, reader_sees_credentials)
-    : AR_SERVFAIL;
+  admin_status result =
+    status == LOG_STORE_OK
+      ? _respond_with_page(out, &page, records, reader_sees_credentials)
+      : AR_SERVFAIL;
   free(records);
   return result;
 }
@@ -300,8 +299,7 @@ admin_status admin_logs_respond(
     return _respond_empty_final_page(out, req->cursor);
   if (!reader) return AR_SERVFAIL;
 
-  admin_status result =
-    _query_log(req, reader, reader_sees_credentials, out);
+  admin_status result = _query_log(req, reader, reader_sees_credentials, out);
   log_reader_close(reader);
   if (result != AR_SUCCESS) {
     free(out->data);
