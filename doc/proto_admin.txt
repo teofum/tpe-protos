@@ -272,6 +272,7 @@ métodos devuelven BAD_REQUEST con DATA vacío. Los cambios afectan las próxima
 autenticaciones; las sesiones ya abiertas no se cierran. El servidor revisa el
 rol vigente del solicitante en cada request. Los cambios son en memoria y no
 se guardan automáticamente en el archivo de configuración.
+
 |- 0x20 LIST SESSION ----------------------------------------------------------|
 
 REQUEST DATA
