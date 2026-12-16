@@ -79,14 +79,14 @@ START_TEST(test_reader_counts_only_flushed_records) {
 }
 END_TEST
 
-START_TEST(test_reader_open_fails_when_file_is_missing) {
+START_TEST(test_reader_open_reports_missing_file_as_not_found) {
   temp_log_path t = _make_temp_log_path();
 
   log_store_status status;
   log_reader *reader = log_reader_open(t.path, &status);
 
   ck_assert_ptr_null(reader);
-  ck_assert_int_eq(status, LOG_STORE_IO_ERROR);
+  ck_assert_int_eq(status, LOG_STORE_NOT_FOUND);
 
   _remove_temp_log_path(&t);
 }
@@ -250,7 +250,7 @@ Suite *suite(void) {
   TCase *tc = tcase_create("log_reader");
   tcase_add_test(tc, test_reader_counts_only_flushed_records);
   tcase_add_test(tc, test_reader_close_accepts_null);
-  tcase_add_test(tc, test_reader_open_fails_when_file_is_missing);
+  tcase_add_test(tc, test_reader_open_reports_missing_file_as_not_found);
   tcase_add_test(tc, test_reader_open_rejects_foreign_file);
   tcase_add_test(tc, test_reader_open_accepts_null_status);
   tcase_add_test(tc, test_reader_ignores_trailing_partial_record);

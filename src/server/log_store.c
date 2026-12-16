@@ -218,7 +218,7 @@ const char *log_store_status_message(log_store_status status) {
   case LOG_STORE_BAD_HEADER:
     return "file exists but is not an access log";
   case LOG_STORE_NOT_FOUND:
-    return "record not found";
+    return "file or record not found";
   }
   return "unknown error";
 }
@@ -232,7 +232,7 @@ static i32
 _open_validated_log_file(const char *path, log_store_status *status) {
   i32 fd = open(path, O_RDONLY);
   if (fd == -1) {
-    *status = LOG_STORE_IO_ERROR;
+    *status = errno == ENOENT ? LOG_STORE_NOT_FOUND : LOG_STORE_IO_ERROR;
     return -1;
   }
 
