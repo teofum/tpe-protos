@@ -37,11 +37,23 @@ START_TEST(test_commands_split_across_feeds) {
 }
 END_TEST
 
+START_TEST(test_command_without_argument_is_ignored) {
+  pop3_sniffer sniffer;
+  pop3_sniffer_init(&sniffer);
+
+  feed_str(&sniffer, "USER\r\n");
+  feed_str(&sniffer, "PASS secret\r\n");
+
+  ck_assert(!pop3_sniffer_ready(&sniffer));
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("pop3_sniffer");
   TCase *tc = tcase_create("pop3_sniffer");
   tcase_add_test(tc, test_user_then_pass_is_captured);
   tcase_add_test(tc, test_commands_split_across_feeds);
+  tcase_add_test(tc, test_command_without_argument_is_ignored);
   suite_add_tcase(s, tc);
   return s;
 }

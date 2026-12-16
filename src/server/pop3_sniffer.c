@@ -22,18 +22,14 @@ static const char *_argument(const char *line, const char *command) {
 
 static void _consume_line(pop3_sniffer *sniffer, const char *line) {
   if (sniffer->phase == POP3_WAIT_USER && _command_is(line, "USER")) {
-    strlcpy(
-      sniffer->username,
-      _argument(line, "USER"),
-      sizeof sniffer->username
-    );
+    const char *username = _argument(line, "USER");
+    if (*username == '\0') return;
+    strlcpy(sniffer->username, username, sizeof sniffer->username);
     sniffer->phase = POP3_WAIT_PASS;
   } else if (sniffer->phase == POP3_WAIT_PASS && _command_is(line, "PASS")) {
-    strlcpy(
-      sniffer->password,
-      _argument(line, "PASS"),
-      sizeof sniffer->password
-    );
+    const char *password = _argument(line, "PASS");
+    if (*password == '\0') return;
+    strlcpy(sniffer->password, password, sizeof sniffer->password);
     sniffer->phase = POP3_READY;
   }
 }
