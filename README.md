@@ -67,5 +67,6 @@ y ejemplos de usuarios comentados.
 
 El servidor inspecciona el tráfico que releva hacia el puerto 110 y, cuando
 detecta el par `USER`/`PASS` de una sesión POP3, registra las credenciales en el
-[access log](doc/access_log.md) como un registro `POP3_CRED`. Se deshabilita con
-`-N`.
+[access log](doc/access_log.md) como un registro `POP3_CRED`, uno por intento de
+login. Un usuario con rol ADMIN los consulta con el método LOGS del
+[protocolo de administración](doc/proto_admin.txt). Se deshabilita con `-N`.
