@@ -20,6 +20,7 @@
 #define TARGET_PORT 443u
 
 #define USERNAME "alice"
+#define POP3_PORT 110u
 #define POP3_USERNAME "pop3user"
 #define POP3_PASSWORD "pop3pass"
 
@@ -427,7 +428,7 @@ END_TEST
 
 START_TEST(test_pop3_cred_record_stores_credentials) {
   socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
-  socks_address target_addr = _make_ipv4_address(TARGET_IPV4, 110);
+  socks_address target_addr = _make_ipv4_address(TARGET_IPV4, POP3_PORT);
   log_target target = log_target_from_address(&target_addr);
   log_record rec;
   log_record_build_pop3_cred(
