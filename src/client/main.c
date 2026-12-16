@@ -23,8 +23,16 @@ int main(int argc, char *const *argv) {
   cs_client *cs = cs_init();
   ui_init();
 
+  bool connected = false;
   while (!cs->exit_requested) {
     cl_select(cli);
+
+    // On successful connection, reset the client state
+    if (!connected && cl_state(cli) == CS_READY) {
+      cs_reset(cs);
+      connected = true;
+    }
+
     const char *cli_error = cl_error(cli);
     if (!cs->error && cli_error) {
       cs->error = strdup(cli_error);

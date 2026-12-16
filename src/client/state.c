@@ -150,13 +150,7 @@ static void _destroy_config(cs_config *config) {
 
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
-  cs->active_panel = P_DASHBOARD;
-
-  _init_login(&cs->login);
-  _init_stats(&cs->stats);
-  _init_sessions(&cs->sessions);
-  _init_logs(&cs->logs);
-  _init_config(&cs->config);
+  cs_reset(cs);
 
   return cs;
 }
@@ -170,6 +164,16 @@ void cs_destroy(cs_client *cs) {
   _destroy_config(&cs->config);
 
   free(cs);
+}
+
+void cs_reset(cs_client *cs) {
+  cs->active_panel = P_DASHBOARD;
+
+  _init_login(&cs->login);
+  _init_stats(&cs->stats);
+  _init_sessions(&cs->sessions);
+  _init_logs(&cs->logs);
+  _init_config(&cs->config);
 }
 
 static void _dashboard_enter(client *cli, cs_client *cs) {

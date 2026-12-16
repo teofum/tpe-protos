@@ -218,10 +218,11 @@ typedef struct cs_client {
   bool exit_requested;
 } cs_client;
 
-/* -- Init helpers ---------------------------------------------------------- */
+/* -- State lifecycle ------------------------------------------------------- */
 
 cs_client *cs_init();
 void cs_destroy(cs_client *cs);
+void cs_reset(cs_client *cs);
 
 /* -- Panel state ----------------------------------------------------------- */
 
