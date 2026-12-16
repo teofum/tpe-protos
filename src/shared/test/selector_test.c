@@ -191,6 +191,40 @@ START_TEST(test_selector_register_unregister_register) {
 }
 END_TEST
 
+START_TEST(test_selector_register_at_capacity_boundary) {
+  destroy_count = 0;
+  fd_selector s = selector_new(4);
+  ck_assert_ptr_nonnull(s);
+  const size_t old_size = s->fd_size;
+
+  int p[2];
+  ck_assert_int_eq(pipe(p), 0);
+  int fd = fcntl(p[0], F_DUPFD, (int) old_size);
+  ck_assert_int_eq(fd, (int) old_size);
+  close(p[0]);
+  close(p[1]);
+
+  const struct fd_handler h = {
+    .handle_read = NULL,
+    .handle_write = NULL,
+    .handle_close = destroy_callback,
+  };
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_register(s, fd, &h, 0, data_mark)
+  );
+  ck_assert_uint_gt(s->fd_size, old_size);
+  const struct item *item = s->fds + fd;
+  ck_assert_int_eq(fd, item->fd);
+  ck_assert_ptr_eq(&h, item->handler);
+  ck_assert_ptr_eq(data_mark, item->data);
+
+  selector_destroy(s);
+  close(fd);
+  ck_assert_uint_eq(1, destroy_count);
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("nio");
   TCase *tc = tcase_create("nio");
@@ -199,6 +233,7 @@ Suite *suite() {
   tcase_add_test(tc, test_selector_error);
   tcase_add_test(tc, test_ensure_capacity);
   tcase_add_test(tc, test_selector_register_fd);
+  tcase_add_test(tc, test_selector_register_at_capacity_boundary);
   tcase_add_test(tc, test_selector_register_unregister_register);
   suite_add_tcase(s, tc);
 
