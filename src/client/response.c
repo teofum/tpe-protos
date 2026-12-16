@@ -451,24 +451,24 @@ static bool _parse_log_record(
   log_wire_reader br = {.p = body, .end = body + rlen};
 
   switch (raw_type) {
-  case CS_LOG_TYPE_AUTH: {
+  case LOG_TYPE_AUTH: {
     u8 raw_result;
     if (!_log_read_u8(&br, &raw_result) ||
-        raw_result > CS_LOG_AUTH_INVALID_CREDENTIAL)
+        raw_result > LOG_AUTH_INVALID_CREDENTIAL)
       return false;
-    rec->type = CS_LOG_TYPE_AUTH;
-    rec->auth.result = (cs_log_auth_result) raw_result;
+    rec->type = LOG_TYPE_AUTH;
+    rec->auth.result = (log_auth_result) raw_result;
     if (!_parse_log_endpoint(&br, &rec->auth.client)) return false;
     if (!_parse_log_username(&br, rec->auth.uname)) return false;
     *include = true;
     return true;
   }
-  case CS_LOG_TYPE_CONNECT: {
+  case LOG_TYPE_CONNECT: {
     u8 raw_status;
     if (!_log_read_u8(&br, &raw_status) ||
         raw_status >= N_SOCKS_STATUSES)
       return false;
-    rec->type = CS_LOG_TYPE_CONNECT;
+    rec->type = LOG_TYPE_CONNECT;
     rec->connect.status = (socks_status) raw_status;
     if (!_parse_log_endpoint(&br, &rec->connect.client)) return false;
     if (!_parse_log_username(&br, rec->connect.uname)) return false;
@@ -477,18 +477,18 @@ static bool _parse_log_record(
     *include = true;
     return true;
   }
-  case CS_LOG_TYPE_CLOSE: {
+  case LOG_TYPE_CLOSE: {
     u8 raw_reason, raw_state;
     if (
       !_log_read_u8(&br, &raw_reason) ||
-      raw_reason < CS_LOG_CLOSE_CLIENT_CLOSED ||
-      raw_reason > CS_LOG_CLOSE_SERVER_SHUTDOWN ||
+      raw_reason < LOG_CLOSE_CLIENT_CLOSED ||
+      raw_reason > LOG_CLOSE_SERVER_SHUTDOWN ||
       !_log_read_u8(&br, &raw_state) ||
       !_parse_session_state(raw_state, &rec->close.last_state)
     )
       return false;
-    rec->type = CS_LOG_TYPE_CLOSE;
-    rec->close.reason = (cs_log_close_reason) raw_reason;
+    rec->type = LOG_TYPE_CLOSE;
+    rec->close.reason = (log_close_reason) raw_reason;
     if (!_parse_log_endpoint(&br, &rec->close.client)) return false;
     if (!_parse_log_username(&br, rec->close.uname)) return false;
     if (!_parse_log_target(&br, &rec->close.target)) return false;

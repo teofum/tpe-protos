@@ -837,8 +837,8 @@ static usize append_simple_auth(
   u64 timestamp_ms
 ) {
   log_record_writer w;
-  log_record_begin(&w, out, CS_LOG_TYPE_AUTH, run_id, session_id, timestamp_ms);
-  log_record_u8(&w, CS_LOG_AUTH_OK);
+  log_record_begin(&w, out, LOG_TYPE_AUTH, run_id, session_id, timestamp_ms);
+  log_record_u8(&w, LOG_AUTH_OK);
   log_record_endpoint(&w, 0, NULL, NULL, 0);
   log_record_name(&w, "");
   return log_record_end(&w);
@@ -860,8 +860,8 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
   log_record_writer w;
 
   // AUTH with extra trailing body bytes that must be ignored.
-  log_record_begin(&w, rp, CS_LOG_TYPE_AUTH, 7, 1, 100);
-  log_record_u8(&w, CS_LOG_AUTH_BAD_PASSWORD);
+  log_record_begin(&w, rp, LOG_TYPE_AUTH, 7, 1, 100);
+  log_record_u8(&w, LOG_AUTH_BAD_PASSWORD);
   log_record_endpoint(&w, S5ADDR_IPV4, client_v4, NULL, 1234);
   log_record_name(&w, "alice");
   log_record_u8(&w, 0xDE);
@@ -875,7 +875,7 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
   rp += log_record_end(&w);
 
   // CONNECT with IPv6 client and DNS target.
-  log_record_begin(&w, rp, CS_LOG_TYPE_CONNECT, 7, 3, 200);
+  log_record_begin(&w, rp, LOG_TYPE_CONNECT, 7, 3, 200);
   log_record_u8(&w, S5R_SUCCESS);
   log_record_endpoint(&w, S5ADDR_IPV6, client_v6, NULL, 443);
   log_record_name(&w, "bob");
@@ -884,8 +884,8 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
   rp += log_record_end(&w);
 
   // CLOSE with absent client and IPv4 target.
-  log_record_begin(&w, rp, CS_LOG_TYPE_CLOSE, 7, 4, 300);
-  log_record_u8(&w, CS_LOG_CLOSE_RELAY_IDLE_TIMEOUT);
+  log_record_begin(&w, rp, LOG_TYPE_CLOSE, 7, 4, 300);
+  log_record_u8(&w, LOG_CLOSE_RELAY_IDLE_TIMEOUT);
   log_record_u8(&w, SS_RELAY);
   log_record_endpoint(&w, 0, NULL, NULL, 0);
   log_record_name(&w, "carol");
@@ -914,9 +914,9 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
 
   cs_log_record *newest = &cs.logs.records[0];
   ck_assert_uint_eq(newest->timestamp_ms, 300);
-  ck_assert_int_eq(newest->type, CS_LOG_TYPE_CLOSE);
+  ck_assert_int_eq(newest->type, LOG_TYPE_CLOSE);
   ck_assert_uint_eq(newest->session_id, 4);
-  ck_assert_int_eq(newest->close.reason, CS_LOG_CLOSE_RELAY_IDLE_TIMEOUT);
+  ck_assert_int_eq(newest->close.reason, LOG_CLOSE_RELAY_IDLE_TIMEOUT);
   ck_assert_int_eq(newest->close.last_state, SS_RELAY);
   ck_assert(!newest->close.client.present);
   ck_assert_str_eq(newest->close.uname, "carol");
@@ -930,7 +930,7 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
 
   cs_log_record *middle = &cs.logs.records[1];
   ck_assert_uint_eq(middle->timestamp_ms, 200);
-  ck_assert_int_eq(middle->type, CS_LOG_TYPE_CONNECT);
+  ck_assert_int_eq(middle->type, LOG_TYPE_CONNECT);
   ck_assert_uint_eq(middle->run_id, 7);
   ck_assert_int_eq(middle->connect.status, S5R_SUCCESS);
   ck_assert_str_eq(middle->connect.client.addr, "::1");
@@ -944,9 +944,9 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
 
   cs_log_record *oldest = &cs.logs.records[2];
   ck_assert_uint_eq(oldest->timestamp_ms, 100);
-  ck_assert_int_eq(oldest->type, CS_LOG_TYPE_AUTH);
+  ck_assert_int_eq(oldest->type, LOG_TYPE_AUTH);
   ck_assert_uint_eq(oldest->session_id, 1);
-  ck_assert_int_eq(oldest->auth.result, CS_LOG_AUTH_BAD_PASSWORD);
+  ck_assert_int_eq(oldest->auth.result, LOG_AUTH_BAD_PASSWORD);
   ck_assert_str_eq(oldest->auth.client.addr, "127.0.0.1");
   ck_assert_uint_eq(oldest->auth.client.port, 1234);
   ck_assert_str_eq(oldest->auth.uname, "alice");
@@ -1053,15 +1053,15 @@ START_TEST(test_handle_logs_rejects_malformed) {
 
   // Truncated record body.
   log_record_writer w;
-  log_record_begin(&w, records, CS_LOG_TYPE_AUTH, 1, 1, 10);
-  log_record_u8(&w, CS_LOG_AUTH_OK);
+  log_record_begin(&w, records, LOG_TYPE_AUTH, 1, 1, 10);
+  log_record_u8(&w, LOG_AUTH_OK);
   usize rec_len = log_record_end(&w);
   build_logs_body(body, 200, 1, 1, records, rec_len - 1);
   ck_assert(!deliver_logs_body(cli, &cs, body, 11 + rec_len - 1));
 
   // Invalid close state and invalid auth result.
-  log_record_begin(&w, records, CS_LOG_TYPE_CLOSE, 1, 1, 10);
-  log_record_u8(&w, CS_LOG_CLOSE_CLIENT_CLOSED);
+  log_record_begin(&w, records, LOG_TYPE_CLOSE, 1, 1, 10);
+  log_record_u8(&w, LOG_CLOSE_CLIENT_CLOSED);
   log_record_u8(&w, 0x42);
   log_record_endpoint(&w, 0, NULL, NULL, 0);
   log_record_name(&w, "");
@@ -1073,7 +1073,7 @@ START_TEST(test_handle_logs_rejects_malformed) {
   build_logs_body(body, 200, 1, 1, records, rec_len);
   ck_assert(!deliver_logs_body(cli, &cs, body, 11 + rec_len));
 
-  log_record_begin(&w, records, CS_LOG_TYPE_AUTH, 1, 1, 10);
+  log_record_begin(&w, records, LOG_TYPE_AUTH, 1, 1, 10);
   log_record_u8(&w, 0x04);
   log_record_endpoint(&w, 0, NULL, NULL, 0);
   log_record_name(&w, "");

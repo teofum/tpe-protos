@@ -6,6 +6,7 @@
 #include <client/ui.h>
 #include <shared/admin_config.h>
 #include <shared/circular_buffer.h>
+#include <shared/log_types.h>
 #include <shared/socks_types.h>
 #include <shared/timer.h>
 #include <shared/types.h>
@@ -90,34 +91,6 @@ typedef struct {
 } cs_sessions;
 
 /** Logs */
-typedef enum {
-  CS_LOG_TYPE_AUTH = 0x01,
-  CS_LOG_TYPE_CONNECT = 0x02,
-  CS_LOG_TYPE_CLOSE = 0x03,
-} cs_log_type;
-
-typedef enum {
-  CS_LOG_AUTH_OK = 0,
-  CS_LOG_AUTH_UNKNOWN_USER = 1,
-  CS_LOG_AUTH_BAD_PASSWORD = 2,
-  CS_LOG_AUTH_INVALID_CREDENTIAL = 3,
-} cs_log_auth_result;
-
-typedef enum {
-  CS_LOG_CLOSE_CLIENT_CLOSED = 1,
-  CS_LOG_CLOSE_REMOTE_CLOSED = 2,
-  CS_LOG_CLOSE_IO_ERROR = 3,
-  CS_LOG_CLOSE_HANDSHAKE_TIMEOUT = 4,
-  CS_LOG_CLOSE_CONNECT_TIMEOUT = 5,
-  CS_LOG_CLOSE_RELAY_IDLE_TIMEOUT = 6,
-  CS_LOG_CLOSE_PROTOCOL_ERROR = 7,
-  CS_LOG_CLOSE_NO_ACCEPTABLE_AUTH_METHOD = 8,
-  CS_LOG_CLOSE_AUTH_FAILED = 9,
-  CS_LOG_CLOSE_REQUEST_FAILED = 10,
-  CS_LOG_CLOSE_KILLED_BY_ADMIN = 11,
-  CS_LOG_CLOSE_SERVER_SHUTDOWN = 12,
-} cs_log_close_reason;
-
 typedef struct {
   bool present;
   socks_address_type atype;
@@ -136,7 +109,7 @@ typedef struct {
 } cs_log_target;
 
 typedef struct {
-  cs_log_auth_result result;
+  log_auth_result result;
   cs_log_endpoint client;
   char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
 } cs_log_auth;
@@ -150,7 +123,7 @@ typedef struct {
 } cs_log_connect;
 
 typedef struct {
-  cs_log_close_reason reason;
+  log_close_reason reason;
   cs_session_state last_state;
   cs_log_endpoint client;
   char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
@@ -160,7 +133,7 @@ typedef struct {
 } cs_log_close;
 
 typedef struct {
-  cs_log_type type;
+  log_type type;
   u32 run_id;
   u64 session_id;
   u64 timestamp_ms;
