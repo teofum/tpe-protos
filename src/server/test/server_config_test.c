@@ -96,7 +96,11 @@ static void _initialize_endpoint(const char *address, u16 port) {
       .values.socks_port = port,
     },
   };
-  strcpy(options.overrides.values.socks_address, address);
+  strlcpy(
+    options.overrides.values.socks_address,
+    address,
+    sizeof options.overrides.values.socks_address
+  );
   ck_assert_int_eq(
     config_startup_initialize(&options, NULL),
     CONFIG_STARTUP_SUCCESS
@@ -209,7 +213,7 @@ START_TEST(test_publish_file_and_cli_before_listen) {
   ck_assert_str_eq(settings.admin_address, "::1");
   ck_assert_uint_eq(settings.admin_port, 8089);
   ck_assert_uint_eq(settings.relay_buffer_size, 16384);
-  strcpy(cli.data.password, "changed");
+  strlcpy(cli.data.password, "changed", sizeof cli.data.password);
   ck_assert_int_eq(
     auth_authenticate("charlie", "cli-pass", ROLE_USER, NULL),
     AUTH_SUCCESS

@@ -39,7 +39,7 @@ typedef struct {
 
 static temp_log_dir _make_temp_log_dir(void) {
   temp_log_dir t;
-  strcpy(t.dir, TEMP_DIR_TEMPLATE);
+  strlcpy(t.dir, TEMP_DIR_TEMPLATE, sizeof t.dir);
   ck_assert_ptr_nonnull(mkdtemp(t.dir));
   snprintf(t.first, sizeof t.first, "%s/%s", t.dir, FIRST_LOG_NAME);
   snprintf(t.second, sizeof t.second, "%s/%s", t.dir, SECOND_LOG_NAME);

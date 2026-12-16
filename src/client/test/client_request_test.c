@@ -10,6 +10,7 @@
 #include <client/client.h>
 #include <client/request.h>
 #include <client/state.h>
+#include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/types.h>
 #include <shared/utils.h>
@@ -329,6 +330,53 @@ START_TEST(test_request_after_queue_drains_is_sent) {
 }
 END_TEST
 
+START_TEST(test_get_and_set_config_wire_requests) {
+  client *cli = client_ready();
+
+  ck_assert(req_get_config(cli, AC_LOG_ENABLED));
+  ck_assert(cl_select(cli));
+  u8 received[32];
+  usize got = server_drain(received, sizeof received);
+  const u8 get_expected[] = {AM_GET_CONFIG, 0, 0, 0, 1, AC_LOG_ENABLED};
+  ck_assert_uint_eq(got, sizeof get_expected);
+  ck_assert_mem_eq(received, get_expected, got);
+
+  ck_assert(req_get_config_batch(cli));
+  ck_assert(cl_select(cli));
+  got = server_drain(received, sizeof received);
+  const u8 get_batch_expected[] = {AM_GET_CONFIG_BATCH, 0, 0, 0, 0};
+  ck_assert_uint_eq(got, sizeof get_batch_expected);
+  ck_assert_mem_eq(received, get_batch_expected, got);
+
+  admin_config_value value =
+    {.key = AC_LOG_PATH, .type = AC_STRING, .value.string = "new.log"};
+  ck_assert(req_set_config(cli, &value));
+  ck_assert(cl_select(cli));
+  got = server_drain(received, sizeof received);
+  const u8 set_expected[] = {
+    AM_SET_CONFIG,
+    0,
+    0,
+    0,
+    10,
+    AC_LOG_PATH,
+    AC_STRING,
+    7,
+    'n',
+    'e',
+    'w',
+    '.',
+    'l',
+    'o',
+    'g'
+  };
+  ck_assert_uint_eq(got, sizeof set_expected);
+  ck_assert_mem_eq(received, set_expected, got);
+
+  client_destroy(cli);
+}
+END_TEST
+
 START_TEST(test_req_sessions_builds_list_request) {
   client *cli = client_ready();
 
@@ -352,6 +400,86 @@ START_TEST(test_req_sessions_builds_list_request) {
 
   ck_assert(!req_sessions(NULL, 0));
 
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_invalid_config_request_is_not_queued) {
+  client *cli = client_ready();
+  ck_assert(!req_get_config(cli, 0xFF));
+  ck_assert(!req_get_config(cli, 0x01));
+  ck_assert(!req_get_config(cli, 0x100));
+
+  admin_config_value value =
+    {.key = AC_LOG_PATH, .type = AC_U32, .value.number = 1};
+  ck_assert(!req_set_config(cli, &value));
+  value.key = 0x100;
+  value.type = AC_STRING;
+  memcpy(value.value.string, "path", sizeof "path");
+  ck_assert(!req_set_config(cli, &value));
+  u8 received[16];
+  ck_assert_uint_eq(server_drain(received, sizeof received), 0);
+
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_batch_set_config_wire_request) {
+  client *cli = client_ready();
+  const admin_config_value values[] = {
+    {.key = AC_RELAY_BUFFER_SIZE, .type = AC_U32, .value.number = 16384},
+    {.key = AC_LOG_ENABLED, .type = AC_BOOL, .value.boolean = false},
+    {.key = AC_LOG_PATH, .type = AC_STRING, .value.string = "new.log"},
+  };
+  ck_assert(req_set_config_batch(cli, values, 3));
+  ck_assert(cl_select(cli));
+
+  u8 received[64];
+  usize got = server_drain(received, sizeof received);
+  const u8 expected[] = {
+    AM_SET_CONFIG_BATCH,
+    0,
+    0,
+    0,
+    20,
+    3,
+    AC_RELAY_BUFFER_SIZE,
+    AC_U32,
+    0,
+    0,
+    0x40,
+    0,
+    AC_LOG_ENABLED,
+    AC_BOOL,
+    0,
+    AC_LOG_PATH,
+    AC_STRING,
+    7,
+    'n',
+    'e',
+    'w',
+    '.',
+    'l',
+    'o',
+    'g',
+  };
+  ck_assert_uint_eq(got, sizeof expected);
+  ck_assert_mem_eq(received, expected, got);
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_batch_set_config_rejects_duplicate_keys) {
+  client *cli = client_ready();
+  const admin_config_value values[] = {
+    {.key = AC_LOG_ENABLED, .type = AC_BOOL, .value.boolean = false},
+    {.key = AC_LOG_ENABLED, .type = AC_BOOL, .value.boolean = true},
+  };
+  ck_assert(!req_set_config_batch(cli, values, 0));
+  ck_assert(!req_set_config_batch(cli, values, ADMIN_CONFIG_KEY_COUNT + 1));
+  ck_assert(!req_set_config_batch(cli, values, 2));
+  u8 received[16];
+  ck_assert_uint_eq(server_drain(received, sizeof received), 0);
   client_destroy(cli);
 }
 END_TEST
@@ -394,6 +522,10 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_partial_send_resumes_at_correct_offset);
   tcase_add_test(tc, test_send_eagain_retries_same_request);
   tcase_add_test(tc, test_request_after_queue_drains_is_sent);
+  tcase_add_test(tc, test_get_and_set_config_wire_requests);
+  tcase_add_test(tc, test_invalid_config_request_is_not_queued);
+  tcase_add_test(tc, test_batch_set_config_wire_request);
+  tcase_add_test(tc, test_batch_set_config_rejects_duplicate_keys);
   tcase_add_test(tc, test_req_sessions_builds_list_request);
   tcase_add_test(tc, test_req_kill_session_builds_request);
 
