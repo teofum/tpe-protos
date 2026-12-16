@@ -11,6 +11,8 @@
 
 #include <shared/utils.h>
 
+#include "log_test_files.h"
+
 #define REQUEST_CAPACITY (ADMIN_LOGS_FIXED_REQUEST_LEN + UINT8_MAX)
 #define FROM_MS 1000u
 #define BEFORE_MS 2000u
@@ -40,6 +42,14 @@
 #define INET_PTON_SUCCESS 1
 #define RECORD_HEADER_LEN 23u
 #define RLEN_OFFSET 1u
+#define PAGE_END 0x01u
+#define WHOLE_LOG_FROM_MS 0u
+#define NO_RECORDS_SENT 0u
+#define ONE_RECORD_SENT 1u
+#define RECORDS_WRITTEN 2u
+#define CLOSE_RECORD_INDEX 1u
+#define MISSING_LOG_PATH "/nonexistent/access.log"
+#define NOT_A_LOG_FILE "not a log file"
 
 typedef struct {
   u64 from_ms, before_ms;
@@ -423,6 +433,165 @@ START_TEST(test_unknown_record_type_is_not_encoded) {
 }
 END_TEST
 
+/* -- Response -------------------------------------------------------------- */
+
+typedef struct {
+  u64 next;
+  bool end;
+  u16 count;
+} page_header;
+
+static page_header _page_header(const admin_logs_response *res) {
+  ck_assert_uint_ge(res->len, ADMIN_LOGS_RESPONSE_HEADER_LEN);
+  wire_reader r = {.at = res->data};
+  page_header h;
+  h.next = _take_u64(&r);
+  h.end = _take_u8(&r) == PAGE_END;
+  h.count = _take_u16(&r);
+  return h;
+}
+
+static admin_logs_request _whole_log_request(u16 max_records) {
+  admin_logs_request req = {
+    .filter = {.from_ms = WHOLE_LOG_FROM_MS, .before_ms = UINT64_MAX},
+    .cursor = LOG_QUERY_FIRST_CURSOR,
+    .max_records = max_records,
+  };
+  return req;
+}
+
+static admin_logs_source _source(const char *path, bool enabled) {
+  admin_logs_source source = {.enabled = enabled};
+  strlcpy(source.path, path, sizeof source.path);
+  return source;
+}
+
+static void _write_auth_then_close(const char *path) {
+  log_store *store = log_store_open(path, NULL);
+  log_record rec;
+  log_record_build_auth(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    NULL,
+    USERNAME,
+    LOG_AUTH_OK
+  );
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+  log_record_build_close(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    NULL,
+    USERNAME,
+    NULL,
+    ST_RELAY,
+    LOG_CLOSE_CLIENT_CLOSED,
+    NULL
+  );
+  ck_assert_int_eq(log_store_append(store, &rec), LOG_STORE_OK);
+  log_store_close(store);
+}
+
+static void _assert_empty_final_page(const admin_logs_response *res, u64 next) {
+  page_header h = _page_header(res);
+  ck_assert_uint_eq(res->len, ADMIN_LOGS_RESPONSE_HEADER_LEN);
+  ck_assert_uint_eq(h.next, next);
+  ck_assert(h.end);
+  ck_assert_uint_eq(h.count, NO_RECORDS_SENT);
+}
+
+START_TEST(test_disabled_log_answers_empty_final_page) {
+  admin_logs_request req = _whole_log_request(PAGE_SIZE);
+  req.cursor = CURSOR;
+  admin_logs_source source = _source(MISSING_LOG_PATH, false);
+  admin_logs_response res;
+
+  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  _assert_empty_final_page(&res, CURSOR);
+  free(res.data);
+}
+END_TEST
+
+START_TEST(test_missing_log_file_answers_empty_final_page) {
+  admin_logs_request req = _whole_log_request(PAGE_SIZE);
+  admin_logs_source source = _source(MISSING_LOG_PATH, true);
+  admin_logs_response res;
+
+  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  _assert_empty_final_page(&res, LOG_QUERY_FIRST_CURSOR);
+  free(res.data);
+}
+END_TEST
+
+START_TEST(test_matching_records_are_sent_encoded) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_then_close(t.path);
+  admin_logs_request req = _whole_log_request(PAGE_SIZE);
+  req.filter.type_mask = log_query_type_bit(LOG_TYPE_CLOSE);
+  admin_logs_source source = _source(t.path, true);
+  admin_logs_response res;
+
+  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  page_header h = _page_header(&res);
+  ck_assert_uint_eq(h.count, ONE_RECORD_SENT);
+  ck_assert(h.end);
+  ck_assert_uint_eq(h.next, RECORDS_WRITTEN);
+
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_record close_record;
+  ck_assert_int_eq(
+    log_reader_read(reader, CLOSE_RECORD_INDEX, &close_record),
+    LOG_STORE_OK
+  );
+  u8 expected[ADMIN_LOGS_MAX_ENCODED_RECORD];
+  usize expected_len = admin_logs_encode_record(&close_record, expected);
+  ck_assert_uint_eq(res.len, ADMIN_LOGS_RESPONSE_HEADER_LEN + expected_len);
+  ck_assert_mem_eq(
+    res.data + ADMIN_LOGS_RESPONSE_HEADER_LEN,
+    expected,
+    expected_len
+  );
+
+  log_reader_close(reader);
+  free(res.data);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_full_page_points_to_next_record) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_then_close(t.path);
+  admin_logs_request req = _whole_log_request(ONE_RECORD_SENT);
+  admin_logs_source source = _source(t.path, true);
+  admin_logs_response res;
+
+  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SUCCESS);
+  page_header h = _page_header(&res);
+  ck_assert_uint_eq(h.count, ONE_RECORD_SENT);
+  ck_assert(!h.end);
+  ck_assert_uint_eq(h.next, CLOSE_RECORD_INDEX);
+
+  free(res.data);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
+START_TEST(test_unreadable_log_file_is_server_failure) {
+  temp_log_path t = _make_temp_log_path();
+  FILE *file = fopen(t.path, "w");
+  fputs(NOT_A_LOG_FILE, file);
+  fclose(file);
+  admin_logs_request req = _whole_log_request(PAGE_SIZE);
+  admin_logs_source source = _source(t.path, true);
+  admin_logs_response res;
+
+  ck_assert_int_eq(admin_logs_respond(&req, &source, &res), AR_SERVFAIL);
+  ck_assert_ptr_null(res.data);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_admin_logs");
   TCase *tc = tcase_create("request");
@@ -443,6 +612,14 @@ Suite *suite(void) {
   tcase_add_test(records, test_largest_close_record_fits_encoded_bound);
   tcase_add_test(records, test_unknown_record_type_is_not_encoded);
   suite_add_tcase(s, records);
+
+  TCase *response = tcase_create("response");
+  tcase_add_test(response, test_disabled_log_answers_empty_final_page);
+  tcase_add_test(response, test_missing_log_file_answers_empty_final_page);
+  tcase_add_test(response, test_matching_records_are_sent_encoded);
+  tcase_add_test(response, test_full_page_points_to_next_record);
+  tcase_add_test(response, test_unreadable_log_file_is_server_failure);
+  suite_add_tcase(s, response);
   return s;
 }
 

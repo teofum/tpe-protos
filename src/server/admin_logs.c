@@ -1,5 +1,6 @@
 #include <arpa/inet.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <shared/utils.h>
@@ -9,6 +10,8 @@
 #define NO_UPPER_LIMIT_MS 0u
 #define MIN_RECORDS 1u
 #define BODY_LEN_PLACEHOLDER 0u
+#define PAGE_END 0x01u
+#define PAGE_MAY_CONTINUE 0x00u
 
 typedef struct {
   const u8 *at;
@@ -208,4 +211,89 @@ usize admin_logs_encode_record(const log_record *rec, u8 *out) {
   wire_writer body_len = {.at = body_len_at};
   _give_u16(&body_len, (u16) (w.at - body));
   return (usize) (w.at - out);
+}
+
+/* -- Response ------------------------------------------------------------- */
+
+static bool _alloc_response(admin_logs_response *out, u16 record_slots) {
+  usize capacity = ADMIN_LOGS_RESPONSE_HEADER_LEN +
+                   (usize) record_slots * ADMIN_LOGS_MAX_ENCODED_RECORD;
+  out->data = malloc(capacity);
+  return out->data != NULL;
+}
+
+static void _give_page_header(wire_writer *w, const log_query_page *page) {
+  _give_u64(w, page->next_cursor);
+  _give_u8(w, page->reached_end ? PAGE_END : PAGE_MAY_CONTINUE);
+  _give_u16(w, (u16) page->count);
+}
+
+static admin_status _respond_with_page(
+  admin_logs_response *out,
+  const log_query_page *page,
+  const log_record *records
+) {
+  if (!_alloc_response(out, (u16) page->count)) return AR_SERVFAIL;
+  wire_writer w = {.at = out->data};
+  _give_page_header(&w, page);
+  for_range(i, 0, page->count) {
+    w.at += admin_logs_encode_record(&records[i], w.at);
+  }
+  out->len = (usize) (w.at - out->data);
+  return AR_SUCCESS;
+}
+
+static admin_status
+_respond_empty_final_page(admin_logs_response *out, u64 cursor) {
+  log_query_page page = {.next_cursor = cursor, .reached_end = true};
+  return _respond_with_page(out, &page, NULL);
+}
+
+static admin_status _query_log(
+  const admin_logs_request *req,
+  log_reader *reader,
+  admin_logs_response *out
+) {
+  log_record *records = calloc(req->max_records, sizeof *records);
+  if (!records) return AR_SERVFAIL;
+
+  log_query_filter filter = req->filter;
+  filter.scan_limit = ADMIN_LOGS_SCAN_LIMIT;
+  log_query_page page;
+  log_store_status status = log_query_run(
+    reader,
+    &filter,
+    req->cursor,
+    records,
+    req->max_records,
+    &page
+  );
+  admin_status result = status == LOG_STORE_OK
+                          ? _respond_with_page(out, &page, records)
+                          : AR_SERVFAIL;
+  free(records);
+  return result;
+}
+
+admin_status admin_logs_respond(
+  const admin_logs_request *req,
+  const admin_logs_source *source,
+  admin_logs_response *out
+) {
+  *out = (admin_logs_response){0};
+  if (!source->enabled) return _respond_empty_final_page(out, req->cursor);
+
+  log_store_status status;
+  log_reader *reader = log_reader_open(source->path, &status);
+  if (status == LOG_STORE_NOT_FOUND)
+    return _respond_empty_final_page(out, req->cursor);
+  if (!reader) return AR_SERVFAIL;
+
+  admin_status result = _query_log(req, reader, out);
+  log_reader_close(reader);
+  if (result != AR_SUCCESS) {
+    free(out->data);
+    *out = (admin_logs_response){0};
+  }
+  return result;
 }
