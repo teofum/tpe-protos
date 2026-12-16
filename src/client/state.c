@@ -11,6 +11,13 @@
 #define STATS_TIMER_DEFAULT 1000
 #define STATS_HISTORY_SIZE 256
 
+const char *cs_ui_panel_name[] = {
+  [P_DASHBOARD] = "dashboard",
+  [P_SESSIONS] = "sessions",
+  [P_USERS] = "users",
+  [P_CONFIG] = "config",
+};
+
 static void _init_login(cs_login *login) {
   ui_textbuf_init(&login->uname, AUTH_MAX_CREDENTIAL_LENGTH);
   ui_textbuf_init(&login->passwd, AUTH_MAX_CREDENTIAL_LENGTH);
@@ -38,6 +45,7 @@ static void _init_sessions(cs_sessions *sessions) {
 
 cs_client *cs_init() {
   cs_client *cs = new(cs_client);
+  cs->active_panel = P_DASHBOARD;
 
   _init_login(&cs->login);
   _init_stats(&cs->stats);

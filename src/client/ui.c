@@ -127,9 +127,11 @@ void ui_init() {
   setlocale(LC_ALL, ""); // Enable UTF-8
   (void) initscr();
   (void) nonl();
+  cbreak();
   nodelay(stdscr, true); // Nonblocking input
   keypad(stdscr, true);  // Enable non-char keys
   curs_set(false);       // Hide terminal cursor
+  noecho();              // Disable echo
 
   static i16 rgb_lv[] = {0, 370, 530, 680, 840, 1000};
   static i16 grey_lv[] = {30,  70,  100, 140, 180, 220, 260, 300,

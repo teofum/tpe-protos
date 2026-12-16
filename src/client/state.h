@@ -88,6 +88,14 @@ typedef struct {
 
 /* -- Main state ------------------------------------------------------------ */
 
+typedef enum {
+  P_DASHBOARD,
+  P_SESSIONS,
+  P_USERS,
+  P_CONFIG,
+} cs_ui_panel;
+extern const char *cs_ui_panel_name[];
+
 /**
  * Local client state. Holds UI and interaction state.
  */
@@ -96,6 +104,7 @@ typedef struct cs_client {
   cs_stats stats;
   cs_sessions sessions;
 
+  cs_ui_panel active_panel;
   char *error;
   bool exit_requested;
 } cs_client;
