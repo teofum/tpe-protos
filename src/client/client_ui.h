@@ -21,6 +21,9 @@ void cui_main(client *cli, cs_client *cs);
 
 bool cui_login(cs_login *l, bool *quit, bool active);
 
+void cui_stats(cs_stats *l);
+void cui_stats_breakdown(cs_stats *l);
+
 void cui_error_overlay(client *cli, cs_client *cs);
 
 #endif

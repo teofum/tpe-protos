@@ -61,7 +61,7 @@ auth_add_user(const char *username, const char *password, auth_role role) {
   if (existing) return AUTH_USER_ALREADY_EXISTS;
 
   user_data *data = new(user_data);
-  strcpy(data->password, password);
+  strlcpy(data->password, password, sizeof data->password);
   data->role = role;
   if (!map_insert(&_store, username, data)) {
     free(data);
@@ -76,7 +76,7 @@ auth_result auth_update_password(const char *username, const char *password) {
   user_data *data = map_get(&_store, username);
   if (!data) return AUTH_USER_NOT_FOUND;
 
-  strcpy(data->password, password);
+  strlcpy(data->password, password, sizeof data->password);
   return AUTH_SUCCESS;
 }
 
@@ -116,7 +116,11 @@ auth_users_snapshot auth_get_users() {
   const char *username;
   user_data *data;
   map_foreach(username, data, &_store) {
-    strcpy(snapshot.users[i].username, username);
+    strlcpy(
+      snapshot.users[i].username,
+      username,
+      sizeof snapshot.users[i].username
+    );
     snapshot.users[i].data = *data;
     i++;
   }

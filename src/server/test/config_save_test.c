@@ -108,8 +108,8 @@ static config_file_data _load_saved(const char *path) {
 
 START_TEST(test_capture_and_round_trip_all_settings) {
   server_config settings = config_get();
-  strcpy(settings.socks_address, "::1");
-  strcpy(settings.admin_address, "192.0.2.10");
+  strlcpy(settings.socks_address, "::1", sizeof settings.socks_address);
+  strlcpy(settings.admin_address, "192.0.2.10", sizeof settings.admin_address);
   settings.socks_port = 1085;
   settings.admin_port = 8090;
   settings.handshake_buffer_size = 2048;
@@ -118,7 +118,11 @@ START_TEST(test_capture_and_round_trip_all_settings) {
   settings.connect_timeout_seconds = 60;
   settings.relay_timeout_seconds = 600;
   settings.log_enabled = false;
-  strcpy(settings.log_path, "  logs/#=\"access\"\\latest.log \t ");
+  strlcpy(
+    settings.log_path,
+    "  logs/#=\"access\"\\latest.log \t ",
+    sizeof settings.log_path
+  );
   ck_assert_int_eq(config_update(&settings), CONFIG_SUCCESS);
   ck_assert_int_eq(
     auth_add_user(" alice:one ", " secret:#=\\\"\n\r\t ", ROLE_ADMIN),

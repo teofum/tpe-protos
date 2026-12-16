@@ -22,7 +22,7 @@ typedef struct {
 
 static inline temp_log_path _make_temp_log_path(void) {
   temp_log_path t;
-  strcpy(t.dir, TEMP_DIR_TEMPLATE);
+  strlcpy(t.dir, TEMP_DIR_TEMPLATE, sizeof t.dir);
   ck_assert_ptr_nonnull(mkdtemp(t.dir));
   snprintf(t.path, sizeof t.path, "%s/%s", t.dir, LOG_FILE_NAME);
   return t;
