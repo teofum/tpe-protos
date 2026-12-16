@@ -23,6 +23,7 @@
 #include "../auth_store.c"
 #undef _store
 #include "../admin_logs.c"
+#include "../admin_session_state.c"
 #include "../config.c"
 #include "../log_query.c"
 #include "../log_record.c"

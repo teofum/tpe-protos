@@ -6,6 +6,7 @@
 
 #include <server/admin.h>
 #include <server/admin_logs.h>
+#include <server/admin_session_state.h>
 #include <server/auth_store.h>
 #include <server/config.h>
 #include <server/metrics_store.h>
@@ -97,26 +98,7 @@ static void _sd_destroy(asd_request *sd) {
 #define LIST_SESSION_RECORD_SIZE 800u
 
 static u8 _session_state_code(socks_session *session) {
-  switch (stm_state(&session->stm)) {
-  case ST_HELLO:
-  case ST_HELLO_REPLY:
-    return 0x00; // HANDSHAKE
-  case ST_AUTH:
-  case ST_AUTH_REPLY:
-    return 0x01; // AUTH
-  case ST_REQUEST:
-    return 0x02; // REQUEST
-  case ST_RESOLVE:
-    return 0x03; // RESOLVING
-  case ST_CONNECT:
-    return 0x04; // CONNECTING
-  case ST_SOCKS_REPLY:
-    return 0x05; // REPLY
-  case ST_RELAY:
-    return 0x06; // RELAY
-  default:
-    return 0xFF; // CLOSING
-  }
+  return admin_session_state_code(stm_state(&session->stm));
 }
 
 static u8 *_write_ipv4_address(u8 *out, const struct sockaddr_in *addr) {
