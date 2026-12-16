@@ -268,10 +268,11 @@ DATA está vacío.
 Para los cinco métodos, ULEN y PLEN deben estar entre 1 y 255; los campos no
 pueden contener bytes NUL ni sobrar bytes al final. Los datos mal formados, un
 rol inválido, un usuario ya existente en CREATE o inexistente en los demás
-métodos devuelven BAD_REQUEST con DATA vacío. Los cambios afectan las próximas
-autenticaciones; las sesiones ya abiertas no se cierran. El servidor revisa el
-rol vigente del solicitante en cada request. Los cambios son en memoria y no
-se guardan automáticamente en el archivo de configuración.
+métodos devuelven BAD_REQUEST con DATA vacío. GRANT USER y DELETE USER también
+devuelven BAD_REQUEST si la operación dejaría al servidor sin ningún usuario ADMIN.
+Los cambios afectan las próximas autenticaciones; las sesiones ya abiertas no se
+cierran. El servidor revisa el rol vigente del solicitante en cada request.
+Los cambios son en memoria y no se guardan automáticamente en el archivo de configuración.
 
 |- 0x20 LIST SESSION ----------------------------------------------------------|
 

@@ -490,6 +490,20 @@ _read_user_role(const asd_request *request, usize *offset, auth_role *out) {
   return auth_role_is_valid(*out);
 }
 
+static bool _is_last_admin(const char *username) {
+  auth_role role;
+  if (auth_get_role(username, &role) != AUTH_SUCCESS || role != ROLE_ADMIN)
+    return false;
+
+  auth_users_snapshot users = auth_get_users();
+  usize admin_count = 0;
+  for (usize i = 0; i < users.count; i++) {
+    if (users.users[i].data.role == ROLE_ADMIN) admin_count++;
+  }
+  auth_free_users_snapshot(&users);
+  return admin_count == 1;
+}
+
 static admin_status _mh_list_users(admin_session *session) {
   asd_request *request = session->state_data.request;
   if (request->data_len != 0) return AR_BAD_REQUEST;
@@ -562,6 +576,7 @@ static admin_status _mh_grant_user(admin_session *session) {
     !_read_user_role(request, &offset, &role) || offset != request->data_len
   )
     return AR_BAD_REQUEST;
+  if (role != ROLE_ADMIN && _is_last_admin(name)) return AR_BAD_REQUEST;
   return auth_update_role(name, role) == AUTH_SUCCESS ? AR_SUCCESS
                                                       : AR_BAD_REQUEST;
 }
@@ -572,6 +587,7 @@ static admin_status _mh_delete_user(admin_session *session) {
   usize offset = 0;
   if (!_read_user_field(request, &offset, name) || offset != request->data_len)
     return AR_BAD_REQUEST;
+  if (_is_last_admin(name)) return AR_BAD_REQUEST;
   return auth_delete_user(name) == AUTH_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
 }
 
