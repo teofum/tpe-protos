@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <server/access_log.h>
+#include <server/config.h>
 #include <server/metrics_store.h>
 #include <server/pop3_sniffer.h>
 #include <server/socks.h>
@@ -204,7 +205,8 @@ void sh_relay_begin(u32 state, selector_key *key) {
   assert(session->state_data.relay == NULL);
   session->state_data.relay = _sd_init();
 
-  if (session->access.requested_port == POP3_PORT) {
+  if (session->access.requested_port == POP3_PORT &&
+      config_get().dissectors_enabled) {
     sd_relay *sd = session->state_data.relay;
     sd->pop3 = new(pop3_sniffer);
     pop3_sniffer_init(sd->pop3);
