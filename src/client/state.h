@@ -24,11 +24,6 @@ typedef struct cs_login {
   ui_tabindex ti;
 } cs_login;
 
-typedef struct {
-  char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
-  auth_role role;
-} cs_user;
-
 /** Stats */
 typedef struct {
   u64 total_sessions;
@@ -92,6 +87,19 @@ typedef struct {
   u64 cursor;
 } cs_sessions;
 
+/** Users */
+typedef struct {
+  char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_role role;
+} cs_user;
+
+typedef struct {
+  cs_user *records; // Owned, sorted by username. NULL when n_records is 0
+  usize n_records;
+  bool has_list;            // records holds the last LIST USERS response
+  bool change_acknowledged; // Last CREATE/PASSWD/GRANT/DELETE succeeded
+} cs_users;
+
 /* -- Main state ------------------------------------------------------------ */
 
 /**
@@ -101,16 +109,13 @@ typedef struct cs_client {
   cs_login login;
   cs_stats stats;
   cs_sessions sessions;
+  cs_users users;
 
   admin_config_value last_config_value;
   bool has_config_value;
   admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
   bool has_config_snapshot;
   bool config_set_acknowledged;
-  cs_user *users;
-  usize user_count;
-  bool has_user_list;
-  bool user_change_acknowledged;
 
   char *error;
   bool exit_requested;

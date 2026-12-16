@@ -354,8 +354,10 @@ static admin_status _mh_get_config(admin_session *session) {
   if (!admin_config_encode(&value, encoded, sizeof encoded, &len))
     return AR_SERVFAIL;
 
-  session->response_data = safe_calloc(1, len);
-  memcpy(session->response_data, encoded, len);
+  u8 *response = calloc(1, len);
+  if (response == NULL) return AR_SERVFAIL;
+  memcpy(response, encoded, len);
+  session->response_data = response;
   session->response_dlen = len;
   return AR_SUCCESS;
 }
@@ -383,8 +385,10 @@ static admin_status _mh_get_config_batch(admin_session *session) {
     len += entry_len;
   }
 
-  session->response_data = safe_calloc(1, len);
-  memcpy(session->response_data, encoded, len);
+  u8 *response = calloc(1, len);
+  if (response == NULL) return AR_SERVFAIL;
+  memcpy(response, encoded, len);
+  session->response_data = response;
   session->response_dlen = len;
   return AR_SUCCESS;
 }
@@ -504,7 +508,11 @@ static admin_status _mh_list_users(admin_session *session) {
     }
   }
 
-  u8 *data = safe_calloc(1, length);
+  u8 *data = calloc(1, length);
+  if (data == NULL) {
+    auth_free_users_snapshot(&users);
+    return AR_SERVFAIL;
+  }
   u32 count = htonl((u32) users.count);
   memcpy(data, &count, sizeof count);
   usize offset = sizeof count;

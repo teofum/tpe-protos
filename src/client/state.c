@@ -32,6 +32,11 @@ static void _destroy_stats(cs_stats *stats) {
   cb_free(&stats->history);
 }
 
+static void _destroy_users(cs_users *users) {
+  free(users->records);
+  memset(users, 0, sizeof(cs_users));
+}
+
 static void _init_sessions(cs_sessions *sessions) {
   memset(sessions, 0, sizeof(cs_sessions));
 }
@@ -52,7 +57,7 @@ void cs_destroy(cs_client *cs) {
   _destroy_login(&cs->login);
   _destroy_stats(&cs->stats);
 
-  free(cs->users);
+  _destroy_users(&cs->users);
 
   free(cs);
 }

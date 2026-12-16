@@ -190,10 +190,10 @@ _handle_list_users(client_response *res, client *cli, cs_client *cs) {
   cs_user *users;
   usize count;
   if (!_res_list_users(res, &users, &count)) return false;
-  free(cs->users);
-  cs->users = users;
-  cs->user_count = count;
-  cs->has_user_list = true;
+  free(cs->users.records);
+  cs->users.records = users;
+  cs->users.n_records = count;
+  cs->users.has_list = true;
   return true;
 }
 
@@ -201,11 +201,11 @@ static bool
 _handle_user_change(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   if (!_res_user_change(res)) return false;
-  free(cs->users);
-  cs->users = NULL;
-  cs->user_count = 0;
-  cs->has_user_list = false;
-  cs->user_change_acknowledged = true;
+  free(cs->users.records);
+  cs->users.records = NULL;
+  cs->users.n_records = 0;
+  cs->users.has_list = false;
+  cs->users.change_acknowledged = true;
   return true;
 }
 

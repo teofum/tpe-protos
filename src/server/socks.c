@@ -5,7 +5,6 @@
 #include <sys/socket.h>
 
 #include <server/config.h>
-#include <server/dyn_array.h>
 #include <server/init.h>
 #include <server/metrics_store.h>
 #include <server/session_access.h>
@@ -20,6 +19,7 @@
 #include <server/state_request.h>
 #include <server/state_resolve.h>
 #include <shared/buffer.h>
+#include <shared/dyn_array.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
 #include <shared/selector.h>
