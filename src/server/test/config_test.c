@@ -50,8 +50,8 @@ END_TEST
 
 START_TEST(test_startup_update) {
   server_config candidate = config_get();
-  strcpy(candidate.socks_address, "::1");
-  strcpy(candidate.admin_address, "0.0.0.0");
+  strlcpy(candidate.socks_address, "::1", sizeof candidate.socks_address);
+  strlcpy(candidate.admin_address, "0.0.0.0", sizeof candidate.admin_address);
   candidate.socks_port = 1081;
   candidate.admin_port = 8081;
   candidate.handshake_buffer_size = 1024;
@@ -60,7 +60,11 @@ START_TEST(test_startup_update) {
   candidate.connect_timeout_seconds = 15;
   candidate.relay_timeout_seconds = 300;
   candidate.log_enabled = false;
-  strcpy(candidate.log_path, "/no/such/directory/access.log");
+  strlcpy(
+    candidate.log_path,
+    "/no/such/directory/access.log",
+    sizeof candidate.log_path
+  );
 
   server_config before = config_get();
   ck_assert_int_eq(config_validate(&candidate), CONFIG_SUCCESS);
@@ -96,16 +100,20 @@ END_TEST
 START_TEST(test_snapshots_are_owned) {
   server_config original = config_get();
   server_config candidate = config_get();
-  strcpy(candidate.socks_address, "192.0.2.10");
-  strcpy(candidate.log_path, "other.log");
+  strlcpy(
+    candidate.socks_address, "192.0.2.10", sizeof candidate.socks_address
+  );
+  strlcpy(candidate.log_path, "other.log", sizeof candidate.log_path);
 
   server_config actual = config_get();
   _assert_config_eq(&original, &actual);
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config saved = candidate;
 
-  strcpy(candidate.socks_address, "192.0.2.20");
-  strcpy(candidate.log_path, "changed.log");
+  strlcpy(
+    candidate.socks_address, "192.0.2.20", sizeof candidate.socks_address
+  );
+  strlcpy(candidate.log_path, "changed.log", sizeof candidate.log_path);
   candidate.relay_buffer_size *= 2;
   actual = config_get();
   _assert_config_eq(&saved, &actual);
@@ -131,8 +139,12 @@ START_TEST(test_numeric_addresses) {
     "ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255",
   };
   server_config candidate = config_get();
-  strcpy(candidate.socks_address, addresses[_i]);
-  strcpy(candidate.admin_address, addresses[_i]);
+  strlcpy(
+    candidate.socks_address, addresses[_i], sizeof candidate.socks_address
+  );
+  strlcpy(
+    candidate.admin_address, addresses[_i], sizeof candidate.admin_address
+  );
 
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
@@ -150,11 +162,15 @@ START_TEST(test_invalid_addresses) {
     "[::1]",
   };
   server_config candidate = config_get();
-  strcpy(candidate.socks_address, addresses[_i]);
+  strlcpy(
+    candidate.socks_address, addresses[_i], sizeof candidate.socks_address
+  );
   _assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
 
   candidate = config_get();
-  strcpy(candidate.admin_address, addresses[_i]);
+  strlcpy(
+    candidate.admin_address, addresses[_i], sizeof candidate.admin_address
+  );
   _assert_rejected(candidate, CONFIG_INVALID_ADDRESS);
 }
 END_TEST
@@ -266,7 +282,11 @@ START_TEST(test_log_path_limits) {
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
 
   // Spaces and configuration delimiters are valid filename characters.
-  strcpy(candidate.log_path, "logs/access #1=latest.log");
+  strlcpy(
+    candidate.log_path,
+    "logs/access #1=latest.log",
+    sizeof candidate.log_path
+  );
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
   _assert_config_eq(&candidate, &actual);
@@ -297,7 +317,7 @@ START_TEST(test_runtime_update) {
   candidate.connect_timeout_seconds++;
   candidate.relay_timeout_seconds++;
   candidate.log_enabled = false;
-  strcpy(candidate.log_path, "runtime.log");
+  strlcpy(candidate.log_path, "runtime.log", sizeof candidate.log_path);
 
   ck_assert_int_eq(config_update(&candidate), CONFIG_SUCCESS);
   server_config actual = config_get();
@@ -315,10 +335,10 @@ START_TEST(test_runtime_endpoint_changes_are_atomic) {
   server_config candidate = before;
   switch (_i) {
   case 0:
-    strcpy(candidate.socks_address, "::1");
+    strlcpy(candidate.socks_address, "::1", sizeof candidate.socks_address);
     break;
   case 1:
-    strcpy(candidate.admin_address, "::1");
+    strlcpy(candidate.admin_address, "::1", sizeof candidate.admin_address);
     break;
   case 2:
     candidate.socks_port++;

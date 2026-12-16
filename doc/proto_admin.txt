@@ -96,6 +96,8 @@ METHOD  NAME          ACCESS_LEVEL  DESCRIPTION
 0x01    LOGS          MONITOR       Trae logs del servidor (accesos, sesiones)
 0x03    GET CONFIG    ADMIN         Trae la configuración del servidor
 0x04    SET CONFIG    ADMIN         Modifica la configuración del servidor
+0x05    SET CONFIG BATCH  ADMIN     Modifica varias claves de forma atómica
+0x06    GET CONFIG BATCH  ADMIN     Trae todas las claves modificables
 0x10    LIST USERS    MONITOR       Trae la lista de usuarios
 0x11    CREATE USER   ADMIN         Registra un nuevo usuario
 0x12    PASSWD USER   ADMIN         Cambia la contraseña de un usuario
@@ -150,6 +152,87 @@ RESPONSE DATA
 Todas las cantidades de sesiones por estado cuentan sesiones totales desde el
 inicio y sesiones terminadas. Por lo tanto, la suma de todos los valores de
 REPLIES + ABORTED + NO_METHOD + AUTHFAIL es igual a SES_ALL - SES_CUR.
+
+|- 0x03 GET CONFIG / 0x04 SET CONFIG ------------------------------------------|
+
+Cada request opera sobre una sola clave de configuración modificable. No
+incluye usuarios ni direcciones o puertos de escucha, que quedan fijados al
+arrancar el servidor. Ambos métodos requieren rol ADMIN. Las claves son:
+
+KEY   NAME                        TYPE
+--------------------------------------------
+0x04  handshake_buffer_size       U32
+0x05  relay_buffer_size           U32
+0x06  handshake_timeout_seconds   U32
+0x07  connect_timeout_seconds     U32
+0x08  relay_timeout_seconds       U32
+0x09  log_enabled                 BOOL
+0x0A  log_path                    STRING
+
+GET CONFIG request DATA:
+
++-----+
+| KEY |
++-----+
+|  1  |
++-----+
+
+GET CONFIG response DATA en SUCCESS y SET CONFIG request DATA:
+
++-----+------+-----------------------+
+| KEY | TYPE | VALUE                 |
++-----+------+-----------------------+
+|  1  |  1   | 1, 4 o 1+LEN bytes    |
++-----+------+-----------------------+
+
+GET CONFIG devuelve el valor vigente de KEY. SET CONFIG devuelve DATA vacío
+en SUCCESS.
+
+TYPE es 0x01 STRING, 0x02 U32 o 0x03 BOOL y DEBE coincidir con el tipo fijo de
+KEY. U32 ocupa 4 bytes sin signo en orden de red. BOOL ocupa 1 byte, exactamente
+0x00 o 0x01. STRING se codifica como LEN (1 byte, 1-255) seguido de LEN bytes,
+sin terminador NUL; no se admiten bytes NUL dentro del string. DLEN DEBE ser
+exactamente el tamaño de DATA, sin bytes sobrantes.
+
+Una clave, tipo, largo o valor inválido devuelve BAD_REQUEST con DATA vacío.
+Los buffers deben estar entre 512 y 65536 bytes; los timeouts entre 1 y 3600
+segundos; log_path debe tener 1-255 bytes. SET CONFIG valida el cambio antes
+de aplicarlo. Las modificaciones son en memoria y no se guardan
+automáticamente en el archivo de configuración.
+
+|- 0x05 SET CONFIG BATCH ------------------------------------------------------|
+
+REQUEST DATA:
+
++-------+-----------------------------------+
+| COUNT | ENTRY[0] ... ENTRY[COUNT-1]       |
++-------+-----------------------------------+
+|   1   | COUNT veces KEY | TYPE | VALUE    |
++-------+-----------------------------------+
+
+Cada entrada se codifica como en SET CONFIG. COUNT DEBE estar entre 1 y 7;
+cada KEY puede aparecer una sola vez. DLEN DEBE terminar justo al final de la
+última entrada. En SUCCESS, RESPONSE DATA está vacío.
+
+El servidor toma una copia de la configuración vigente, aplica todas las
+entradas a esa copia y la valida una sola vez. Si cualquier entrada es
+inválida, responde BAD_REQUEST y no cambia ninguna clave. La operación no
+guarda los cambios en el archivo de configuración.
+
+|- 0x06 GET CONFIG BATCH ------------------------------------------------------|
+
+REQUEST DATA: vacío.
+
+RESPONSE DATA en SUCCESS:
+
++-------+-----------------------------------+
+| COUNT | ENTRY[0] ... ENTRY[6]            |
++-------+-----------------------------------+
+|   1   | 7 veces KEY | TYPE | VALUE        |
++-------+-----------------------------------+
+
+COUNT siempre es 7. Las entradas se codifican como en SET CONFIG y aparecen
+en orden ascendente de KEY (0x04 a 0x0A). No se permiten bytes extra.
 
 |- 0x20 LIST SESSION ----------------------------------------------------------|
 

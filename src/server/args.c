@@ -5,7 +5,7 @@
 #include <getopt.h>
 #include <stdio.h>  /* for printf */
 #include <stdlib.h> /* for exit */
-#include <string.h> /* strcpy */
+#include <string.h>
 
 #include "args.h"
 #include "config_file.h"
@@ -23,11 +23,10 @@ static u16 port(const char *s) {
 }
 
 static void address(const char *s, char *dst, usize capacity) {
-  if (strlen(s) >= capacity) {
+  if (strlcpy(dst, s, capacity) >= capacity) {
     fprintf(stderr, "invalid address: %s\n", s);
     exit(1);
   }
-  strcpy(dst, s);
 }
 
 static void user(char *s, auth_user *user) {

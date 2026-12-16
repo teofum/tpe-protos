@@ -5,19 +5,64 @@
 
 #include <client/client.h>
 #include <client/state.h>
+#include <shared/admin_config.h>
 #include <shared/admin_types.h>
+#include <shared/circular_buffer.h>
 #include <shared/utils.h>
 
 #include "response.h"
-#include "shared/circular_buffer.h"
 
-typedef void (*response_handler)(client_response *, client *, cs_client *);
+static bool
+_res_get_config(const client_response *res, admin_config_value *out) {
+  return res && res->method == AM_GET_CONFIG && res->status == AR_SUCCESS &&
+         admin_config_decode(res->data, res->dlen, out);
+}
+
+static bool _res_set_config(const client_response *res) {
+  return res && res->method == AM_SET_CONFIG && res->status == AR_SUCCESS &&
+         res->dlen == 0 && res->data == NULL;
+}
+
+static bool _res_set_config_batch(const client_response *res) {
+  return res && res->method == AM_SET_CONFIG_BATCH &&
+         res->status == AR_SUCCESS && res->dlen == 0 && res->data == NULL;
+}
+
+static bool _res_get_config_batch(
+  const client_response *res,
+  admin_config_value values[ADMIN_CONFIG_KEY_COUNT]
+) {
+  if (
+    !res || res->method != AM_GET_CONFIG_BATCH || res->status != AR_SUCCESS ||
+    !res->data || res->dlen < 1 || res->data[0] != ADMIN_CONFIG_KEY_COUNT
+  )
+    return false;
+
+  usize offset = 1;
+  for (usize i = 0; i < ADMIN_CONFIG_KEY_COUNT; i++) {
+    usize entry_len;
+    if (
+      !admin_config_decode_prefix(
+        res->data + offset,
+        res->dlen - offset,
+        &values[i],
+        &entry_len
+      ) ||
+      values[i].key != ADMIN_CONFIG_FIRST_KEY + i
+    )
+      return false;
+    offset += entry_len;
+  }
+  return offset == res->dlen;
+}
+
+typedef bool (*response_handler)(client_response *, client *, cs_client *);
 
 /* -- Response handlers ----------------------------------------------------- */
 
-void _handle_stats(client_response *res, client *cli, cs_client *cs) {
+static bool _handle_stats(client_response *res, client *cli, cs_client *cs) {
   bool dlen_valid = res->dlen == (5 + N_SOCKS_STATUSES + 3) * sizeof(u64);
-  if (!dlen_valid) return; // TODO maybe handle error
+  if (!dlen_valid) return false; // TODO maybe handle error
 
   cs_stats_data new_data = {0};
   u64 *res_u64 = (u64 *) res->data;
@@ -53,6 +98,45 @@ void _handle_stats(client_response *res, client *cli, cs_client *cs) {
 
   // Set data
   *prev_data = new_data;
+  return true;
+}
+
+static bool
+_handle_get_config(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  admin_config_value value;
+  if (!_res_get_config(res, &value)) return false;
+  cs->last_config_value = value;
+  cs->has_config_value = true;
+  return true;
+}
+
+static bool
+_handle_get_config_batch(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  admin_config_value values[ADMIN_CONFIG_KEY_COUNT];
+  if (!_res_get_config_batch(res, values)) return false;
+  memcpy(cs->config_snapshot, values, sizeof values);
+  cs->has_config_snapshot = true;
+  return true;
+}
+
+static bool
+_handle_set_config(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  if (!_res_set_config(res)) return false;
+  cs->has_config_snapshot = false;
+  cs->config_set_acknowledged = true;
+  return true;
+}
+
+static bool
+_handle_set_config_batch(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  if (!_res_set_config_batch(res)) return false;
+  cs->has_config_snapshot = false;
+  cs->config_set_acknowledged = true;
+  return true;
 }
 
 #define SESSION_LIST_HEADER_SIZE (1u + sizeof(u64))
@@ -167,17 +251,17 @@ static bool _parse_session_record(const u8 *data, cs_session_record *record) {
   return true;
 }
 
-static void _handle_sessions(client_response *res, client *cli, cs_client *cs) {
+static bool _handle_sessions(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  if (!res->data || res->dlen < SESSION_LIST_HEADER_SIZE) return;
+  if (!res->data || res->dlen < SESSION_LIST_HEADER_SIZE) return false;
 
   const u8 *data = res->data;
   u8 psize = data[0];
-  if (psize > SESSIONS_MAX) return;
+  if (psize > SESSIONS_MAX) return false;
   if (
     res->dlen != SESSION_LIST_HEADER_SIZE + (usize) psize * SESSION_RECORD_SIZE
   )
-    return;
+    return false;
 
   cs_sessions parsed = {0};
   u64 cursor_net;
@@ -188,32 +272,38 @@ static void _handle_sessions(client_response *res, client *cli, cs_client *cs) {
   for (usize i = 0; i < psize; i++) {
     const u8 *record_data =
       data + SESSION_LIST_HEADER_SIZE + i * SESSION_RECORD_SIZE;
-    if (!_parse_session_record(record_data, &parsed.records[i])) return;
+    if (!_parse_session_record(record_data, &parsed.records[i])) return false;
   }
 
   cs->sessions = parsed;
+  return true;
 }
 
-static void
+static bool
 _handle_kill_session(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  if (res->data == NULL || res->dlen != sizeof(u64)) return;
+  if (res->data == NULL || res->dlen != sizeof(u64)) return false;
 
   u64 id_net;
   memcpy(&id_net, res->data, sizeof id_net);
   u64 session_id = ntohll(id_net);
-  if (session_id == 0) return;
+  if (session_id == 0) return false;
 
   for (usize i = 0; i < cs->sessions.n_records; i++) {
     if (cs->sessions.records[i].session_id == session_id) {
       cs->sessions.records[i].state = SS_KILLED;
-      return;
+      return false;
     }
   }
+  return true;
 }
 
 static response_handler _dispatch[256] = {
   [AM_STATS] = _handle_stats,
+  [AM_GET_CONFIG] = _handle_get_config,
+  [AM_GET_CONFIG_BATCH] = _handle_get_config_batch,
+  [AM_SET_CONFIG] = _handle_set_config,
+  [AM_SET_CONFIG_BATCH] = _handle_set_config_batch,
   [AM_LIST_SESSION] = _handle_sessions,
   [AM_KILL_SESSION] = _handle_kill_session,
   // TODO other methods go here...
@@ -222,6 +312,8 @@ static response_handler _dispatch[256] = {
 /* -- Error handler --------------------------------------------------------- */
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
   cs->error = strdup("Error response from server");
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
@@ -244,10 +336,11 @@ bool res_handle_responses(client *cli, cs_client *cs) {
       memset(&res, 0, sizeof(client_response));
       return false;
     }
-    handler(&res, cli, cs);
+    bool ret = handler(&res, cli, cs);
 
     if (res.data) free(res.data);
     memset(&res, 0, sizeof(client_response));
+    if (!ret) return false;
   }
 
   return true;

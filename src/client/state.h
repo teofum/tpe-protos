@@ -4,6 +4,7 @@
 #include "shared/auth.h"
 #include <client/client.h>
 #include <client/ui.h>
+#include <shared/admin_config.h>
 #include <shared/circular_buffer.h>
 #include <shared/socks_types.h>
 #include <shared/timer.h>
@@ -95,6 +96,12 @@ typedef struct cs_client {
   cs_login login;
   cs_stats stats;
   cs_sessions sessions;
+
+  admin_config_value last_config_value;
+  bool has_config_value;
+  admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
+  bool has_config_snapshot;
+  bool config_set_acknowledged;
 
   char *error;
   bool exit_requested;

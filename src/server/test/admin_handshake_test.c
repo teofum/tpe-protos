@@ -325,6 +325,7 @@ START_TEST(test_max_credentials_min_buffer) {
   ck_assert_int_eq(ash_handshake_read(&f.key), AS_HANDSHAKE_REPLY);
   ck_assert_int_eq(f.session.request_status, AR_SUCCESS);
   ck_assert_int_eq(f.session.authenticated_role, ROLE_MONITOR);
+  ck_assert_str_eq(f.session.user, username);
   _expect_reply(&f, AR_SUCCESS, ROLE_MONITOR, AS_REQUEST);
 
   fixture_destroy(&f);

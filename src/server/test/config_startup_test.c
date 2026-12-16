@@ -60,8 +60,8 @@ static void _write_text(const char *text) {
 
 static server_config _expected_file_settings() {
   server_config settings = config_defaults();
-  strcpy(settings.socks_address, "::1");
-  strcpy(settings.admin_address, "192.0.2.10");
+  strlcpy(settings.socks_address, "::1", sizeof settings.socks_address);
+  strlcpy(settings.admin_address, "192.0.2.10", sizeof settings.admin_address);
   settings.socks_port = 1085;
   settings.admin_port = 8090;
   settings.handshake_buffer_size = 2048;
@@ -70,7 +70,7 @@ static server_config _expected_file_settings() {
   settings.connect_timeout_seconds = 60;
   settings.relay_timeout_seconds = 600;
   settings.log_enabled = false;
-  strcpy(settings.log_path, "file.log");
+  strlcpy(settings.log_path, "file.log", sizeof settings.log_path);
   return settings;
 }
 
@@ -143,10 +143,18 @@ START_TEST(test_explicit_field_overrides_file) {
   server_config defaults = config_defaults();
   switch (_i) {
   case 0:
-    strcpy(expected.socks_address, defaults.socks_address);
+    strlcpy(
+      expected.socks_address,
+      defaults.socks_address,
+      sizeof expected.socks_address
+    );
     break;
   case 1:
-    strcpy(expected.admin_address, defaults.admin_address);
+    strlcpy(
+      expected.admin_address,
+      defaults.admin_address,
+      sizeof expected.admin_address
+    );
     break;
   case 2:
     expected.socks_port = defaults.socks_port;
@@ -173,7 +181,7 @@ START_TEST(test_explicit_field_overrides_file) {
     expected.log_enabled = defaults.log_enabled;
     break;
   case 10:
-    strcpy(expected.log_path, defaults.log_path);
+    strlcpy(expected.log_path, defaults.log_path, sizeof expected.log_path);
     break;
   }
   config_file_data out = {0};
@@ -354,7 +362,8 @@ START_TEST(test_cli_user_matching_file_is_atomic) {
     {.username = "alice", .data = {.password = "cli-a", .role = ROLE_USER}},
     {.username = "bob", .data = {.password = "cli-b", .role = ROLE_USER}},
   };
-  if (_i == 0) strcpy(cli[1].data.password, "file-pass");
+  if (_i == 0)
+    strlcpy(cli[1].data.password, "file-pass", sizeof cli[1].data.password);
   config_startup_options options = {
     .file_path = test_path,
     .overrides = {.users = cli, .user_count = N(cli)},
@@ -488,10 +497,18 @@ START_TEST(test_build_owns_override_values) {
   };
   config_file_data out = {0};
   _assert_build_ok(&options, &out, NULL);
-  strcpy(options.overrides.values.socks_address, "bad");
-  strcpy(options.overrides.values.log_path, "changed");
-  strcpy(user.username, "changed");
-  strcpy(user.data.password, "changed");
+  strlcpy(
+    options.overrides.values.socks_address,
+    "bad",
+    sizeof options.overrides.values.socks_address
+  );
+  strlcpy(
+    options.overrides.values.log_path,
+    "changed",
+    sizeof options.overrides.values.log_path
+  );
+  strlcpy(user.username, "changed", sizeof user.username);
+  strlcpy(user.data.password, "changed", sizeof user.data.password);
   ck_assert_str_eq(out.settings.socks_address, "::1");
   ck_assert_str_eq(out.settings.log_path, "cli.log");
   ck_assert_str_eq(out.users.users[0].username, " alice:one ");
@@ -633,7 +650,7 @@ START_TEST(test_large_user_merge) {
   ck_assert_ptr_nonnull(cli);
   for (unsigned i = 0; i < 200; i++) {
     snprintf(cli[i].username, sizeof(cli[i].username), "user-%03u", 399 - i);
-    strcpy(cli[i].data.password, "cli-pass");
+    strlcpy(cli[i].data.password, "cli-pass", sizeof cli[i].data.password);
     cli[i].data.role = ROLE_ADMIN;
   }
   config_startup_options options = {
