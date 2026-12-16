@@ -14,6 +14,7 @@
 
 #include "client/request.h"
 #include "client_ui.h"
+#include "shared/auth.h"
 
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
@@ -100,6 +101,8 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 }
 
 void cui_statusline(client *cli, cs_client *cs) {
+  bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
+
   ui_anchor_next(UI_START, UI_END);
   ui_frame_begin((rect){0, -1, 0, 1}, UI_FRAME_NONE, (vec2i){0, 0});
   {
@@ -108,6 +111,8 @@ void cui_statusline(client *cli, cs_client *cs) {
     ui_text_a((rect){1, 0}, A_BOLD, "q");
 
     for_range(i, 0, 4) {
+      if (i == P_CONFIG && !is_admin) continue;
+
       ui_text((rect){12 + i * 12, 0}, cs_ui_panel_name[i]);
       ui_color_next(COLOR_HIGHLIGHT);
       ui_text_a(
@@ -123,7 +128,7 @@ void cui_statusline(client *cli, cs_client *cs) {
   if (ui_char() == 'd') cs_switch_panel(cli, cs, P_DASHBOARD);
   if (ui_char() == 's') cs_switch_panel(cli, cs, P_SESSIONS);
   if (ui_char() == 'u') cs_switch_panel(cli, cs, P_USERS);
-  if (ui_char() == 'c') cs_switch_panel(cli, cs, P_CONFIG);
+  if (is_admin && ui_char() == 'c') cs_switch_panel(cli, cs, P_CONFIG);
 }
 
 void cui_dashboard(cs_client *cs) {

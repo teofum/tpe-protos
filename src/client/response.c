@@ -1,5 +1,6 @@
 #include <arpa/inet.h>
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -356,7 +357,13 @@ static response_handler _dispatch[256] = {
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   (void) cs;
-  cs->error = strdup("Error response from server");
+  assert(
+    asprintf(
+      &cs->error,
+      "Error response from server: %s",
+      admin_status_name[res->status]
+    ) != -1
+  );
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }
