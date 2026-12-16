@@ -192,29 +192,6 @@ bool req_logs(
   return success;
 }
 
-void cs_logs_start_live(
-  cs_client *cs,
-  const cs_log_filter *filter,
-  u64 interval_ms
-) {
-  if (!cs || !filter) return;
-
-  cs_logs *logs = &cs->logs;
-  logs->n_records = 0;
-  logs->cursor = 0;
-  logs->reached_end = false;
-  logs->loaded = false;
-  logs->poll_pending = false;
-  logs->fill_mode = CS_LOGS_FILL_PREPEND;
-  logs->filter = *filter;
-  timer_init(&logs->timer, interval_ms, TIMER_ENABLED);
-}
-
-void cs_logs_stop_live(cs_client *cs) {
-  if (!cs) return;
-  timer_set_mode(&cs->logs.timer, TIMER_DISABLED);
-}
-
 bool req_logs_live_poll(client *cli, cs_client *cs) {
   if (!cli || !cs || cs->logs.poll_pending) return false;
 

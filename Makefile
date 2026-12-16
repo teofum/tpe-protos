@@ -127,8 +127,8 @@ $(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args
 # Client request-path tests exercise the public client API. The transport setup
 # is replaced with a socketpair and send() is wrapped to control partial
 # writes, so the test binary links the production client implementation.
-$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SRC_DIR)/client/state.c $(SRC_DIR)/client/ui.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) $(shell pkg-config --cflags ncursesw) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SRC_DIR)/client/state.c $(SRC_DIR)/client/ui.c $(SHARED_SOURCES) $(CHECK_LIBS) $(CLIENT_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=send -o $@
 
 $(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/response.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)

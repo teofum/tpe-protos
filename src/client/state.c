@@ -85,6 +85,29 @@ static void _destroy_logs(cs_logs *logs) {
   timer_set_mode(&logs->timer, TIMER_DISABLED);
 }
 
+void cs_logs_start_live(
+  cs_client *cs,
+  const cs_log_filter *filter,
+  u64 interval_ms
+) {
+  if (!cs || !filter) return;
+
+  cs_logs *logs = &cs->logs;
+  logs->n_records = 0;
+  logs->cursor = 0;
+  logs->reached_end = false;
+  logs->loaded = false;
+  logs->poll_pending = false;
+  logs->fill_mode = CS_LOGS_FILL_PREPEND;
+  logs->filter = *filter;
+  timer_init(&logs->timer, interval_ms, TIMER_ENABLED);
+}
+
+void cs_logs_stop_live(cs_client *cs) {
+  if (!cs) return;
+  timer_set_mode(&cs->logs.timer, TIMER_DISABLED);
+}
+
 static void _init_config(cs_config *config) {
   memset(config, 0, sizeof(cs_config));
   ui_numbuf_init(

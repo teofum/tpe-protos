@@ -227,4 +227,14 @@ void cs_destroy(cs_client *cs);
 
 void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel);
 
+/* -- Logs state ------------------------------------------------------------ */
+
+/** Reset logs state and start tailing records matching filter on the timer. */
+void cs_logs_start_live(
+  cs_client *cs,
+  const cs_log_filter *filter,
+  u64 interval_ms
+);
+void cs_logs_stop_live(cs_client *cs);
+
 #endif
