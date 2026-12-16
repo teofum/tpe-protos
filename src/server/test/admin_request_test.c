@@ -53,7 +53,7 @@ static void fixture_init(admin_fixture *f) {
   f->session.client_fd = sv[0];
   f->session.authenticated_role = ROLE_MONITOR;
   f->session.request_status = AR_SUCCESS;
-  strcpy(f->session.user, "test");
+  strlcpy(f->session.user, "test", sizeof f->session.user);
   f->key = (selector_key){.fd = sv[0], .data = &f->session};
   f->peer_fd = sv[1];
 
