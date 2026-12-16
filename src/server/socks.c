@@ -438,6 +438,7 @@ bool socks_session_kill(socks_server *srv, u64 session_id) {
   socks_session *session = socks_session_at(srv, index);
   if (session == NULL || session->access.session_id != session_id) return false;
 
+  session_force_end(session, SES_END_KILLED);
   selector_key key = {
     .s = srv->selector,
     .fd = session->client_fd,
@@ -489,6 +490,18 @@ void socks_check_resolves(socks_server *srv) {
 
 /* -- Timeouts -------------------------------------------------------------- */
 
+static socks_end_cause _timeout_end_cause(socks_state timed_out_in) {
+  switch (timed_out_in) {
+  case ST_RESOLVE:
+  case ST_CONNECT:
+    return SES_END_CONNECT_TIMEOUT;
+  case ST_RELAY:
+    return SES_END_RELAY_TIMEOUT;
+  default:
+    return SES_END_HANDSHAKE_TIMEOUT;
+  }
+}
+
 static void session_timeout(socks_session *ses, fd_selector s) {
   selector_key key = {
     .s = s,
@@ -498,8 +511,11 @@ static void session_timeout(socks_session *ses, fd_selector s) {
 
   ses->deadline = DEADLINE_NONE; // Disarm first: so the expired deadline never
                                  // survives the transition
+  socks_state timed_out_in = stm_state(&ses->stm);
+  ses->access.last_state = timed_out_in;
   socks_state st = stm_handler_timeout(&ses->stm, &key, ST_ERROR);
   if (st == ST_ERROR || st == ST_DONE) {
+    session_force_end(ses, _timeout_end_cause(timed_out_in));
     session_finish(&key); // Frees ses
     return;
   }

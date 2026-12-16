@@ -172,6 +172,12 @@ session_mark_end(socks_session *session, socks_end_cause cause) {
     session->access.end_cause = cause;
 }
 
+// Overrides any earlier cause: the server itself ended the session
+static inline void
+session_force_end(socks_session *session, socks_end_cause cause) {
+  session->access.end_cause = cause;
+}
+
 static inline socks_state
 session_flag_protocol_error(socks_session *session, socks_state next) {
   if (next == ST_ERROR) session_mark_end(session, SES_END_PROTOCOL_ERROR);

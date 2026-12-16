@@ -519,6 +519,52 @@ START_TEST(test_sessions_closed_on_shutdown_are_logged_as_shutdown) {
 }
 END_TEST
 
+START_TEST(test_killed_session_is_logged_as_killed_by_admin) {
+  char log_path[sizeof test_path];
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  _log_to_temp_file(log_path, sizeof log_path);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  u64 session_id =
+    socks_session_at(test_server, FIRST_INDEX)->access.session_id;
+  ck_assert(socks_session_kill(test_server, session_id));
+
+  log_record rec = _read_only_record(log_path);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_KILLED_BY_ADMIN);
+  unlink(log_path);
+}
+END_TEST
+
+START_TEST(test_expired_handshake_is_logged_as_handshake_timeout) {
+  char log_path[sizeof test_path];
+  u16 port = _available_port(AF_INET, false);
+  _initialize_endpoint("127.0.0.1", port);
+  _log_to_temp_file(log_path, sizeof log_path);
+  test_server = socks_init(test_selector);
+  ck_assert_ptr_nonnull(test_server);
+  _connect_client(AF_INET, "127.0.0.1", port);
+  ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  const u8 hello[] = {SOCKS_VER, ONE_METHOD, S5A_USER_PASS};
+  ck_assert_int_eq(write(client_fd, hello, sizeof hello), sizeof hello);
+  u8 hello_reply[HELLO_REPLY_SIZE];
+  while (recv(client_fd, hello_reply, sizeof hello_reply, MSG_DONTWAIT) <= 0)
+    ck_assert_int_eq(selector_select(test_selector), SELECTOR_SUCCESS);
+
+  socks_session_at(test_server, FIRST_INDEX)->deadline = get_monotonic_time();
+  socks_check_timeouts(test_server);
+
+  log_record rec = _read_only_record(log_path);
+  ck_assert_uint_eq(rec.close.reason, LOG_CLOSE_HANDSHAKE_TIMEOUT);
+  ck_assert_uint_eq(rec.close.last_state, ST_AUTH);
+  unlink(log_path);
+}
+END_TEST
+
 START_TEST(test_tracks_active_sessions) {
   u16 port = _available_port(AF_INET, false);
   _initialize_endpoint("127.0.0.1", port);
@@ -687,6 +733,8 @@ static Suite *_server_config_suite() {
   tcase_add_test(tc, test_tracks_active_sessions);
   tcase_add_test(tc, test_kill_session_by_id);
   tcase_add_test(tc, test_timeout_sweep_expires_all_due_sessions);
+  tcase_add_test(tc, test_killed_session_is_logged_as_killed_by_admin);
+  tcase_add_test(tc, test_expired_handshake_is_logged_as_handshake_timeout);
   suite_add_tcase(s, tc);
   return s;
 }
