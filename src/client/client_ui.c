@@ -29,28 +29,21 @@ void cui_main(client *cli, cs_client *cs) {
     }
     break;
   case CS_READY: {
-    vec2i avail = ui_avail((vec2i){0, 0});
-    i16 h = avail.y >= 32 ? 15 : 0;
-    i16 w = avail.x >= 80 ? 30 : 0;
-
-    ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
-    cui_stats(&cs->stats);
+    ui_frame_begin((rect){0, 0, 0, -1}, UI_FRAME_NONE, (vec2i){0, 0});
+    switch (cs->active_panel) {
+    case P_DASHBOARD:
+      cui_dashboard(cs);
+      break;
+    case P_SESSIONS:
+      cui_sessions();
+      break;
+    case P_USERS:
+    case P_CONFIG:
+      break;
+    }
     ui_frame_end();
 
-    if (avail.y >= 32) {
-      if (avail.x >= 80) {
-        ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-        cui_stats_breakdown(&cs->stats);
-        ui_frame_end();
-      }
-      ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-      ui_rect((rect){0, 0}); // Placeholder
-      ui_anchor_next(UI_CENTER, UI_CENTER);
-      ui_origin_next(UI_CENTER, UI_CENTER);
-      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
-      // cui_stats(&cs->stats);
-      ui_frame_end();
-    }
+    cui_statusline(cs);
     break;
   }
   case CS_CONNECT:
@@ -99,6 +92,45 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
   ui_frame_end();
 
   return ret;
+}
+
+void cui_statusline(cs_client *cs) {
+  ui_anchor_next(UI_START, UI_END);
+  ui_frame_begin((rect){0, -1, 0, 1}, UI_FRAME_NONE, (vec2i){0, 0});
+  ui_text(
+    (rect){0, 0},
+    "STATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINE"
+    "STATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINESTATUSLINE"
+  );
+  ui_frame_end();
+
+  if (ui_char() == ('q' & 0x1f)) cs->exit_requested = true;
+}
+
+void cui_dashboard(cs_client *cs) {
+  vec2i avail = ui_avail((vec2i){0, 0});
+  i16 h = avail.y >= 32 ? 15 : 0;
+  i16 w = avail.x >= 80 ? 30 : 0;
+
+  ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
+  cui_stats(&cs->stats);
+  ui_frame_end();
+
+  if (avail.y >= 32) {
+    if (avail.x >= 80) {
+      ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+      cui_stats_breakdown(&cs->stats);
+      ui_frame_end();
+    }
+    ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+    {
+      ui_rect((rect){0, 0}); // Placeholder
+      ui_anchor_next(UI_CENTER, UI_CENTER);
+      ui_origin_next(UI_CENTER, UI_CENTER);
+      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
+    }
+    ui_frame_end();
+  }
 }
 
 static u32 _get_history_c2r(void *data, usize i, u16 h) {
@@ -267,6 +299,27 @@ void cui_stats_breakdown(cs_stats *l) {
     ui_text((rect){20, y++}, "%6lu", l->data.aborted_sessions);
   }
   ui_frame_end();
+}
+
+void cui_sessions() {
+  ui_rect((rect){0, 0}); // Placeholder
+  ui_anchor_next(UI_CENTER, UI_CENTER);
+  ui_origin_next(UI_CENTER, UI_CENTER);
+  ui_text((rect){0, 0, 0, 1}, "Sessions not yet implemented");
+}
+
+void cui_users() {
+  ui_rect((rect){0, 0}); // Placeholder
+  ui_anchor_next(UI_CENTER, UI_CENTER);
+  ui_origin_next(UI_CENTER, UI_CENTER);
+  ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
+}
+
+void cui_config() {
+  ui_rect((rect){0, 0}); // Placeholder
+  ui_anchor_next(UI_CENTER, UI_CENTER);
+  ui_origin_next(UI_CENTER, UI_CENTER);
+  ui_text((rect){0, 0, 0, 1}, "Config not yet implemented");
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {
