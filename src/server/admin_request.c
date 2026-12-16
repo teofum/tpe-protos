@@ -5,7 +5,9 @@
 #include <string.h>
 
 #include <server/admin.h>
+#include <server/admin_logs.h>
 #include <server/auth_store.h>
+#include <server/config.h>
 #include <server/metrics_store.h>
 #include <server/socks.h>
 #include <shared/admin_types.h>
@@ -28,8 +30,17 @@ typedef enum {
 
 typedef admin_status (*ar_method_handler_fn)(admin_session *);
 
+// Runs on the selector thread before the handler: validates request data and
+// copies anything a threaded handler must not read itself
+typedef admin_status (*ar_method_prepare_fn)(
+  admin_session *,
+  const u8 *data,
+  u32 data_len
+);
+
 typedef struct {
   ar_method_handler_type type;
+  ar_method_prepare_fn prepare;
   ar_method_handler_fn fn;
   auth_role min_role;
 } ar_method_handler;
@@ -104,8 +115,47 @@ static admin_status _mh_stats(admin_session *session) {
   return AR_SUCCESS;
 }
 
+typedef struct {
+  admin_logs_request request;
+  admin_logs_source source;
+} ar_logs_job;
+
+static admin_status
+_mp_logs(admin_session *session, const u8 *data, u32 data_len) {
+  admin_logs_request request;
+  admin_status status = admin_logs_parse_request(data, data_len, &request);
+  if (status != AR_SUCCESS) return status;
+
+  ar_logs_job *job = calloc(1, sizeof *job);
+  if (!job) return AR_SERVFAIL;
+  server_config cfg = config_get();
+  job->request = request;
+  job->source.enabled = cfg.log_enabled;
+  strlcpy(job->source.path, cfg.log_path, sizeof job->source.path);
+  session->method_context = job;
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_logs(admin_session *session) {
+  ar_logs_job *job = session->method_context;
+  session->method_context = NULL;
+
+  admin_logs_response response;
+  admin_status status =
+    admin_logs_respond(&job->request, &job->source, &response);
+  free(job);
+  session->response_data = response.data;
+  session->response_dlen = response.len;
+  return status;
+}
+
 static ar_method_handler _method_dispatch[256] = {
   [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
+  [AM_LOGS] =
+    {.type = MH_THREADED,
+     .prepare = _mp_logs,
+     .fn = _mh_logs,
+     .min_role = ROLE_MONITOR},
   // TODO other methods go here...
 };
 
@@ -138,6 +188,12 @@ static admin_state _handle_method(admin_session *session, fd_selector s) {
   ar_method_handler handler = _method_dispatch[session->request_method];
   assert(handler.fn);
 
+  if (handler.prepare) {
+    asd_request *sd = session->state_data.request;
+    session->request_status = handler.prepare(session, sd->data, sd->data_len);
+    if (session->request_status != AR_SUCCESS) return AS_RESPONSE;
+  }
+
   switch (handler.type) {
   case MH_BLOCKING:
     session->request_status = handler.fn(session);
@@ -154,6 +210,8 @@ static admin_state _handle_method(admin_session *session, fd_selector s) {
     i32 res = pthread_create(&thread, NULL, _thread_handler, thread_data);
     if (res != 0) {
       free(thread_data);
+      free(session->method_context);
+      session->method_context = NULL;
       session->request_status = AR_SERVFAIL;
       return AS_RESPONSE;
     }
