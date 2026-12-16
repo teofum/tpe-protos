@@ -1,10 +1,20 @@
+#include <curses.h>
 #include <stdbool.h>
+#include <stdlib.h>
+#include <wchar.h>
 
+#include <client/client.h>
 #include <client/state.h>
 #include <client/ui.h>
+#include <shared/circular_buffer.h>
+#include <shared/socks_types.h>
+#include <shared/timer.h>
+#include <shared/types.h>
 
-#include "client/client.h"
 #include "client_ui.h"
+
+#define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
+#define STATS_WINDOW_WIDTH 42
 
 /* -- Main entrypoint ------------------------------------------------------- */
 
@@ -17,6 +27,37 @@ void cui_main(client *cli, cs_client *cs) {
     if (cui_login(&cs->login, &cs->exit_requested, !cs->error)) {
       cl_connect(cli, cs->login.uname.buf, cs->login.passwd.buf);
     }
+    break;
+  case CS_READY: {
+    vec2i avail = ui_avail((vec2i){0, 0});
+    i16 h = avail.y >= 32 ? 15 : 0;
+    i16 w = avail.x >= 80 ? 30 : 0;
+
+    ui_frame_begin((rect){0, 0, 0, h}, UI_FRAME_NONE, (vec2i){0, 0});
+    cui_stats(&cs->stats);
+    ui_frame_end();
+
+    if (avail.y >= 32) {
+      if (avail.x >= 80) {
+        ui_frame_begin((rect){0, h, w, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+        cui_stats_breakdown(&cs->stats);
+        ui_frame_end();
+      }
+      ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
+      ui_rect((rect){0, 0}); // Placeholder
+      ui_anchor_next(UI_CENTER, UI_CENTER);
+      ui_origin_next(UI_CENTER, UI_CENTER);
+      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
+      // cui_stats(&cs->stats);
+      ui_frame_end();
+    }
+    break;
+  }
+  case CS_CONNECT:
+  case CS_HANDSHAKE:
+    ui_anchor_next(UI_CENTER, UI_CENTER);
+    ui_origin_next(UI_CENTER, UI_CENTER);
+    ui_text((rect){0, 0, 0, 1}, "Connecting...");
     break;
   default:
     break;
@@ -35,29 +76,197 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 13}, "Login");
+  ui_window((rect){0, 0, 50, 13}, "login");
   {
     ui_tabindex_update(ti);
 
     rect r = {0, 0, 0};
-    if (ui_textinput(r, "Username", &l->uname, ui_tabitem(ti, 0) && active))
+    if (ui_textinput(r, "username", &l->uname, ui_tabitem(ti, 0) && active))
       ui_tabindex_next(ti);
 
     r.y += 4;
-    if (ui_maskedinput(r, "Password", &l->passwd, ui_tabitem(ti, 1) && active))
+    if (ui_maskedinput(r, "password", &l->passwd, ui_tabitem(ti, 1) && active))
       ui_tabindex_next(ti);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
-    ret = ui_button((rect){-1, 0, 12}, "Log in", ui_tabitem(ti, 2) && active);
+    ret = ui_button((rect){-1, -1, 12}, "log in", ui_tabitem(ti, 2) && active);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
-    *quit = ui_button((rect){1, 0, 12}, "Exit", ui_tabitem(ti, 3) && active);
+    *quit = ui_button((rect){1, -1, 12}, "exit", ui_tabitem(ti, 3) && active);
   }
   ui_frame_end();
 
   return ret;
+}
+
+static u32 _get_history_c2r(void *data, usize i, u16 h) {
+  cbuffer(cs_stats_history) *hist = data;
+  return cb_peek_back(hist, i)->c2r / 1024 * h / HIST_SCALE;
+}
+
+static u32 _get_history_r2c(void *data, usize i, u16 h) {
+  cbuffer(cs_stats_history) *hist = data;
+  return cb_peek_back(hist, i)->r2c / 1024 * h / HIST_SCALE;
+}
+
+static void
+_human_readable_bytes(u64 bytes, u64 *out, const char **out_unit, u64 scale) {
+  static const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+  usize i;
+  for (i = 0; i < 5 && bytes >= 1024 * scale; i++) bytes = bytes >> 10;
+  *out = bytes;
+  *out_unit = units[i];
+}
+
+void cui_stats(cs_stats *l) {
+  i16 w = STATS_WINDOW_WIDTH;
+
+  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){0, 0});
+  {
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){1, -1}, "┐     ┌");
+    ui_color_next(COLOR_WIN_TITLE);
+    ui_text_a((rect){2, -1}, A_BOLD, "stats");
+
+    // Timer interval adjust
+    u64 iv = timer_get_interval(&l->timer);
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-10, -1}, "┐       ┌");
+    ui_color_next(iv < STATS_TIMER_MAX ? COLOR_HIGHLIGHT : COLOR_DIM);
+    ui_text_a((rect){-3, -1}, iv < STATS_TIMER_MAX ? A_BOLD : A_NORMAL, "+");
+    ui_color_next(iv > STATS_TIMER_MIN ? COLOR_HIGHLIGHT : COLOR_DIM);
+    ui_text_a((rect){-9, -1}, iv > STATS_TIMER_MIN ? A_BOLD : A_NORMAL, "-");
+    ui_origin_next(UI_END, UI_START);
+    ui_text(
+      (rect){-4, -1},
+      "%lu%s",
+      iv >= 1000 ? iv / 1000 : iv,
+      iv >= 1000 ? "s " : "ms"
+    );
+
+    i32 c = ui_char();
+    if (iv > STATS_TIMER_MIN && c == '-') {
+      timer_set_interval(&l->timer, iv / 2);
+    } else if (iv < STATS_TIMER_MAX && c == '+') {
+      timer_set_interval(&l->timer, iv * 2);
+    }
+
+    // Relayed data histogram
+    ui_anchor(UI_END, UI_CENTER);
+    ui_origin_next(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_hline(-1, 0, 0);
+    ui_text((rect){-w - 32, 0}, "client→remote");
+    ui_text((rect){-w - 18, 0}, "▲▼");
+    ui_text((rect){-w - 15, 0}, "remote→client");
+
+    usize hlen = cb_len(&l->history);
+    ui_origin_next(UI_END, UI_END);
+    ui_histogram((rect){-w - 1, -1, 0, 0}, hlen, &l->history, _get_history_c2r);
+    ui_origin_next(UI_END, UI_START);
+    ui_histogram((rect){-w - 1, 1, 0, 0}, hlen, &l->history, _get_history_r2c);
+
+    // Basic stats window
+    ui_origin_next(UI_START, UI_CENTER);
+    ui_frame_begin((rect){-w, 0, w, 7}, UI_FRAME_BORDER, (vec2i){1, 0});
+    ui_anchor(UI_START, UI_START);
+    {
+      ui_color_next(COLOR_WIN_BORDER);
+      ui_text((rect){0, -1}, "┐        ┌");
+      ui_color_next(COLOR_WIN_TITLE);
+      ui_text_a((rect){1, -1}, A_BOLD, "sessions");
+
+      i16 y = 0;
+      ui_text((rect){0, y++}, "current: %3lu", l->data.current_sessions);
+      ui_text((rect){0, y++}, "max:     %3lu", l->data.max_sessions);
+      ui_text((rect){0, y++}, "total:   %3lu", l->data.total_sessions);
+
+      ui_color_next(COLOR_WIN_BORDER);
+      ui_text((rect){16, -1}, "┐            ┌");
+      ui_color_next(COLOR_WIN_TITLE);
+      ui_text_a((rect){17, -1}, A_BOLD, "data relayed");
+
+      u64 number;
+      const char *unit;
+      y = 0;
+      ui_color_next(COLOR_DIM);
+      ui_text((rect){16, y++}, "to remote   to client");
+      _human_readable_bytes(l->data.relayed_bytes_c2r, &number, &unit, 16);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){16, y}, "%6lu %s", number, unit);
+      _human_readable_bytes(l->data.relayed_bytes_r2c, &number, &unit, 16);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){28, y++}, "%6lu %s", number, unit);
+
+      cs_stats_history *h0 = cb_peek_back(&l->history, 0);
+      number = 0;
+      unit = "B";
+      if (h0) _human_readable_bytes(h0->c2r, &number, &unit, 2);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){16, y}, "%4lu %s/s", number, unit);
+      if (h0) _human_readable_bytes(h0->r2c, &number, &unit, 2);
+      ui_color_next(number == 0 ? COLOR_DIM : COLOR_DEFAULT);
+      ui_text((rect){28, y++}, "%4lu %s/s", number, unit);
+
+      ui_anchor_next(UI_START, UI_CENTER);
+      ui_color_next(COLOR_WIN_BORDER);
+      ui_text((rect){-2, 0}, "┤");
+
+      ui_anchor(UI_START, UI_END);
+      ui_text((rect){0, -1}, "load");
+      ui_progress((rect){5, -1, 32}, l->data.current_sessions, 512);
+    }
+    ui_anchor(UI_END, UI_CENTER);
+    ui_frame_end();
+
+    ui_anchor_next(UI_START, UI_CENTER);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-1, 0}, "├");
+  }
+  ui_anchor(UI_START, UI_START);
+  ui_frame_end();
+}
+
+void cui_stats_breakdown(cs_stats *l) {
+  ui_frame_begin((rect){0, 0}, UI_FRAME_BORDER, (vec2i){1, 0});
+  {
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){0, -1}, "┐              ┌");
+    ui_color_next(COLOR_WIN_TITLE);
+    ui_text_a((rect){1, -1}, A_BOLD, "session status");
+
+    u64 finished = l->data.total_sessions - l->data.current_sessions;
+    i16 y = 0;
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "finished total");
+    ui_color_next(finished > 0 ? COLOR_DEFAULT : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", finished);
+    y++;
+    for (socks_status s = 0; s < N_SOCKS_STATUSES; s++) {
+      u32 color = s == S5R_SERVFAIL ? RGB(5, 1, 1) : COLOR_DEFAULT;
+      ui_color_next(COLOR_DIM);
+      ui_text((rect){0, y}, "%s", socks_status_name[s]);
+      ui_color_next(l->data.replies_by_status[s] > 0 ? color : COLOR_DIM);
+      ui_text((rect){20, y++}, "%6lu", l->data.replies_by_status[s]);
+    }
+    y++;
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "auth failed");
+    ui_color_next(l->data.auth_fail_sessions > 0 ? COLOR_DEFAULT : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", l->data.auth_fail_sessions);
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "handshake failed");
+    ui_color_next(l->data.no_method_sessions > 0 ? COLOR_DEFAULT : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", l->data.no_method_sessions);
+    ui_color_next(COLOR_DIM);
+    ui_text((rect){0, y}, "aborted");
+    ui_color_next(l->data.aborted_sessions > 0 ? RGB(5, 3, 1) : COLOR_DIM);
+    ui_text((rect){20, y++}, "%6lu", l->data.aborted_sessions);
+  }
+  ui_frame_end();
 }
 
 void cui_error_overlay(client *cli, cs_client *cs) {
@@ -70,7 +279,8 @@ void cui_error_overlay(client *cli, cs_client *cs) {
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_CENTER, UI_END);
     if (ui_button((rect){0, 0, 20}, "Dismiss", true)) {
-      cl_clear_error(cli);
+      if (cs->error) free(cs->error);
+      cs->error = NULL;
       cs->login.ti.idx = 0;
     }
   }

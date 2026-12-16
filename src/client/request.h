@@ -10,7 +10,11 @@ bool req_get_config_batch(client *cli);
 bool req_set_config(client *cli, const admin_config_value *value);
 /** Queue one atomic update of 1..ADMIN_CONFIG_KEY_COUNT distinct keys. */
 bool req_set_config_batch(
-  client *cli, const admin_config_value *values, usize count
+  client *cli,
+  const admin_config_value *values,
+  usize count
 );
+bool req_sessions(client *cli, u64 cursor);
+bool req_kill_session(client *cli, u64 session_id);
 
 #endif

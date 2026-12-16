@@ -93,6 +93,7 @@ static socks_state _connect(socks_session *session, selector_key *key) {
     };
 
     session->access.connected_addr = *addr;
+    session->timeout_restart = true; // New attempt: new connect deadline
     break;
   }
 
@@ -191,8 +192,6 @@ void sh_connect_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
   sd_connect *sd = session->state_data.connect;
 
-  assert(session->request_status != S5R_SUCCESS || session->remote_fd != -1);
-
   _sd_destroy(sd);
   session->state_data.connect = NULL;
 }
@@ -201,11 +200,43 @@ socks_state sh_connect_write(selector_key *key) {
   socks_session *session = get_session(key);
 
   selector_set_interest_key(key, OP_NOOP);
+  socks_state next;
   if (key->fd == session->client_fd) {
-    return _connect(session, key);
+    next = _connect(session, key);
   } else if (key->fd == session->remote_fd) {
-    return _confirm(session, key);
+    next = _confirm(session, key);
   } else {
     assert(false); // Unreachable
+    return ST_ERROR;
   }
+
+  if (next == ST_SOCKS_REPLY && session->request_status == S5R_SUCCESS) {
+    assert(session->remote_fd != -1);
+  }
+  return next;
+}
+
+socks_state sh_connect_timeout(selector_key *key) {
+  socks_session *session = get_session(key);
+  sd_connect *sd = session->state_data.connect;
+
+  // Abort the attempt in flight, if any
+  if (session->remote_fd != -1) {
+    selector_unregister_fd(key->s, session->remote_fd);
+    close(session->remote_fd);
+    session->remote_fd = -1;
+  }
+
+  // More addresses: try the next one on the next client writable event
+  if (sd->next_addr < session->addr_count) {
+    selector_set_interest(key->s, session->client_fd, OP_WRITE);
+    return ST_CONNECT;
+  }
+
+  // No address answered in time: reply TTL expired
+  session->request_status = S5R_TTL_EXPIRED;
+  free(session->addrs);
+  session->addr_count = 0;
+  session->addrs = NULL;
+  return ST_SOCKS_REPLY;
 }

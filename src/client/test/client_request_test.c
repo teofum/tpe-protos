@@ -1,3 +1,4 @@
+#include <arpa/inet.h>
 #include <check.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -8,9 +9,11 @@
 
 #include <client/client.h>
 #include <client/request.h>
+#include <client/state.h>
 #include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/types.h>
+#include <shared/utils.h>
 
 /*
  * The client hardcodes its transport setup (TCP socket to localhost:1081).
@@ -345,18 +348,57 @@ START_TEST(test_get_and_set_config_wire_requests) {
   ck_assert_uint_eq(got, sizeof get_batch_expected);
   ck_assert_mem_eq(received, get_batch_expected, got);
 
-  admin_config_value value = {
-    .key = AC_LOG_PATH, .type = AC_STRING, .value.string = "new.log"
-  };
+  admin_config_value value =
+    {.key = AC_LOG_PATH, .type = AC_STRING, .value.string = "new.log"};
   ck_assert(req_set_config(cli, &value));
   ck_assert(cl_select(cli));
   got = server_drain(received, sizeof received);
   const u8 set_expected[] = {
-    AM_SET_CONFIG, 0, 0, 0, 10,
-    AC_LOG_PATH, AC_STRING, 7, 'n', 'e', 'w', '.', 'l', 'o', 'g'
+    AM_SET_CONFIG,
+    0,
+    0,
+    0,
+    10,
+    AC_LOG_PATH,
+    AC_STRING,
+    7,
+    'n',
+    'e',
+    'w',
+    '.',
+    'l',
+    'o',
+    'g'
   };
   ck_assert_uint_eq(got, sizeof set_expected);
   ck_assert_mem_eq(received, set_expected, got);
+
+  client_destroy(cli);
+}
+END_TEST
+
+START_TEST(test_req_sessions_builds_list_request) {
+  client *cli = client_ready();
+
+  const u64 cursor = 0x0102030405060708ull;
+  ck_assert(req_sessions(cli, cursor));
+
+  ck_assert(cl_select(cli));
+  u8 received[32];
+  usize n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 9);
+  ck_assert_uint_eq(received[0], AM_LIST_SESSION);
+
+  u32 dlen_net;
+  memcpy(&dlen_net, received + 1, sizeof dlen_net);
+  ck_assert_uint_eq(ntohl(dlen_net), 9);
+  ck_assert_uint_eq(received[5], SESSIONS_MAX);
+
+  u64 cursor_net;
+  memcpy(&cursor_net, received + 6, sizeof cursor_net);
+  ck_assert_uint_eq(ntohll(cursor_net), cursor);
+
+  ck_assert(!req_sessions(NULL, 0));
 
   client_destroy(cli);
 }
@@ -368,9 +410,8 @@ START_TEST(test_invalid_config_request_is_not_queued) {
   ck_assert(!req_get_config(cli, 0x01));
   ck_assert(!req_get_config(cli, 0x100));
 
-  admin_config_value value = {
-    .key = AC_LOG_PATH, .type = AC_U32, .value.number = 1
-  };
+  admin_config_value value =
+    {.key = AC_LOG_PATH, .type = AC_U32, .value.number = 1};
   ck_assert(!req_set_config(cli, &value));
   value.key = 0x100;
   value.type = AC_STRING;
@@ -396,11 +437,31 @@ START_TEST(test_batch_set_config_wire_request) {
   u8 received[64];
   usize got = server_drain(received, sizeof received);
   const u8 expected[] = {
-    AM_SET_CONFIG_BATCH, 0, 0, 0, 20,
+    AM_SET_CONFIG_BATCH,
+    0,
+    0,
+    0,
+    20,
     3,
-    AC_RELAY_BUFFER_SIZE, AC_U32, 0, 0, 0x40, 0,
-    AC_LOG_ENABLED, AC_BOOL, 0,
-    AC_LOG_PATH, AC_STRING, 7, 'n', 'e', 'w', '.', 'l', 'o', 'g',
+    AC_RELAY_BUFFER_SIZE,
+    AC_U32,
+    0,
+    0,
+    0x40,
+    0,
+    AC_LOG_ENABLED,
+    AC_BOOL,
+    0,
+    AC_LOG_PATH,
+    AC_STRING,
+    7,
+    'n',
+    'e',
+    'w',
+    '.',
+    'l',
+    'o',
+    'g',
   };
   ck_assert_uint_eq(got, sizeof expected);
   ck_assert_mem_eq(received, expected, got);
@@ -423,6 +484,32 @@ START_TEST(test_batch_set_config_rejects_duplicate_keys) {
 }
 END_TEST
 
+START_TEST(test_req_kill_session_builds_request) {
+  client *cli = client_ready();
+
+  const u64 session_id = 0x0102030405060708ull;
+  ck_assert(req_kill_session(cli, session_id));
+
+  ck_assert(cl_select(cli));
+  u8 received[32];
+  usize n = server_drain(received, sizeof received);
+  ck_assert_uint_eq(n, 5 + 8);
+  ck_assert_uint_eq(received[0], AM_KILL_SESSION);
+
+  u32 dlen_net;
+  memcpy(&dlen_net, received + 1, sizeof dlen_net);
+  ck_assert_uint_eq(ntohl(dlen_net), 8);
+
+  u64 id_net;
+  memcpy(&id_net, received + 5, sizeof id_net);
+  ck_assert_uint_eq(ntohll(id_net), session_id);
+
+  ck_assert(!req_kill_session(NULL, session_id));
+
+  client_destroy(cli);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -439,6 +526,8 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_invalid_config_request_is_not_queued);
   tcase_add_test(tc, test_batch_set_config_wire_request);
   tcase_add_test(tc, test_batch_set_config_rejects_duplicate_keys);
+  tcase_add_test(tc, test_req_sessions_builds_list_request);
+  tcase_add_test(tc, test_req_kill_session_builds_request);
 
   suite_add_tcase(s, tc);
   return s;

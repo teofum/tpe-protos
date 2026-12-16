@@ -40,6 +40,7 @@ typedef struct asd_response asd_response;
 
 struct admin_session {
   i32 client_fd;
+  socks_server *socks;
   buffer in, out;
 
   // USER is invalid for an admin session, so 0x00 here effectively means "not
@@ -64,6 +65,9 @@ struct admin_session {
 /* -- Server API ------------------------------------------------------------ */
 
 admin_server *admin_init(fd_selector s);
+
+/** Attach the SOCKS server whose sessions admin methods expose. */
+void admin_set_socks_server(admin_server *srv, socks_server *socks);
 
 void admin_shutdown(admin_server *srv);
 
