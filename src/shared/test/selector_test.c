@@ -3,6 +3,8 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #define INITIAL_SIZE ((size_t) 1024)
@@ -225,6 +227,67 @@ START_TEST(test_selector_register_at_capacity_boundary) {
 }
 END_TEST
 
+static int read_calls = 0;
+static void read_count_callback(struct selector_key *key) {
+  (void) key;
+  read_calls++;
+}
+
+START_TEST(test_selector_noop_removed_from_epoll) {
+  destroy_count = 0;
+  read_calls = 0;
+  fd_selector s = selector_new(16);
+  ck_assert_ptr_nonnull(s);
+  s->master_t.tv_sec = 0;
+  s->master_t.tv_nsec = 100000000L;
+
+  int sv[2];
+  ck_assert_int_eq(socketpair(AF_UNIX, SOCK_STREAM, 0, sv), 0);
+  const struct fd_handler h = {
+    .handle_read = read_count_callback,
+    .handle_write = NULL,
+    .handle_close = destroy_callback,
+  };
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_register(s, sv[0], &h, OP_NOOP, data_mark)
+  );
+  ck_assert(!s->fds[sv[0]].in_epoll);
+
+  // Cerrar el peer con el fd en OP_NOOP no debe despertar el selector.
+  close(sv[1]);
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  ck_assert_uint_eq(SELECTOR_SUCCESS, selector_select(s));
+  clock_gettime(CLOCK_MONOTONIC, &t1);
+  long long elapsed_ns =
+    (t1.tv_sec - t0.tv_sec) * 1000000000LL + (t1.tv_nsec - t0.tv_nsec);
+  ck_assert(elapsed_ns >= 50000000LL);
+  ck_assert_int_eq(read_calls, 0);
+
+  // Al recuperar interés, el HUP pendiente se despacha como lectura.
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_set_interest(s, sv[0], OP_READ)
+  );
+  ck_assert(s->fds[sv[0]].in_epoll);
+  s->master_t.tv_nsec = 0;
+  ck_assert_uint_eq(SELECTOR_SUCCESS, selector_select(s));
+  ck_assert_int_eq(read_calls, 1);
+
+  // Volver a OP_NOOP lo saca de epoll para no repetir el HUP indefinidamente.
+  ck_assert_uint_eq(
+    SELECTOR_SUCCESS,
+    selector_set_interest(s, sv[0], OP_NOOP)
+  );
+  ck_assert(!s->fds[sv[0]].in_epoll);
+
+  selector_destroy(s);
+  close(sv[0]);
+  ck_assert_uint_eq(1, destroy_count);
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("nio");
   TCase *tc = tcase_create("nio");
@@ -234,6 +297,7 @@ Suite *suite() {
   tcase_add_test(tc, test_ensure_capacity);
   tcase_add_test(tc, test_selector_register_fd);
   tcase_add_test(tc, test_selector_register_at_capacity_boundary);
+  tcase_add_test(tc, test_selector_noop_removed_from_epoll);
   tcase_add_test(tc, test_selector_register_unregister_register);
   suite_add_tcase(s, tc);
 

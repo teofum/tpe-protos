@@ -99,6 +99,7 @@ selector_status selector_close() {
 struct item {
   int fd;
   fd_interest interest;
+  bool in_epoll;
   const fd_handler *handler;
   void *data;
 };
@@ -182,6 +183,7 @@ static size_t next_capacity(const size_t n) {
 
 static inline void item_init(struct item *item) {
   item->fd = FD_UNUSED;
+  item->in_epoll = false;
 }
 
 /**
@@ -210,14 +212,33 @@ static uint32_t interest_to_epoll(fd_interest interest) {
 }
 
 static selector_status
-item_update_epoll(fd_selector s, const struct item *item) {
+item_update_epoll(fd_selector s, struct item *item) {
+  const uint32_t events = interest_to_epoll(item->interest);
+
+  // Los fds en OP_NOOP no deben quedar registrados en epoll: epoll reporta
+  // EPOLLHUP/EPOLLERR aunque la máscara de eventos sea cero, lo que haría
+  // girar selector_select sin despachar nada. select() tampoco los incluía
+  // en sus fd_sets, así que removemos el fd hasta que vuelva a tener interés.
+  if (events == 0) {
+    if (item->in_epoll) {
+      if (
+        -1 == epoll_ctl(s->epfd, EPOLL_CTL_DEL, item->fd, NULL) &&
+        errno != ENOENT && errno != EBADF
+      ) {
+        return SELECTOR_IO;
+      }
+      item->in_epoll = false;
+    }
+    return SELECTOR_SUCCESS;
+  }
+
   struct epoll_event ev = {
-    .events = interest_to_epoll(item->interest),
+    .events = events,
     .data.fd = item->fd,
   };
-  if (-1 == epoll_ctl(s->epfd, EPOLL_CTL_MOD, item->fd, &ev)) {
-    return SELECTOR_IO;
-  }
+  const int op = item->in_epoll ? EPOLL_CTL_MOD : EPOLL_CTL_ADD;
+  if (-1 == epoll_ctl(s->epfd, op, item->fd, &ev)) { return SELECTOR_IO; }
+  item->in_epoll = true;
   return SELECTOR_SUCCESS;
 }
 
@@ -349,13 +370,10 @@ selector_status selector_register(
     item->fd = fd;
     item->handler = handler;
     item->interest = interest;
+    item->in_epoll = false;
     item->data = data;
 
-    struct epoll_event ev = {
-      .events = interest_to_epoll(interest),
-      .data.fd = fd,
-    };
-    if (-1 == epoll_ctl(s->epfd, EPOLL_CTL_ADD, fd, &ev)) {
+    if (SELECTOR_SUCCESS != item_update_epoll(s, item)) {
       memset(item, 0x00, sizeof(*item));
       item_init(item);
       ret = SELECTOR_IO;
@@ -387,6 +405,7 @@ selector_status selector_unregister_fd(fd_selector s, const int fd) {
 
   // Quitar del epoll antes de handle_close: el callback puede cerrar el fd.
   if (
+    item->in_epoll &&
     -1 == epoll_ctl(s->epfd, EPOLL_CTL_DEL, fd, NULL) && errno != ENOENT &&
     errno != EBADF
   ) {
