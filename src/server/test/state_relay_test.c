@@ -289,6 +289,29 @@ START_TEST(test_relay_sniffs_pop3_credentials) {
 }
 END_TEST
 
+#define FAILED_LOGIN "USER bob\r\nPASS wrong\r\n"
+#define RETRIED_LOGIN "USER bob\r\nPASS hunter2\r\n"
+#define TWO_LOGIN_ATTEMPTS 2u
+
+START_TEST(test_relay_logs_every_pop3_login_attempt) {
+  relay_fixture f;
+  fixture_init(&f);
+  f.session.access.requested_port = POP3_PORT;
+  fixture_begin(&f);
+
+  const char *attempts = FAILED_LOGIN RETRIED_LOGIN;
+  fixture_send(f.client_peer, attempts, strlen(attempts));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(logged_pop3_creds, TWO_LOGIN_ATTEMPTS);
+  ck_assert_str_eq(logged_pop3_user, "bob");
+  ck_assert_str_eq(logged_pop3_pass, "hunter2");
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_relay_does_not_sniff_non_pop3_sessions) {
   relay_fixture f;
   fixture_init(&f);
@@ -654,6 +677,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_remote_to_client);
   tcase_add_test(tc, test_relay_directions_stay_independent);
   tcase_add_test(tc, test_relay_sniffs_pop3_credentials);
+  tcase_add_test(tc, test_relay_logs_every_pop3_login_attempt);
   tcase_add_test(tc, test_relay_does_not_sniff_non_pop3_sessions);
   tcase_add_test(tc, test_relay_does_not_sniff_when_dissectors_disabled);
   tcase_add_test(tc, test_relay_counts_bytes_client_to_remote);

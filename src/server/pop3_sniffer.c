@@ -34,10 +34,9 @@ static void _consume_line(pop3_sniffer *sniffer, const char *line) {
   }
 }
 
-void pop3_sniffer_feed(pop3_sniffer *sniffer, const u8 *data, usize len) {
-  if (sniffer->phase == POP3_READY) return;
-
+usize pop3_sniffer_feed(pop3_sniffer *sniffer, const u8 *data, usize len) {
   for (usize i = 0; i < len; i++) {
+    if (sniffer->phase == POP3_READY) return i;
     char c = (char) data[i];
     if (c == '\n') {
       if (!sniffer->line_overflow) {
@@ -46,7 +45,6 @@ void pop3_sniffer_feed(pop3_sniffer *sniffer, const u8 *data, usize len) {
       }
       sniffer->line_len = 0;
       sniffer->line_overflow = false;
-      if (sniffer->phase == POP3_READY) return;
       continue;
     }
     if (c == '\r') continue;
@@ -56,6 +54,7 @@ void pop3_sniffer_feed(pop3_sniffer *sniffer, const u8 *data, usize len) {
     }
     sniffer->line[sniffer->line_len++] = c;
   }
+  return len;
 }
 
 bool pop3_sniffer_ready(const pop3_sniffer *sniffer) {

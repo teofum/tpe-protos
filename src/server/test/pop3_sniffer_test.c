@@ -48,12 +48,28 @@ START_TEST(test_command_without_argument_is_ignored) {
 }
 END_TEST
 
+#define LOGIN_COMMANDS "USER alice\r\nPASS secret\r\n"
+#define NEXT_COMMAND "STAT\r\n"
+
+START_TEST(test_feed_stops_after_completed_pair) {
+  pop3_sniffer sniffer;
+  pop3_sniffer_init(&sniffer);
+  const char *text = LOGIN_COMMANDS NEXT_COMMAND;
+
+  usize consumed = pop3_sniffer_feed(&sniffer, (const u8 *) text, strlen(text));
+
+  ck_assert(pop3_sniffer_ready(&sniffer));
+  ck_assert_uint_eq(consumed, strlen(LOGIN_COMMANDS));
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("pop3_sniffer");
   TCase *tc = tcase_create("pop3_sniffer");
   tcase_add_test(tc, test_user_then_pass_is_captured);
   tcase_add_test(tc, test_commands_split_across_feeds);
   tcase_add_test(tc, test_command_without_argument_is_ignored);
+  tcase_add_test(tc, test_feed_stops_after_completed_pair);
   suite_add_tcase(s, tc);
   return s;
 }
