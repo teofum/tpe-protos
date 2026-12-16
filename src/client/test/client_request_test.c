@@ -381,7 +381,7 @@ START_TEST(test_req_sessions_builds_list_request) {
   client *cli = client_ready();
 
   const u64 cursor = 0x0102030405060708ull;
-  ck_assert(req_sessions(cli, cursor));
+  ck_assert(req_sessions(cli, SESSIONS_MAX, cursor));
 
   ck_assert(cl_select(cli));
   u8 received[32];
@@ -398,7 +398,7 @@ START_TEST(test_req_sessions_builds_list_request) {
   memcpy(&cursor_net, received + 6, sizeof cursor_net);
   ck_assert_uint_eq(ntohll(cursor_net), cursor);
 
-  ck_assert(!req_sessions(NULL, 0));
+  ck_assert(!req_sessions(NULL, SESSIONS_MAX, 0));
 
   client_destroy(cli);
 }

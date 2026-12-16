@@ -1,5 +1,6 @@
 #include <arpa/inet.h>
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -8,6 +9,7 @@
 #include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/circular_buffer.h>
+#include <shared/mem.h>
 #include <shared/utils.h>
 
 #include "response.h"
@@ -101,13 +103,53 @@ static bool _handle_stats(client_response *res, client *cli, cs_client *cs) {
   return true;
 }
 
+static void _config_set_string(cs_config *config, const char *value) {
+  if (!config->log_path.buf) {
+    config->log_path.cap = ADMIN_CONFIG_STRING_MAX;
+    config->log_path.buf = safe_calloc(1, config->log_path.cap + 1);
+  }
+
+  usize len = strlen(value);
+  if (len > config->log_path.cap) len = config->log_path.cap;
+  memcpy(config->log_path.buf, value, len);
+  config->log_path.buf[len] = '\0';
+  config->log_path.len = len;
+  config->log_path.cur = 0;
+}
+
+static void
+_config_apply_value(cs_config *config, const admin_config_value *value) {
+  switch (value->key) {
+  case AC_HANDSHAKE_BUFFER_SIZE:
+    config->handshake_buffer_size.val = value->value.number;
+    break;
+  case AC_RELAY_BUFFER_SIZE:
+    config->relay_buffer_size.val = value->value.number;
+    break;
+  case AC_HANDSHAKE_TIMEOUT_SECONDS:
+    config->handshake_timeout_seconds.val = value->value.number;
+    break;
+  case AC_CONNECT_TIMEOUT_SECONDS:
+    config->connect_timeout_seconds.val = value->value.number;
+    break;
+  case AC_RELAY_TIMEOUT_SECONDS:
+    config->relay_timeout_seconds.val = value->value.number;
+    break;
+  case AC_LOG_ENABLED:
+    config->log_enabled = value->value.boolean;
+    break;
+  case AC_LOG_PATH:
+    _config_set_string(config, value->value.string);
+    break;
+  }
+}
+
 static bool
 _handle_get_config(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   admin_config_value value;
   if (!_res_get_config(res, &value)) return false;
-  cs->last_config_value = value;
-  cs->has_config_value = true;
+  _config_apply_value(&cs->config, &value);
   return true;
 }
 
@@ -116,8 +158,9 @@ _handle_get_config_batch(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   admin_config_value values[ADMIN_CONFIG_KEY_COUNT];
   if (!_res_get_config_batch(res, values)) return false;
-  memcpy(cs->config_snapshot, values, sizeof values);
-  cs->has_config_snapshot = true;
+  for_range(i, 0, ADMIN_CONFIG_KEY_COUNT)
+    _config_apply_value(&cs->config, &values[i]);
+  cs->config.config_fetched = true;
   return true;
 }
 
@@ -125,8 +168,8 @@ static bool
 _handle_set_config(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   if (!_res_set_config(res)) return false;
-  cs->has_config_snapshot = false;
-  cs->config_set_acknowledged = true;
+  cs->config.config_fetched = false;
+  cs->config.config_set_acknowledged = true;
   return true;
 }
 
@@ -134,8 +177,8 @@ static bool
 _handle_set_config_batch(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   if (!_res_set_config_batch(res)) return false;
-  cs->has_config_snapshot = false;
-  cs->config_set_acknowledged = true;
+  cs->config.config_fetched = false;
+  cs->config.config_set_acknowledged = true;
   return true;
 }
 
@@ -292,7 +335,7 @@ _handle_kill_session(client_response *res, client *cli, cs_client *cs) {
   for (usize i = 0; i < cs->sessions.n_records; i++) {
     if (cs->sessions.records[i].session_id == session_id) {
       cs->sessions.records[i].state = SS_KILLED;
-      return false;
+      break;
     }
   }
   return true;
@@ -597,7 +640,12 @@ static response_handler _dispatch[256] = {
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   if (res->method == AM_LOGS) cs->logs.poll_pending = false;
-  cs->error = strdup("Error response from server");
+  const char *status_name = res->status <= AR_BAD_REQUEST
+                              ? admin_status_name[res->status]
+                              : "unknown status";
+  assert(
+    asprintf(&cs->error, "Error response from server: %s", status_name) != -1
+  );
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));
 }

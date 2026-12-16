@@ -113,12 +113,12 @@ bool req_set_config_batch(
   return success;
 }
 
-bool req_sessions(client *cli, u64 cursor) {
+bool req_sessions(client *cli, u8 pmax, u64 cursor) {
   if (!cli) return false;
 
   client_request req;
   u8 *out = _req_init(&req, AM_LIST_SESSION, SESSIONS_REQUEST_SIZE);
-  *out++ = (u8) SESSIONS_MAX;
+  *out++ = pmax > 0 ? pmax : (u8) SESSIONS_MAX;
   u64 cursor_net = htonll(cursor);
   memcpy(out, &cursor_net, sizeof cursor_net);
 

@@ -393,8 +393,9 @@ START_TEST(test_config_response_validation) {
     );
     for (unsigned j = 0; j < 3; j++) ck_assert(cl_select(cli));
     ck_assert(!res_handle_responses(cli, &state));
-    ck_assert(!state.has_config_value);
-    ck_assert(!state.has_config_snapshot);
+    ck_assert(!state.config.config_fetched);
+    ck_assert(!state.config.log_enabled);
+    ck_assert_ptr_null(state.config.log_path.buf);
   }
   client_destroy(cli);
 }
@@ -455,18 +456,22 @@ START_TEST(test_get_config_batch_response_updates_snapshot) {
   response_write(AM_GET_CONFIG_BATCH, AR_SUCCESS, body, sizeof body);
   for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
   ck_assert(res_handle_responses(cli, &state));
-  ck_assert(state.has_config_snapshot);
-  ck_assert_uint_eq(state.config_snapshot[0].key, AC_HANDSHAKE_BUFFER_SIZE);
-  ck_assert_uint_eq(state.config_snapshot[0].value.number, 512);
-  ck_assert_str_eq(
-    state.config_snapshot[ADMIN_CONFIG_KEY_COUNT - 1].value.string,
-    "access.log"
-  );
+  ck_assert(state.config.config_fetched);
+  ck_assert_uint_eq(state.config.handshake_buffer_size.val, 512);
+  ck_assert_uint_eq(state.config.relay_buffer_size.val, 8192);
+  ck_assert_uint_eq(state.config.handshake_timeout_seconds.val, 30);
+  ck_assert_uint_eq(state.config.connect_timeout_seconds.val, 30);
+  ck_assert_uint_eq(state.config.relay_timeout_seconds.val, 120);
+  ck_assert(state.config.log_enabled);
+  ck_assert_uint_eq(state.config.log_path.len, 10);
+  ck_assert_str_eq(state.config.log_path.buf, "access.log");
 
   response_write(AM_SET_CONFIG_BATCH, AR_SUCCESS, NULL, 0);
   for (unsigned i = 0; i < 3; i++) ck_assert(cl_select(cli));
   ck_assert(res_handle_responses(cli, &state));
-  ck_assert(!state.has_config_snapshot);
+  ck_assert(!state.config.config_fetched);
+  ck_assert(state.config.config_set_acknowledged);
+  free(state.config.log_path.buf);
   client_destroy(cli);
 }
 END_TEST
@@ -555,6 +560,19 @@ static void deliver_response(
   response_write(method, status, body, dlen);
   for (unsigned i = 0; i < 4; i++) ck_assert(cl_select(cli));
   ck_assert(res_handle_responses(cli, cs));
+}
+
+// Malformed responses are reported as failures and leave state unchanged.
+static void deliver_malformed_response(
+  client *cli,
+  cs_client *cs,
+  u8 method,
+  const u8 *body,
+  u32 dlen
+) {
+  response_write(method, AR_SUCCESS, body, dlen);
+  for (unsigned i = 0; i < 4; i++) ck_assert(cl_select(cli));
+  ck_assert(!res_handle_responses(cli, cs));
 }
 
 START_TEST(test_handle_list_session_records) {
@@ -657,10 +675,10 @@ START_TEST(test_config_responses_update_client_state) {
   for (unsigned i = 0; i < 5; i++) ck_assert(cl_select(cli));
 
   ck_assert(res_handle_responses(cli, &state));
-  ck_assert(state.has_config_value);
-  ck_assert_uint_eq(state.last_config_value.key, AC_LOG_PATH);
-  ck_assert_str_eq(state.last_config_value.value.string, "new.log");
-  ck_assert(state.config_set_acknowledged);
+  ck_assert_uint_eq(state.config.log_path.len, 7);
+  ck_assert_str_eq(state.config.log_path.buf, "new.log");
+  ck_assert(state.config.config_set_acknowledged);
+  free(state.config.log_path.buf);
 
   client_destroy(cli);
 }
@@ -680,12 +698,12 @@ START_TEST(test_handle_list_session_rejects_malformed) {
   // Invalid state byte in the record.
   body[SESSION_LIST_HEADER_SIZE + 8] = 0x42;
 
-  deliver_response(cli, &cs, AM_LIST_SESSION, AR_SUCCESS, body, body_len);
+  deliver_malformed_response(cli, &cs, AM_LIST_SESSION, body, body_len);
   ck_assert_uint_eq(cs.sessions.n_records, 7);
   ck_assert_uint_eq(cs.sessions.cursor, 99);
 
   // Truncated response leaves state unchanged too.
-  deliver_response(cli, &cs, AM_LIST_SESSION, AR_SUCCESS, body, 4);
+  deliver_malformed_response(cli, &cs, AM_LIST_SESSION, body, 4);
   ck_assert_uint_eq(cs.sessions.n_records, 7);
   ck_assert_uint_eq(cs.sessions.cursor, 99);
 
@@ -715,9 +733,9 @@ START_TEST(test_handle_kill_session_marks_record) {
   deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, sizeof body);
   ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
 
-  // A malformed kill response is ignored.
+  // A malformed kill response fails without marking anything.
   cs.sessions.records[0].state = SS_RELAY;
-  deliver_response(cli, &cs, AM_KILL_SESSION, AR_SUCCESS, body, 4);
+  deliver_malformed_response(cli, &cs, AM_KILL_SESSION, body, 4);
   ck_assert_int_eq(cs.sessions.records[0].state, SS_RELAY);
 
   client_destroy(cli);

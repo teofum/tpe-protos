@@ -63,6 +63,8 @@ typedef enum {
   SS_CLOSING = 0xFF,
   SS_KILLED = 0xFE, // Client-only marker for a successfully killed session
 } cs_session_state;
+extern const char *cs_session_state_name[];
+extern i32 cs_session_state_color[];
 
 typedef struct {
   u64 session_id;
@@ -176,7 +178,30 @@ typedef struct {
   bool poll_pending;
 } cs_logs;
 
+/** Config */
+typedef struct {
+  ui_numbuf handshake_buffer_size;
+  ui_numbuf relay_buffer_size;
+  ui_numbuf handshake_timeout_seconds;
+  ui_numbuf connect_timeout_seconds;
+  ui_numbuf relay_timeout_seconds;
+  bool log_enabled;
+  ui_textbuf log_path;
+
+  bool config_fetched;
+  bool config_set_acknowledged;
+  ui_tabindex ti;
+} cs_config;
+
 /* -- Main state ------------------------------------------------------------ */
+
+typedef enum {
+  P_DASHBOARD,
+  P_SESSIONS,
+  P_USERS,
+  P_CONFIG,
+} cs_ui_panel;
+extern const char *cs_ui_panel_name[];
 
 /**
  * Local client state. Holds UI and interaction state.
@@ -186,13 +211,9 @@ typedef struct cs_client {
   cs_stats stats;
   cs_sessions sessions;
   cs_logs logs;
+  cs_config config;
 
-  admin_config_value last_config_value;
-  bool has_config_value;
-  admin_config_value config_snapshot[ADMIN_CONFIG_KEY_COUNT];
-  bool has_config_snapshot;
-  bool config_set_acknowledged;
-
+  cs_ui_panel active_panel;
   char *error;
   bool exit_requested;
 } cs_client;
@@ -201,5 +222,9 @@ typedef struct cs_client {
 
 cs_client *cs_init();
 void cs_destroy(cs_client *cs);
+
+/* -- Panel state ----------------------------------------------------------- */
+
+void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel);
 
 #endif
