@@ -43,6 +43,16 @@ log_store_status access_log_pop3_cred(
   return LOG_STORE_OK;
 }
 
+// Test double for the config store: lets a test choose whether dissectors run
+// without pulling in the real config store.
+static bool dissectors_on = true;
+
+server_config config_get(void) {
+  server_config cfg = {0};
+  cfg.dissectors_enabled = dissectors_on;
+  return cfg;
+}
+
 /* -- Test doubles ---------------------------------------------------------- */
 
 static fd_handler dummy_handler = {0};
@@ -65,6 +75,7 @@ static void fixture_init(relay_fixture *f) {
   logged_pop3_creds = 0;
   logged_pop3_user[0] = '\0';
   logged_pop3_pass[0] = '\0';
+  dissectors_on = true;
 
   i32 client[2], remote[2];
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, client) == 0);
@@ -281,6 +292,24 @@ END_TEST
 START_TEST(test_relay_does_not_sniff_non_pop3_sessions) {
   relay_fixture f;
   fixture_init(&f);
+  fixture_begin(&f);
+
+  const char *login = "USER bob\r\nPASS hunter2\r\n";
+  fixture_send(f.client_peer, login, strlen(login));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(logged_pop3_creds, 0);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_does_not_sniff_when_dissectors_disabled) {
+  relay_fixture f;
+  fixture_init(&f);
+  dissectors_on = false;
+  f.session.access.requested_port = POP3_PORT;
   fixture_begin(&f);
 
   const char *login = "USER bob\r\nPASS hunter2\r\n";
@@ -583,6 +612,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_directions_stay_independent);
   tcase_add_test(tc, test_relay_sniffs_pop3_credentials);
   tcase_add_test(tc, test_relay_does_not_sniff_non_pop3_sessions);
+  tcase_add_test(tc, test_relay_does_not_sniff_when_dissectors_disabled);
   tcase_add_test(tc, test_relay_counts_bytes_client_to_remote);
   tcase_add_test(tc, test_relay_counts_bytes_remote_to_client);
   tcase_add_test(tc, test_relay_counts_accumulate_across_chunks);
