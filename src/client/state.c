@@ -10,7 +10,7 @@
 #include "state.h"
 
 #define LOGIN_UI_ITEMS 4
-#define CONFIG_UI_ITEMS 5
+#define CONFIG_UI_ITEMS 8
 
 #define STATS_TIMER_DEFAULT 1000
 #define STATS_HISTORY_SIZE 256

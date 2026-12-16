@@ -1,6 +1,7 @@
 #include <curses.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wchar.h>
 
 #include <client/client.h>
@@ -44,7 +45,7 @@ void cui_main(client *cli, cs_client *cs) {
       cui_users();
       break;
     case P_CONFIG:
-      cui_config(cs);
+      cui_config(cli, cs);
       break;
     }
     ui_frame_end();
@@ -395,13 +396,56 @@ void cui_users() {
   ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
 }
 
-void cui_config(cs_client *cs) {
+static usize _config_collect_values(
+  const cs_config *cfg,
+  admin_config_value values[ADMIN_CONFIG_KEY_COUNT]
+) {
+  usize count = 0;
+
+  values[count++] = (admin_config_value){
+    .key = AC_HANDSHAKE_BUFFER_SIZE,
+    .type = AC_U32,
+    .value.number = (u32) cfg->handshake_buffer_size.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_RELAY_BUFFER_SIZE,
+    .type = AC_U32,
+    .value.number = (u32) cfg->relay_buffer_size.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_HANDSHAKE_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->handshake_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_CONNECT_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->connect_timeout_seconds.val,
+  };
+  values[count++] = (admin_config_value){
+    .key = AC_RELAY_TIMEOUT_SECONDS,
+    .type = AC_U32,
+    .value.number = (u32) cfg->relay_timeout_seconds.val,
+  };
+
+  admin_config_value path = {.key = AC_LOG_PATH, .type = AC_STRING};
+  strlcpy(
+    path.value.string,
+    cfg->log_path.buf ? cfg->log_path.buf : "",
+    sizeof path.value.string
+  );
+  values[count++] = path;
+
+  return count;
+}
+
+void cui_config(client *cli, cs_client *cs) {
   cs_config *cfg = &cs->config;
   ui_tabindex *ti = &cfg->ti;
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 23}, "config", (vec2i){2, 1});
+  ui_window((rect){0, 0, 50, 31}, "config", (vec2i){2, 1});
   {
     ui_tabindex_update(ti);
 
@@ -444,6 +488,33 @@ void cui_config(cs_client *cs) {
       &cfg->relay_timeout_seconds,
       ui_tabitem(ti, 4)
     );
+
+    // Leave three rows free for the future log_enabled control.
+    r.y += 6;
+    if (ui_textinput(
+          r,
+          "log path",
+          &cfg->log_path,
+          ui_tabitem(ti, 5)
+        ))
+      ui_tabindex_next(ti);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_END, UI_END);
+    bool apply =
+      ui_button((rect){-1, -1, 12}, "apply", ui_tabitem(ti, 6));
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_START, UI_END);
+    bool reset =
+      ui_button((rect){1, -1, 12}, "reset", ui_tabitem(ti, 7));
+
+    if (apply) {
+      admin_config_value values[ADMIN_CONFIG_KEY_COUNT];
+      usize count = _config_collect_values(cfg, values);
+      req_set_config_batch(cli, values, count);
+    }
+    if (reset) req_get_config_batch(cli);
   }
   ui_frame_end();
 }
