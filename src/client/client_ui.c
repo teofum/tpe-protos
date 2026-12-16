@@ -20,6 +20,11 @@
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
 
+#define CONFIG_WINDOW_WIDTH 60
+#define CONFIG_WINDOW_HEIGHT 23
+#define CONFIG_COLUMN_GAP 2
+#define CONFIG_WINDOW_BORDER_PADDING 6 // 2 * (window border + padding)
+
 /* -- Main entrypoint ------------------------------------------------------- */
 
 void cui_main(client *cli, cs_client *cs) {
@@ -445,11 +450,19 @@ void cui_config(client *cli, cs_client *cs) {
 
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_window((rect){0, 0, 50, 31}, "config", (vec2i){2, 1});
+  ui_window(
+    (rect){0, 0, CONFIG_WINDOW_WIDTH, CONFIG_WINDOW_HEIGHT},
+    "config",
+    (vec2i){2, 1}
+  );
   {
     ui_tabindex_update(ti);
 
-    rect r = {0, 0, 0};
+    i16 inner_w = CONFIG_WINDOW_WIDTH - CONFIG_WINDOW_BORDER_PADDING;
+    i16 col_w = (inner_w - CONFIG_COLUMN_GAP) / 2;
+    i16 right_x = col_w + CONFIG_COLUMN_GAP;
+
+    rect r = {0, 0, col_w, 0};
     ui_numinput(
       r,
       "handshake buffer size",
@@ -457,7 +470,7 @@ void cui_config(client *cli, cs_client *cs) {
       ui_tabitem(ti, 0)
     );
 
-    r.y += 4;
+    r.x = right_x;
     ui_numinput(
       r,
       "relay buffer size",
@@ -465,6 +478,7 @@ void cui_config(client *cli, cs_client *cs) {
       ui_tabitem(ti, 1)
     );
 
+    r.x = 0;
     r.y += 4;
     ui_numinput(
       r,
@@ -473,7 +487,7 @@ void cui_config(client *cli, cs_client *cs) {
       ui_tabitem(ti, 2)
     );
 
-    r.y += 4;
+    r.x = right_x;
     ui_numinput(
       r,
       "connect timeout (s)",
@@ -481,6 +495,7 @@ void cui_config(client *cli, cs_client *cs) {
       ui_tabitem(ti, 3)
     );
 
+    r.x = 0;
     r.y += 4;
     ui_numinput(
       r,
@@ -490,6 +505,8 @@ void cui_config(client *cli, cs_client *cs) {
     );
 
     // Leave three rows free for the future log_enabled control.
+    r.x = 0;
+    r.w = 0;
     r.y += 6;
     if (ui_textinput(
           r,
