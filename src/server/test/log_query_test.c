@@ -20,6 +20,8 @@
 #define NO_RECORDS 0u
 #define SMALL_PAGE_CAPACITY 2u
 #define THIRD_INDEX 2u
+#define SECOND_INDEX 1u
+#define SCAN_ONE_RECORD 1u
 #define REPEATED_SESSION_ID 7u
 #define OTHER_SESSION_ID 8u
 #define SECOND_RUN_ID (LOG_FIRST_RUN_ID + 1)
@@ -329,6 +331,37 @@ START_TEST(test_query_reaches_end_at_range_limit) {
 }
 END_TEST
 
+START_TEST(test_query_stops_after_scan_limit_without_matches) {
+  temp_log_path t = _make_temp_log_path();
+  _write_auth_and_connect_records(t.path);
+  log_reader *reader = log_reader_open(t.path, NULL);
+  log_query_filter filter = {
+    .from_ms = WHOLE_LOG_FROM_MS,
+    .before_ms = WHOLE_LOG_BEFORE_MS,
+    .type_mask = log_query_type_bit(LOG_TYPE_CONNECT),
+    .scan_limit = SCAN_ONE_RECORD,
+  };
+  log_record results[RESULT_CAPACITY];
+  log_query_page page;
+
+  _run_query(
+    reader,
+    &filter,
+    LOG_QUERY_FIRST_CURSOR,
+    results,
+    RESULT_CAPACITY,
+    &page
+  );
+
+  ck_assert_uint_eq(page.count, NO_RECORDS);
+  ck_assert(!page.reached_end);
+  ck_assert_uint_eq(page.next_cursor, SECOND_INDEX);
+
+  log_reader_close(reader);
+  _remove_temp_log_path(&t);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_log_query");
   TCase *tc = tcase_create("log_query");
@@ -340,6 +373,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_query_stops_when_page_is_full);
   tcase_add_test(tc, test_query_resumes_from_cursor_until_end);
   tcase_add_test(tc, test_query_reaches_end_at_range_limit);
+  tcase_add_test(tc, test_query_stops_after_scan_limit_without_matches);
   suite_add_tcase(s, tc);
   return s;
 }
