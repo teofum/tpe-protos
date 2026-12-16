@@ -433,6 +433,11 @@ static usize _config_collect_values(
     .type = AC_U32,
     .value.number = (u32) cfg->relay_timeout_seconds.val,
   };
+  values[count++] = (admin_config_value){
+    .key = AC_LOG_ENABLED,
+    .type = AC_BOOL,
+    .value.boolean = cfg->log_enabled,
+  };
 
   admin_config_value path = {.key = AC_LOG_PATH, .type = AC_STRING};
   strlcpy(

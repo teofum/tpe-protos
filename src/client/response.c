@@ -357,12 +357,11 @@ static response_handler _dispatch[256] = {
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
   (void) cs;
+  const char *status_name = res->status <= AR_BAD_REQUEST
+                              ? admin_status_name[res->status]
+                              : "unknown status";
   assert(
-    asprintf(
-      &cs->error,
-      "Error response from server: %s",
-      admin_status_name[res->status]
-    ) != -1
+    asprintf(&cs->error, "Error response from server: %s", status_name) != -1
   );
   if (res->data) free(res->data);
   memset(res, 0, sizeof(client_response));

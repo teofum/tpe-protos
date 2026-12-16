@@ -82,31 +82,31 @@ static void _init_config(cs_config *config) {
     &config->handshake_buffer_size,
     CONFIG_MIN_BUFFER_SIZE,
     CONFIG_MAX_BUFFER_SIZE,
-    1
+    512
   );
   ui_numbuf_init(
     &config->relay_buffer_size,
     CONFIG_MIN_BUFFER_SIZE,
     CONFIG_MAX_BUFFER_SIZE,
-    1
+    512
   );
   ui_numbuf_init(
     &config->handshake_timeout_seconds,
     CONFIG_MIN_TIMEOUT_SECONDS,
     CONFIG_MAX_TIMEOUT_SECONDS,
-    1
+    5
   );
   ui_numbuf_init(
     &config->connect_timeout_seconds,
     CONFIG_MIN_TIMEOUT_SECONDS,
     CONFIG_MAX_TIMEOUT_SECONDS,
-    1
+    5
   );
   ui_numbuf_init(
     &config->relay_timeout_seconds,
     CONFIG_MIN_TIMEOUT_SECONDS,
     CONFIG_MAX_TIMEOUT_SECONDS,
-    1
+    5
   );
   ui_textbuf_init(&config->log_path, ADMIN_CONFIG_STRING_MAX);
   config->ti = ui_tabindex_create(CONFIG_UI_ITEMS);
