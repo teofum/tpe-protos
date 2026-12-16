@@ -62,9 +62,9 @@ keys match the field names in [config.h](../src/server/config.h); repeatable
 | `admin_port` | `1081` | Admin listening port, 1–65535. |
 | `handshake_buffer_size` | `512` | Bytes per handshake input/output buffer, 512–65536. |
 | `relay_buffer_size` | `8192` | Bytes per relay direction, 512–65536; allocated on demand by the relay helper. |
-| `handshake_timeout_seconds` | `30` | Seconds per SOCKS greeting, authentication, request and reply phase, and for the admin handshake and each admin response, 1–3600. See [Timeouts](#timeouts). |
+| `handshake_timeout_seconds` | `30` | Seconds per SOCKS greeting, authentication, request and reply phase, and for the admin handshake, 1–3600. See [Timeouts](#timeouts). |
 | `connect_timeout_seconds` | `30` | Seconds for DNS resolution and for each outbound connection attempt, 1–3600. |
-| `relay_timeout_seconds` | `120` | Seconds of inactivity, 1–3600: SOCKS relay (restarted on I/O progress in either direction) and admin wait for the next request. |
+| `relay_timeout_seconds` | `120` | Seconds of SOCKS relay inactivity, restarted on I/O progress in either direction, 1–3600. |
 | `log_enabled` | `true` | `true` or `false`. See [access_log.md](access_log.md). |
 | `log_path` | `access.log` | Nonempty path of at most 255 decoded bytes, even when logging is disabled. Logger integration pending. |
 | `user` | None | Repeatable `username:password[:role]` record. Each credential must contain 1–255 decoded bytes. `role` is `USER` (default), `MONITOR` or `ADMIN`. |
@@ -232,8 +232,7 @@ handled at most about one second late.
 | Admin phase | Deadline | On expiry |
 | --- | --- | --- |
 | Handshake and its response | `handshake_timeout_seconds`, from accept | Close |
-| Waiting for a request | `relay_timeout_seconds`, restarted after each response; the whole request must arrive within it | Close |
-| Response | `handshake_timeout_seconds` | Close |
+| Requests and responses | None: an authenticated client may stay connected without sending anything | — |
 
 A timed-out DNS lookup cannot be cancelled: its worker thread finishes in the
 background, owns its result and frees it. Shutdown waits for these workers.
@@ -249,7 +248,7 @@ live settings unchanged.
 | --- | --- |
 | Listening addresses and ports | After `config_finish_startup()`, changing either endpoint returns `CONFIG_STARTUP_ONLY`. Restart with the desired startup settings. |
 | Handshake and relay buffer sizes | Allocations use the current global settings. Existing buffers keep their size and queued data. Relay buffers allocated after an update use the new size, including for sessions accepted earlier. |
-| Timeout settings | Read when a deadline is armed. Deadlines already armed keep their expiry; the next phase, relay progress or admin request uses the new value. |
+| Timeout settings | Read when a deadline is armed. Deadlines already armed keep their expiry; the next phase or relay progress uses the new value. |
 | Log settings | Stored immediately. The access logger reads current settings on every append and reopens the file when the path changes. |
 | Users, passwords and roles | Add, update, and delete through the shared auth store. Changes affect subsequent authentication checks; already authenticated sessions remain connected. |
 

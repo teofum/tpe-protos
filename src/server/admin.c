@@ -30,14 +30,14 @@ typedef enum {
   TP_NONE,      // No timeout in this state
   TP_KEEP,      // Keep the previous state's deadline (same phase)
   TP_HANDSHAKE, // New deadline: handshake_timeout_seconds
-  TP_IDLE,      // New deadline: relay_timeout_seconds (wait for next request)
 } timeout_policy;
 
 static const timeout_policy state_timeouts[N_ADMIN_STATES] = {
   [AS_HANDSHAKE] = TP_KEEP, // Armed in session_new
   [AS_HANDSHAKE_REPLY] = TP_KEEP,
-  [AS_REQUEST] = TP_IDLE, // Re-armed after every response
-  [AS_RESPONSE] = TP_HANDSHAKE,
+  // Once authenticated, a client may stay connected without sending anything
+  [AS_REQUEST] = TP_NONE,
+  [AS_RESPONSE] = TP_NONE,
   [AS_ERROR] = TP_NONE,
   [AS_DONE] = TP_NONE,
 };
@@ -54,9 +54,6 @@ static void session_apply_timeout(admin_session *ses, admin_state st) {
     break;
   case TP_HANDSHAKE:
     ses->deadline = deadline_after(now, cfg.handshake_timeout_seconds);
-    break;
-  case TP_IDLE:
-    ses->deadline = deadline_after(now, cfg.relay_timeout_seconds);
     break;
   }
 }

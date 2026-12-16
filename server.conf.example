@@ -13,8 +13,8 @@ admin_port=1081
 handshake_buffer_size=512
 relay_buffer_size=8192
 
-# Seconds. 1-3600. See doc/configuration.md#timeouts. connect also bounds DNS resolution;
-# relay is inactivity (SOCKS relay and admin wait between requests).
+# Seconds, 1-3600. See doc/configuration.md#timeouts. connect also bounds DNS
+# resolution; relay is SOCKS relay inactivity.
 handshake_timeout_seconds=30
 connect_timeout_seconds=30
 relay_timeout_seconds=120
