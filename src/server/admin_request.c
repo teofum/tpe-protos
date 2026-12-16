@@ -299,6 +299,7 @@ static admin_status _mh_kill_session(admin_session *session) {
 typedef struct {
   admin_logs_request request;
   admin_logs_source source;
+  bool reader_sees_credentials;
 } ar_logs_job;
 
 static admin_status
@@ -307,10 +308,14 @@ _mp_logs(admin_session *session, const u8 *data, u32 data_len) {
   admin_status status = admin_logs_parse_request(data, data_len, &request);
   if (status != AR_SUCCESS) return status;
 
+  auth_role role;
+  if (auth_get_role(session->user, &role) != AUTH_SUCCESS) return AR_SERVFAIL;
+
   ar_logs_job *job = calloc(1, sizeof *job);
   if (!job) return AR_SERVFAIL;
   server_config cfg = config_get();
   job->request = request;
+  job->reader_sees_credentials = role >= ROLE_ADMIN;
   job->source.enabled = cfg.log_enabled;
   strlcpy(job->source.path, cfg.log_path, sizeof job->source.path);
   session->method_context = job;
@@ -322,8 +327,12 @@ static admin_status _mh_logs(admin_session *session) {
   session->method_context = NULL;
 
   admin_logs_response response;
-  admin_status status =
-    admin_logs_respond(&job->request, &job->source, false, &response);
+  admin_status status = admin_logs_respond(
+    &job->request,
+    &job->source,
+    job->reader_sees_credentials,
+    &response
+  );
   free(job);
   session->response_data = response.data;
   session->response_dlen = response.len;
