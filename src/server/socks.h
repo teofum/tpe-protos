@@ -162,6 +162,8 @@ struct socks_session {
   } state_data;
 };
 
+// Kept static inline in the header because state unit tests include their
+// implementation .c files directly and link only shared sources, not socks.c.
 static inline bool session_is_authenticated(const socks_session *session) {
   return session->access.auth_result == AUTH_SUCCESS;
 }
