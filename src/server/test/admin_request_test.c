@@ -115,17 +115,14 @@ static void fixture_init(admin_fixture *f) {
   buffer_inita(&f->session.in, BUFFER_SIZE);
   buffer_inita(&f->session.out, BUFFER_SIZE);
 
+  met_reset();
+  config_init();
   auth_init();
   ck_assert_int_eq(auth_add_user("admin", "passwd", ROLE_ADMIN), AUTH_SUCCESS);
   ck_assert_int_eq(
     auth_add_user("monitor", "passwd", ROLE_MONITOR),
     AUTH_SUCCESS
   );
-  strcpy(f->session.user, "admin");
-
-  met_reset();
-  config_init();
-  auth_init();
   ck_assert_int_eq(
     auth_add_user("test", "password", ROLE_MONITOR),
     AUTH_SUCCESS
@@ -133,7 +130,6 @@ static void fixture_init(admin_fixture *f) {
 }
 
 static void fixture_destroy(admin_fixture *f) {
-  auth_shutdown();
   free(f->session.in.data);
   free(f->session.out.data);
   close(f->key.fd);
@@ -1123,6 +1119,7 @@ START_TEST(test_kill_session_validation_and_dispatch) {
 
   admin_fixture f;
   fixture_init(&f);
+  fixture_admin(&f);
   f.session.socks = _fake_socks_server();
 
   u8 request[16];
