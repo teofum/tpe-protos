@@ -7,6 +7,54 @@
 \tableofcontents
 \pagebreak
 
-aca va el informe
+\section{Descripción del trabajo}
+
+La aplicación principal desarrollada es el servidor de proxy SOCKS5, implementando el protocolo tal como se describe en RFC 1928. El servidor es \textit{single threaded} (con excepción de la resolución DNS, detallada más adelante) y hace uso de \textit{sockets} no bloqueantes para soportar múltiples conexiones simultáneas en un único hilo de ejecución. La librería \texttt{selector} provista por la cátedra fue utilizada con este fin y extendida para soportar algunos de los requisitos específicos de la aplicación.
+
+El servidor maneja sesiones según el protocolo SOCKS5, repitiendo datos entre cliente y destino una vez establecida la conexión hasta que ambos cierren su lado de la conexión (\texttt{EOF}). Además, al mismo tiempo realiza varias tareas de \textit{logging}, registrando los accesos y sesiones junto con algunas métricas de rendimiento. Estos logs y métricas pueden ser consultadas mediante el servidor de monitoreo que forma parte de la misma aplicación, y el cliente de monitoreo desarrollado en conjunto que se conecta al servidor mediante un protocolo definido como parte del trabajo.
+
+\subsection{Servidor SOCKS5}
+
+El servidor SOCKS5 maneja \textbf{sesiones}. Una sesión corresponde a una conexión TCP: el servidor expone un \textit{socket} pasivo para aceptar nuevas conexiones, y cada nueva conexión crea una sesión. Cada sesión tiene como coordinador central una máquina de estados o autómata finito (FSM), cuyos estados representan las distintas etapas en una conexión SOCKS5 tal como las define el RFC 1928, algunas separadas en recibir y responder.
+
+Cada estado cuenta con sus propias estructuras privadas de estado interno, almacenadas en la sesión, y un conjunto de \textit{handlers}, funciones que responden a los distintos eventos de interés para ese estado (entrada y salida, disponibilidad de lectura y escritura, notificaciones de un trabajo asincrónico). Además, la sesión tiene el estado general (\textit{sockets} de cliente y destino, \textit{buffers} de entrada, salida y relay, entre otros) así como información de monitoreo y estado que deba ser compartido entre distintas etapas, ya que no pueden compartir su estado interno.
+
+\subsubsection{Etapas del servidor}
+
+\begin{description}
+  \item[\texttt{HELLO}] todo
+  \item[\texttt{HELLO\_REPLY}] todo
+  \item[\texttt{AUTH}] todo
+  \item[\texttt{AUTH\_REPLY}] todo
+  \item[\texttt{REQUEST}] todo
+  \item[\texttt{RESOLVE}] todo
+  \item[\texttt{CONNECT}] todo
+  \item[\texttt{SOCKS\_REPLY}] todo
+  \item[\texttt{RELAY}] todo
+  \item[\texttt{ERROR}] todo
+  \item[\texttt{DONE}] todo
+\end{description}
+
+\subsection{Servidor de monitoreo (Admin)}
+
+\subsection{Cliente de monitoreo (Admin)}
+
+\section{Problemas encontrados}
+
+\section{Limitaciones de la aplicación}
+
+\section{Posibles extensiones}
+
+\section{Conclusiones}
+
+\section{Ejemplos de prueba}
+
+\section{Guía de instalación}
+
+\section{Instrucciones de configuración}
+
+\section{Ejemplos de configuración}
+
+\section{Documento de diseño}
 
 \end{document}
