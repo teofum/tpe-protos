@@ -80,6 +80,12 @@ static auth_role role_of(const char *username) {
   return role;
 }
 
+/** Check that the last call answered with exactly `expected` as DATA. */
+static void assert_response(const u8 *expected, usize len) {
+  ck_assert_uint_eq(session.response_dlen, len);
+  ck_assert_mem_eq(session.response_data, expected, len);
+}
+
 /* -- LIST USERS ------------------------------------------------------------ */
 
 START_TEST(test_list_users_is_sorted_without_passwords) {
@@ -119,7 +125,9 @@ END_TEST
 START_TEST(test_create_user_adds_user) {
   const u8 data[] = {3, 'b', 'o', 'b', 2, 'p', 'w', ROLE_MONITOR};
   ck_assert_int_eq(call(_mh_create_user, data, sizeof data), AR_SUCCESS);
-  ck_assert_uint_eq(session.response_dlen, 0);
+  // Echo without the password: ULEN | UNAME | ROLE.
+  const u8 echo[] = {3, 'b', 'o', 'b', ROLE_MONITOR};
+  assert_response(echo, sizeof echo);
   ck_assert_int_eq(
     auth_authenticate("bob", "pw", ROLE_USER, NULL),
     AUTH_SUCCESS
@@ -164,6 +172,8 @@ END_TEST
 START_TEST(test_passwd_user_changes_password) {
   const u8 data[] = {3, 'm', 'o', 'n', 3, 'n', 'e', 'w'};
   ck_assert_int_eq(call(_mh_passwd_user, data, sizeof data), AR_SUCCESS);
+  const u8 echo[] = {3, 'm', 'o', 'n'};
+  assert_response(echo, sizeof echo);
   ck_assert_int_eq(
     auth_authenticate("mon", "new", ROLE_USER, NULL),
     AUTH_SUCCESS
@@ -186,6 +196,7 @@ END_TEST
 START_TEST(test_grant_user_changes_role) {
   const u8 data[] = {3, 'm', 'o', 'n', ROLE_ADMIN};
   ck_assert_int_eq(call(_mh_grant_user, data, sizeof data), AR_SUCCESS);
+  assert_response(data, sizeof data); // Same layout as the request
   ck_assert_int_eq(role_of("mon"), ROLE_ADMIN);
 
   const u8 bad_role[] = {3, 'm', 'o', 'n', 0xFF};
@@ -204,6 +215,7 @@ END_TEST
 START_TEST(test_delete_user_removes_user) {
   const u8 data[] = {3, 'm', 'o', 'n'};
   ck_assert_int_eq(call(_mh_delete_user, data, sizeof data), AR_SUCCESS);
+  assert_response(data, sizeof data); // Same layout as the request
   auth_role role;
   ck_assert_int_eq(auth_get_role("mon", &role), AUTH_USER_NOT_FOUND);
 

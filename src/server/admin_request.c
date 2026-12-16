@@ -494,6 +494,37 @@ _read_user_role(const asd_request *request, usize *offset, auth_role *out) {
   return auth_role_is_valid(*out);
 }
 
+// Success DATA for user changes: ULEN | UNAME, followed by ROLE when role is
+// not NULL. Built before the change is applied, so an allocation failure
+// leaves the store untouched.
+static u8 *_user_response(const char *name, const auth_role *role, usize *len) {
+  usize name_len = strlen(name);
+  *len = 1 + name_len + (role != NULL ? 1 : 0);
+  u8 *response = calloc(1, *len);
+  if (response == NULL) return NULL;
+  response[0] = (u8) name_len;
+  memcpy(response + 1, name, name_len);
+  if (role != NULL) response[1 + name_len] = *role;
+  return response;
+}
+
+// Attach the prepared response if the store change succeeded.
+static admin_status _user_change_done(
+  admin_session *session,
+  auth_result result,
+  u8 *response,
+  usize len
+) {
+  if (result != AUTH_SUCCESS) {
+    free(response);
+    return AR_BAD_REQUEST;
+  }
+  session->response_data = response;
+  session->response_dlen = len;
+  return AR_SUCCESS;
+}
+
+
 static admin_status _mh_list_users(admin_session *session) {
   asd_request *request = session->state_data.request;
   if (request->data_len != 0) return AR_BAD_REQUEST;
@@ -542,8 +573,16 @@ static admin_status _mh_create_user(admin_session *session) {
     !_read_user_role(request, &offset, &role) || offset != request->data_len
   )
     return AR_BAD_REQUEST;
-  return auth_add_user(name, password, role) == AUTH_SUCCESS ? AR_SUCCESS
-                                                             : AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, &role, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(
+    session,
+    auth_add_user(name, password, role),
+    response,
+    len
+  );
 }
 
 static admin_status _mh_passwd_user(admin_session *session) {
@@ -556,8 +595,16 @@ static admin_status _mh_passwd_user(admin_session *session) {
     !_read_user_field(request, &offset, password) || offset != request->data_len
   )
     return AR_BAD_REQUEST;
-  return auth_update_password(name, password) == AUTH_SUCCESS ? AR_SUCCESS
-                                                              : AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, NULL, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(
+    session,
+    auth_update_password(name, password),
+    response,
+    len
+  );
 }
 
 static admin_status _mh_grant_user(admin_session *session) {
@@ -572,8 +619,16 @@ static admin_status _mh_grant_user(admin_session *session) {
     return AR_BAD_REQUEST;
   // Nobody can change its own role, so GRANT can't demote last admin.
   if (strcmp(name, session->user) == 0) return AR_BAD_REQUEST;
-  return auth_update_role(name, role) == AUTH_SUCCESS ? AR_SUCCESS
-                                                      : AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, &role, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(
+    session,
+    auth_update_role(name, role),
+    response,
+    len
+  );
 }
 
 static admin_status _mh_delete_user(admin_session *session) {
@@ -583,7 +638,11 @@ static admin_status _mh_delete_user(admin_session *session) {
   if (!_read_user_field(request, &offset, name) || offset != request->data_len)
     return AR_BAD_REQUEST;
   if (strcmp(name, session->user) == 0) return AR_BAD_REQUEST;
-  return auth_delete_user(name) == AUTH_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, NULL, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(session, auth_delete_user(name), response, len);
 }
 
 static ar_method_handler _method_dispatch[256] = {

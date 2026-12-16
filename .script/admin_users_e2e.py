@@ -93,13 +93,13 @@ def run(server):
                         request(monitor, 0x11, field("bob") + field("pw") + b"\x00", 3)
 
                     create = field("bob") + field("secret") + b"\x00"
-                    request(admin, 0x11, create)
+                    request(admin, 0x11, create, expected_data=field("bob") + b"\x00")
                     request(admin, 0x11, create, 5)
                     users.append(("bob", 0))
                     request(admin, 0x10, expected_data=list_body(users))
 
-                    request(admin, 0x12, field("bob") + field("new"))
-                    request(admin, 0x13, field("bob") + b"\x01")
+                    request(admin, 0x12, field("bob") + field("new"), expected_data=field("bob"))
++                   request(admin, 0x13, field("bob") + b"\x01", expected_data=field("bob") + b"\x01")
                     users[-1] = ("bob", 1)
                     with connect_admin(admin_port, "bob", "secret", 2):
                         pass
@@ -114,9 +114,9 @@ def run(server):
 
                     long_name = "u" * 255
                     long_password = "p" * 255
-                    request(admin, 0x11, field(long_name) + field(long_password) + b"\x00")
+                    request(admin, 0x11, field(long_name) + field(long_password) + b"\x00", expected_data=field(long_name) + b"\x00")
                     users.append((long_name, 0))
-                    request(admin, 0x13, field(long_name) + b"\x01")
+                    request(admin, 0x13, field(long_name) + b"\x01", expected_data=field(long_name) + b"\x01")
                     users[-1] = (long_name, 1)
                     with connect_admin(admin_port, long_name, long_password, 0, 1):
                         pass
@@ -125,22 +125,22 @@ def run(server):
                     # Cross the server's 8192-byte output buffer.
                     for index in range(34):
                         name = f"{index:03d}" + "x" * 252
-                        request(admin, 0x11, field(name) + field("p") + b"\x00")
+                        request(admin, 0x11, field(name) + field("p") + b"\x00", expected_data=field(name) + b"\x00")
                         users.append((name, 0))
                     expected = list_body(users)
                     assert len(expected) > 8192
                     request(admin, 0x10, expected_data=expected)
 
-                    request(admin, 0x14, field("bob"))
+                    request(admin, 0x14, field("bob"), expected_data=field("bob"))
                     with connect_admin(admin_port, "bob", "new", 2):
                         pass
                     request(admin, 0x13, field("admin") + b"\x01", 5);
                     request(admin, 0x14, field("admin"), 5)  # own user
                     # Another ADMIN deletes admin; admin's open session loses
                     # access on its next request.
-                    request(admin, 0x11, field("admin2") + field("pass") + b"\x02")
+                    request(admin, 0x11, field("admin2") + field("pass") + b"\x02", expected_data=field("admin2") + b"\x02")
                     with connect_admin(admin_port, "admin2", "pass", 0, 2) as admin2:
-                        request(admin2, 0x14, field("admin"))
+                        request(admin2, 0x14, field("admin"), expected_data=field("admin"))
                     request(admin, 0x10, expected_status=3)
             except Exception:
                 log.seek(0)
