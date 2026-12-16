@@ -107,6 +107,51 @@ START_TEST(test_aborted_without_end_cause_closes_as_io_error) {
 }
 END_TEST
 
+START_TEST(test_killed_session_closes_as_killed_even_after_success) {
+  socks_session session = _session_with_outcome(SES_REPLIED);
+  session.access.end_cause = SES_END_KILLED;
+
+  ck_assert_int_eq(
+    session_close_reason(&session, ST_RELAY, false),
+    LOG_CLOSE_KILLED_BY_ADMIN
+  );
+}
+END_TEST
+
+START_TEST(test_handshake_timeout_closes_as_handshake_timeout) {
+  socks_session session = _session_with_outcome(SES_ABORTED);
+  session.access.end_cause = SES_END_HANDSHAKE_TIMEOUT;
+
+  ck_assert_int_eq(
+    session_close_reason(&session, ST_ERROR, false),
+    LOG_CLOSE_HANDSHAKE_TIMEOUT
+  );
+}
+END_TEST
+
+START_TEST(test_connect_timeout_wins_over_failed_reply) {
+  socks_session session = _session_with_outcome(SES_REPLIED);
+  session.request_status = S5R_TTL_EXPIRED;
+  session.access.end_cause = SES_END_CONNECT_TIMEOUT;
+
+  ck_assert_int_eq(
+    session_close_reason(&session, ST_DONE, false),
+    LOG_CLOSE_CONNECT_TIMEOUT
+  );
+}
+END_TEST
+
+START_TEST(test_relay_timeout_closes_as_relay_idle_timeout) {
+  socks_session session = _session_with_outcome(SES_REPLIED);
+  session.access.end_cause = SES_END_RELAY_TIMEOUT;
+
+  ck_assert_int_eq(
+    session_close_reason(&session, ST_ERROR, false),
+    LOG_CLOSE_RELAY_IDLE_TIMEOUT
+  );
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_session_close");
   TCase *tc = tcase_create("session_close");
@@ -119,6 +164,10 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_error_closes_as_io_error_even_after_eof);
   tcase_add_test(tc, test_aborted_closes_as_marked_end_cause);
   tcase_add_test(tc, test_aborted_without_end_cause_closes_as_io_error);
+  tcase_add_test(tc, test_killed_session_closes_as_killed_even_after_success);
+  tcase_add_test(tc, test_handshake_timeout_closes_as_handshake_timeout);
+  tcase_add_test(tc, test_connect_timeout_wins_over_failed_reply);
+  tcase_add_test(tc, test_relay_timeout_closes_as_relay_idle_timeout);
   suite_add_tcase(s, tc);
   return s;
 }
