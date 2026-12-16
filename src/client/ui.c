@@ -127,9 +127,11 @@ void ui_init() {
   setlocale(LC_ALL, ""); // Enable UTF-8
   (void) initscr();
   (void) nonl();
+  cbreak();
   nodelay(stdscr, true); // Nonblocking input
   keypad(stdscr, true);  // Enable non-char keys
   curs_set(false);       // Hide terminal cursor
+  noecho();              // Disable echo
 
   static i16 rgb_lv[] = {0, 370, 530, 680, 840, 1000};
   static i16 grey_lv[] = {30,  70,  100, 140, 180, 220, 260, 300,
@@ -315,18 +317,19 @@ void ui_frame_end() {
   _frame = container;
 }
 
-void ui_window(rect r, const char *title) {
-  ui_frame_begin(r, UI_FRAME_BORDER, (vec2i){2, 1});
+void ui_window(rect r, const char *title, vec2i padding) {
+  ui_frame_begin(r, UI_FRAME_BORDER, padding);
 
   ui_anchor_next(UI_START, UI_START);
-  rect titlebar = _align_default((rect){-3, -2, r.w + 6, 1});
+  rect titlebar =
+    _align_default((rect){1 - padding.x, -1 - padding.y, r.w + 6, 1});
 
   if (title) {
-    mvaddstr(titlebar.y, titlebar.x + 1, "┐");
-    mvaddstr(titlebar.y, titlebar.x + 2 + strlen(title), "┌");
+    mvaddstr(titlebar.y, titlebar.x, "┐");
+    mvaddstr(titlebar.y, titlebar.x + 1 + strlen(title), "┌");
 
     attr_set(A_BOLD, COLOR_WIN_TITLE, NULL);
-    move(titlebar.y, titlebar.x + 2);
+    move(titlebar.y, titlebar.x + 1);
     printw("%s", title);
   }
 }

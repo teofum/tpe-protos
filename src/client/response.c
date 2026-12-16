@@ -292,7 +292,7 @@ _handle_kill_session(client_response *res, client *cli, cs_client *cs) {
   for (usize i = 0; i < cs->sessions.n_records; i++) {
     if (cs->sessions.records[i].session_id == session_id) {
       cs->sessions.records[i].state = SS_KILLED;
-      return false;
+      break;
     }
   }
   return true;
