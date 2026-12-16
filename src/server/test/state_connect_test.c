@@ -370,6 +370,67 @@ START_TEST(test_connect_retries_after_confirm_failure) {
 }
 END_TEST
 
+START_TEST(test_connect_timeout_tries_next_address) {
+  socks_address good;
+  i32 listener = make_listener(AF_INET, &good);
+  assert(listener != -1);
+
+  connect_fixture f;
+  fixture_init(&f, 2);
+  f.session.addrs[0] = make_closed_ipv4();
+  f.session.addrs[1] = good;
+
+  // First attempt is in flight and asks for a fresh connect deadline
+  socks_state st = fixture_start(&f);
+  ck_assert_int_eq(st, ST_CONNECT);
+  ck_assert_int_ne(f.session.remote_fd, -1);
+  ck_assert(f.session.timeout_restart);
+
+  // Timeout: abort it and stay in CONNECT to try the next address
+  f.session.timeout_restart = false;
+  st = sh_connect_timeout(&f.client_key);
+  ck_assert_int_eq(st, ST_CONNECT);
+  ck_assert_int_eq(f.session.remote_fd, -1);
+  ck_assert_int_eq(f.session.request_status, S5R_SUCCESS);
+
+  // Next client writable event starts the second attempt
+  st = sh_connect_write(&f.client_key);
+  ck_assert_int_eq(st, ST_CONNECT);
+  ck_assert_int_ne(f.session.remote_fd, -1);
+  ck_assert(f.session.timeout_restart);
+
+  st = fixture_confirm(&f);
+  ck_assert_int_eq(st, ST_SOCKS_REPLY);
+  ck_assert_int_eq(f.session.request_status, S5R_SUCCESS);
+
+  fixture_end(&f);
+  close(listener);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_connect_timeout_last_address_replies_ttl_expired) {
+  connect_fixture f;
+  fixture_init(&f, 1);
+  f.session.addrs[0] = make_closed_ipv4();
+
+  socks_state st = fixture_start(&f);
+  ck_assert_int_eq(st, ST_CONNECT);
+  ck_assert_int_ne(f.session.remote_fd, -1);
+
+  // No more addresses: reply 0x06 and drop the address list
+  st = sh_connect_timeout(&f.client_key);
+  ck_assert_int_eq(st, ST_SOCKS_REPLY);
+  ck_assert_int_eq(f.session.request_status, S5R_TTL_EXPIRED);
+  ck_assert_int_eq(f.session.remote_fd, -1);
+  ck_assert_uint_eq(f.session.addr_count, 0);
+  ck_assert_ptr_null(f.session.addrs);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_connect_register_failure_replies_servfail) {
   socks_address target;
   i32 listener = make_listener(AF_INET, &target);
@@ -425,6 +486,21 @@ START_TEST(test_connect_records_address_that_connected) {
 }
 END_TEST
 
+START_TEST(test_connect_end_without_remote_fd_is_safe) {
+  connect_fixture f;
+  fixture_init(&f, 1);
+  f.session.request_status = S5R_SUCCESS;
+  f.session.remote_fd = -1;
+
+  sh_connect_begin(0, &f.client_key);
+  ck_assert_ptr_nonnull(f.session.state_data.connect);
+
+  // Closing/killing while waiting for the client write event must not abort.
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 Suite *suite(void) {
@@ -437,6 +513,9 @@ Suite *suite(void) {
   tcase_add_test(tc, test_connect_retries_after_confirm_failure);
   tcase_add_test(tc, test_connect_register_failure_replies_servfail);
   tcase_add_test(tc, test_connect_records_address_that_connected);
+  tcase_add_test(tc, test_connect_timeout_tries_next_address);
+  tcase_add_test(tc, test_connect_timeout_last_address_replies_ttl_expired);
+  tcase_add_test(tc, test_connect_end_without_remote_fd_is_safe);
   suite_add_tcase(s, tc);
 
   return s;

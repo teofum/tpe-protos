@@ -56,6 +56,11 @@ test:
 e2e:
 	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
 
+# Run server, admin client and random SOCKS traffic in the docker container
+# Locally: make all && .script/stats_demo.sh
+stats:
+	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
+
 build_tests: $(TEST_BINARIES)
 
 all: $(SERVER) $(CLIENT)
@@ -82,6 +87,12 @@ $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
 $(TEST_DIR)/stm_test: $(SRC_DIR)/shared/test/stm_test.c $(SRC_DIR)/shared/stm.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
+
+$(TEST_DIR)/timer_test: $(SRC_DIR)/shared/test/timer_test.c $(SRC_DIR)/shared/timer.c $(SRC_DIR)/shared/time_utils.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
+
+$(TEST_DIR)/time_utils_test: $(SRC_DIR)/shared/test/time_utils_test.c $(SRC_DIR)/shared/time_utils.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
 CONFIG_TEST_HEADERS = $(wildcard $(SRC_DIR)/server/test/*.h)
@@ -113,12 +124,12 @@ $(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args
 # Client request-path tests exercise the public client API. The transport setup
 # is replaced with a socketpair and send() is wrapped to control partial
 # writes, so the test binary links the production client implementation.
-$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SHARED_SOURCES) $(CHECK_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=send -o $@
 
-$(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+$(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/response.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/response.c $(SHARED_SOURCES) $(CHECK_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -o $@
 
 # Server state tests include their implementation .c file (and possibly other
@@ -178,4 +189,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e report watch_report remote
+.PHONY: clean serve connect test e2e stats report watch_report remote

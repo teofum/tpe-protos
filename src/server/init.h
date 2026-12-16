@@ -8,7 +8,8 @@ i32 init_passive(
   const char *addr,
   u16 port,
   fd_selector s,
-  fd_handler *handler
+  fd_handler *handler,
+  void *data
 );
 
 #endif
