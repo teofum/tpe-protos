@@ -22,10 +22,26 @@ START_TEST(test_user_then_pass_is_captured) {
 }
 END_TEST
 
+START_TEST(test_commands_split_across_feeds) {
+  pop3_sniffer sniffer;
+  pop3_sniffer_init(&sniffer);
+
+  feed_str(&sniffer, "US");
+  feed_str(&sniffer, "ER al");
+  feed_str(&sniffer, "ice\r\nPA");
+  feed_str(&sniffer, "SS secret\r\n");
+
+  ck_assert(pop3_sniffer_ready(&sniffer));
+  ck_assert_str_eq(pop3_sniffer_username(&sniffer), "alice");
+  ck_assert_str_eq(pop3_sniffer_password(&sniffer), "secret");
+}
+END_TEST
+
 Suite *suite() {
   Suite *s = suite_create("pop3_sniffer");
   TCase *tc = tcase_create("pop3_sniffer");
   tcase_add_test(tc, test_user_then_pass_is_captured);
+  tcase_add_test(tc, test_commands_split_across_feeds);
   suite_add_tcase(s, tc);
   return s;
 }
