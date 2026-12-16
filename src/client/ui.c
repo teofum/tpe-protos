@@ -195,6 +195,16 @@ void ui_textbuf_init(ui_textbuf *buf, usize cap) {
   buf->len = 0;
 }
 
+void ui_numbuf_init(ui_numbuf *buf, i64 min, i64 max, i64 step) {
+  assert(min <= max);
+  *buf = (ui_numbuf){
+    .min = min,
+    .max = max,
+    .step = step,
+    .val = max(min(0, max), min),
+  };
+}
+
 ui_tabindex ui_tabindex_create(u16 n_items) {
   ui_tabindex ti = {.idx = 0, .n_items = n_items};
   return ti;
@@ -477,7 +487,6 @@ static bool _ui_textinput_impl(
     mvaddch(r.y + 1, r.x + 1 + buf->cur, cur_char == 0 ? ' ' : cur_char);
   }
 
-
   return ret;
 }
 
@@ -487,6 +496,40 @@ bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
 
 bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active) {
   return _ui_textinput_impl(r, label, buf, active, '*');
+}
+
+
+/* -- Numeric Input --------------------------------------------------------- */
+
+bool ui_numinput(rect r, const char *label, ui_numbuf *buf, bool active) {
+  r.h = 3;
+  r = _align_default(r);
+
+  bool ret = false;
+
+  attr_set(A_NORMAL, active ? COLOR_HIGHLIGHT : COLOR_DIM, NULL);
+  _rect(r);
+
+  if (label) {
+    move(r.y, r.x);
+    printw("%s ", label);
+  }
+
+  attr_set(A_NORMAL, COLOR_DEFAULT, NULL);
+  move(r.y + 1, r.x + 1);
+  printw("%ld", buf->val);
+
+  if (active) {
+    if (_char == '-' || _char == KEY_LEFT) {
+      i64 next = buf->val - buf->step;
+      if (buf->val >= next && next >= buf->min) buf->val = next;
+    } else if (_char == '+' || _char == KEY_RIGHT) {
+      i64 next = buf->val + buf->step;
+      if (buf->val <= next && next <= buf->max) buf->val = next;
+    }
+  }
+
+  return ret;
 }
 
 /* -- Histogram ------------------------------------------------------------- */
