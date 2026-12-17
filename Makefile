@@ -62,21 +62,6 @@ test:
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev make build_tests
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev .script/test.sh
 
-# Run the end-to-end server smoke test in the docker container
-# Locally: make all && python3 .script/e2e.py out/server
-e2e:
-	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
-
-admin-config-e2e:
-	docker compose run -q --rm dev bash -c 'make $(SERVER) && python3 .script/admin_config_e2e.py $(SERVER)'
-
-admin-users-e2e:
-	docker compose run -q --rm dev bash -c 'make BUILD_DIR=/tmp/admin-users-build OUT_DIR=/tmp/admin-users-out /tmp/admin-users-out/server && python3 .script/admin_users_e2e.py /tmp/admin-users-out/server'
-# Run server, admin client and random SOCKS traffic in the docker container
-# Locally: make all && .script/stats_demo.sh
-stats:
-	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
-
 tester-short:
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh short'
 
@@ -232,4 +217,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e stats report watch_report remote tester-short tester-ramp tester-persistent tester-combined tester-real-world
+.PHONY: clean serve connect test report watch_report remote tester-short tester-ramp tester-persistent tester-combined tester-real-world
