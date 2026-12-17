@@ -518,13 +518,8 @@ void cui_live_logs(client *cli, cs_client *cs) {
   }
 }
 
-static void _logs_date_row(
-  cs_logs_ui *ui,
-  bool from,
-  i16 y,
-  u16 tab_base,
-  bool active
-) {
+static void
+_logs_date_row(cs_logs_ui *ui, bool from, i16 y, u16 tab_base, bool active) {
   ui_numbuf *year = from ? &ui->from_year : &ui->to_year;
   ui_numbuf *month = from ? &ui->from_month : &ui->to_month;
   ui_numbuf *day = from ? &ui->from_day : &ui->to_day;
@@ -532,53 +527,24 @@ static void _logs_date_row(
   ui_numbuf *minute = from ? &ui->from_minute : &ui->to_minute;
 
   rect r = {0, y, LOGS_YEAR_WIDTH, 0};
-  ui_numinput(
-    r,
-    "year",
-    year,
-    active && ui_tabitem(&ui->ti, tab_base)
-  );
+  ui_numinput(r, "year", year, active && ui_tabitem(&ui->ti, tab_base));
 
   r.x += LOGS_YEAR_WIDTH;
   r.w = LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "mon",
-    month,
-    active && ui_tabitem(&ui->ti, tab_base + 1)
-  );
+  ui_numinput(r, "mon", month, active && ui_tabitem(&ui->ti, tab_base + 1));
 
   r.x += LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "day",
-    day,
-    active && ui_tabitem(&ui->ti, tab_base + 2)
-  );
+  ui_numinput(r, "day", day, active && ui_tabitem(&ui->ti, tab_base + 2));
 
   r.x += LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "hour",
-    hour,
-    active && ui_tabitem(&ui->ti, tab_base + 3)
-  );
+  ui_numinput(r, "hour", hour, active && ui_tabitem(&ui->ti, tab_base + 3));
 
   r.x += LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "min",
-    minute,
-    active && ui_tabitem(&ui->ti, tab_base + 4)
-  );
+  ui_numinput(r, "min", minute, active && ui_tabitem(&ui->ti, tab_base + 4));
 }
 
-static void _logs_fetch_from_start(
-  client *cli,
-  cs_client *cs,
-  cs_logs_ui *ui,
-  u16 pmax
-) {
+static void
+_logs_fetch_from_start(client *cli, cs_client *cs, cs_logs_ui *ui, u16 pmax) {
   cs_log_filter filter;
   cs_logs_ui_build_filter(ui, &filter);
   cs_logs_start_query(cs, &filter);
@@ -592,11 +558,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   bool apply = false;
   bool reset = false;
 
-  ui_window(
-    (rect){0, 0, LOGS_FILTER_WIDTH, 0},
-    "filters",
-    (vec2i){1, 0}
-  );
+  ui_window((rect){0, 0, LOGS_FILTER_WIDTH, 0}, "filters", (vec2i){1, 0});
   {
     ui_tabindex_update(ti);
     cs_logs_ui_update_bounds(ui);
@@ -629,17 +591,20 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
       );
     }
 
-    if (ui_textinput(
-          (rect){0, y},
-          "username",
-          &ui->username,
-          active && ui_tabitem(ti, 17)
-        ))
+    if (
+      ui_textinput(
+        (rect){0, y},
+        "username",
+        &ui->username,
+        active && ui_tabitem(ti, 17)
+      )
+    )
       ui_tabindex_next(ti);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
-    apply = ui_button((rect){-1, -1, 10}, "apply", active && ui_tabitem(ti, 18));
+    apply =
+      ui_button((rect){-1, -1, 10}, "apply", active && ui_tabitem(ti, 18));
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
@@ -648,11 +613,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   ui_frame_end();
 
   u16 pmax = 1;
-  ui_window(
-    (rect){LOGS_FILTER_WIDTH, 0, 0, 0},
-    "server log",
-    (vec2i){1, 0}
-  );
+  ui_window((rect){LOGS_FILTER_WIDTH, 0, 0, 0}, "server log", (vec2i){1, 0});
   {
     ui_anchor(UI_END, UI_START);
     ui_color_next(COLOR_WIN_BORDER);
@@ -799,9 +760,7 @@ static void _users_open_dialog(
   cs_users_ui *ui = &cs->users_ui;
   ui->dialog = dialog;
   ui->target[0] = '\0';
-  if (target) {
-    strlcpy(ui->target, target->username, sizeof ui->target);
-  }
+  if (target) { strlcpy(ui->target, target->username, sizeof ui->target); }
 
   switch (dialog) {
   case CS_USER_DIALOG_NEW:
@@ -850,8 +809,11 @@ static void _users_dialog_buttons(
 ) {
   ui_anchor_next(UI_CENTER, UI_END);
   ui_origin_next(UI_END, UI_END);
-  *cancel =
-    ui_button((rect){-1, -1, 10}, "cancel", active && ui_tabitem(ti, cancel_idx));
+  *cancel = ui_button(
+    (rect){-1, -1, 10},
+    "cancel",
+    active && ui_tabitem(ti, cancel_idx)
+  );
 
   ui_anchor_next(UI_CENTER, UI_END);
   ui_origin_next(UI_START, UI_END);
@@ -903,90 +865,56 @@ static void _users_draw_dialog(client *cli, cs_client *cs, bool active) {
   switch (dialog) {
   case CS_USER_DIALOG_NEW: {
     i16 y = 0;
-    if (ui_textinput(
-          (rect){0, y},
-          "username",
-          &ui->username,
-          active && ui_tabitem(ti, 0)
-        ))
+    if (
+      ui_textinput(
+        (rect){0, y},
+        "username",
+        &ui->username,
+        active && ui_tabitem(ti, 0)
+      )
+    )
       ui_tabindex_next(ti);
 
     y += 4;
-    if (ui_maskedinput(
-          (rect){0, y},
-          "password",
-          &ui->password,
-          active && ui_tabitem(ti, 1)
-        ))
+    if (
+      ui_maskedinput(
+        (rect){0, y},
+        "password",
+        &ui->password,
+        active && ui_tabitem(ti, 1)
+      )
+    )
       ui_tabindex_next(ti);
 
     y += 4;
-    _users_role_checkbox(
-      ui,
-      ROLE_USER,
-      0,
-      y,
-      active && ui_tabitem(ti, 2)
-    );
-    _users_role_checkbox(
-      ui,
-      ROLE_MONITOR,
-      9,
-      y,
-      active && ui_tabitem(ti, 3)
-    );
-    _users_role_checkbox(
-      ui,
-      ROLE_ADMIN,
-      20,
-      y,
-      active && ui_tabitem(ti, 4)
-    );
+    _users_role_checkbox(ui, ROLE_USER, 0, y, active && ui_tabitem(ti, 2));
+    _users_role_checkbox(ui, ROLE_MONITOR, 9, y, active && ui_tabitem(ti, 3));
+    _users_role_checkbox(ui, ROLE_ADMIN, 20, y, active && ui_tabitem(ti, 4));
     _users_dialog_buttons(ti, active, 5, 6, "ok", &cancel, &confirm);
     break;
   }
   case CS_USER_DIALOG_PASSWD:
-    if (ui_maskedinput(
-          (rect){0, 0},
-          "new password",
-          &ui->password,
-          active && ui_tabitem(ti, 0)
-        ))
+    if (
+      ui_maskedinput(
+        (rect){0, 0},
+        "new password",
+        &ui->password,
+        active && ui_tabitem(ti, 0)
+      )
+    )
       ui_tabindex_next(ti);
     _users_dialog_buttons(ti, active, 1, 2, "ok", &cancel, &confirm);
     break;
   case CS_USER_DIALOG_ROLE:
-    _users_role_checkbox(
-      ui,
-      ROLE_USER,
-      0,
-      0,
-      active && ui_tabitem(ti, 0)
-    );
-    _users_role_checkbox(
-      ui,
-      ROLE_MONITOR,
-      9,
-      0,
-      active && ui_tabitem(ti, 1)
-    );
-    _users_role_checkbox(
-      ui,
-      ROLE_ADMIN,
-      20,
-      0,
-      active && ui_tabitem(ti, 2)
-    );
+    _users_role_checkbox(ui, ROLE_USER, 0, 0, active && ui_tabitem(ti, 0));
+    _users_role_checkbox(ui, ROLE_MONITOR, 9, 0, active && ui_tabitem(ti, 1));
+    _users_role_checkbox(ui, ROLE_ADMIN, 20, 0, active && ui_tabitem(ti, 2));
     _users_dialog_buttons(ti, active, 3, 4, "ok", &cancel, &confirm);
     break;
   case CS_USER_DIALOG_DELETE: {
     vec2i avail = ui_avail((vec2i){0, 0});
     ui_color_next(RGB(5, 2, 2));
-    ui_text_wrap(
-      (rect){0, 0, avail.x, 3},
-      "Delete user \"%s\"?",
-      ui->target
-    );
+    ui_text_wrap((rect){0, 0, avail.x, 3}, "Delete user \"%s\"?", ui->target);
     _users_dialog_buttons(ti, active, 0, 1, "delete", &cancel, &confirm);
     break;
   }
@@ -1034,12 +962,11 @@ static void _users_draw_hints(bool is_admin, bool self) {
   hints[n_hints++] = (typeof(hints[0])){'p', "passwd"};
   if (!self) {
     hints[n_hints++] = (typeof(hints[0])){'r', "role"};
-    hints[n_hints++] = (typeof(hints[0])){'x', "delete"};
+    hints[n_hints++] = (typeof(hints[0])){'x', " delete"};
   }
 
   i16 total = (i16) (n_hints - 1);
-  for (usize i = 0; i < n_hints; i++)
-    total += (i16) strlen(hints[i].label) + 2;
+  for (usize i = 0; i < n_hints; i++) total += (i16) strlen(hints[i].label) + 2;
 
   i16 x = -(total - 1);
   ui_anchor(UI_END, UI_START);
@@ -1064,7 +991,8 @@ void cui_users(client *cli, cs_client *cs, bool active) {
   if (count > 0xFFFF) count = 0xFFFF;
   if ((usize) ui->ti.n_items != count) {
     ui->ti.n_items = (u16) count;
-    if (ui->ti.idx >= ui->ti.n_items) ui->ti.idx = count ? (u16) (count - 1) : 0;
+    if (ui->ti.idx >= ui->ti.n_items)
+      ui->ti.idx = count ? (u16) (count - 1) : 0;
   }
 
   if (active && ui->dialog == CS_USER_DIALOG_NONE && ui->ti.n_items > 0) {
@@ -1139,8 +1067,7 @@ void cui_users(client *cli, cs_client *cs, bool active) {
       }
     }
 
-    if (ui->dialog != CS_USER_DIALOG_NONE)
-      _users_draw_dialog(cli, cs, active);
+    if (ui->dialog != CS_USER_DIALOG_NONE) _users_draw_dialog(cli, cs, active);
   }
   ui_frame_end();
 }
