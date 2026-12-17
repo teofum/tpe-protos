@@ -236,7 +236,7 @@ proceso escuchando. El \texttt{connect()} no bloqueante falla con
 
 Para probar el rendimiento del servidor se desarrolló una tercera aplicación \textit{tester}, con la función de correr diferentes cargas contra el servidor y utilizar el mismo protocolo de monitoreo para obtener las métricas que el seridor registra. Esta aplicación guarda sus resultados en archivos CSV. Los datos fueron procesados con asistencia de LLMs para generar scripts sencillos en \textit{python} que grafiquen los datos obtenidos con tal de exponer varios puntos clave sobre el rendimiento del servidor.
 
-\subsubsection{Implementación de la aplicación \textit{tester}}
+\subsubsection{Implementación de la aplicación \textit{tester}}\label{subsub:tester-impl}
 
 La aplicación de prueba cuenta con varios componentes:
 \begin{itemize}
@@ -461,11 +461,13 @@ El proyecto genera dos ejecutables: \texttt{out/server} atiende SOCKS5 y monitor
 \subsection{Organización de componentes}
 
 \begin{description}
-  \item[Infraestructura compartida] \texttt{src/shared} contiene el selector, los buffers, la máquina de estados y las funciones para direcciones y mensajes. Servidor y cliente reutilizan ese código, cada uno con sus propias sesiones y selector.
+  \item[Infraestructura compartida] \texttt{src/shared} contiene el selector, los buffers, la máquina de estados y las funciones para direcciones y mensajes. Servidor, cliente y tester reutilizan ese código, cada uno con sus propias sesiones y selector.
   \item[Proxy SOCKS5] \texttt{src/server/socks.c} acepta clientes y administra las sesiones. Los archivos \texttt{state\_*.c} implementan negociación, autenticación, pedido, resolución, conexión y retransmisión. Cada sesión posee sus sockets y buffers.
   \item[Monitoreo] \texttt{src/server/admin.c} acepta conexiones de monitoreo y despacha pedidos a los módulos de métricas, registros, configuración, usuarios y sesiones SOCKS5. Cada operación comprueba el rol vigente.
   \item[Configuración, métricas y registros] \texttt{config.c} y \texttt{auth\_store.c} conservan valores y cuentas; \texttt{metrics\_store.c} acumula contadores. \texttt{access\_log.c} y \texttt{log\_store.c} escriben eventos, que \texttt{log\_query.c} permite consultar.
-  \item[Cliente] \texttt{src/client} separa el transporte y las respuestas de la interfaz \texttt{ncurses}. Encola pedidos, recibe respuestas y consulta periódicamente las métricas del tablero.
+  \item[Cliente/Backend] \texttt{src/client\_shared} contiene el transporte, implementación de cliente del protocolo de monitoreo, serialización de requests y deserialización de respuestas. Encola pedidos, recibe respuestas y define estructuras para las respuestas deserializadas.
+  \item[Cliente/Frontend] \texttt{src/client} implementa la interfaz TUI del cliente de monitoreo, utilizando el backend, presenta pantallas para consultar logs, sesiones y administrar usuarios, y consulta periódicamente las métricas del dashboard principal y los últimos logs.
+  \item[Tester] \texttt{src/tester} implementa el programa de pruebas de rendimiento, utilizando el backend del cliente de monitoreo. Su implementación se describe en detalle en \autoref{subsub:tester-impl};
 \end{description}
 
 \subsection{Sesiones, concurrencia y cierre}
