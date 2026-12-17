@@ -24,3 +24,4 @@ server.conf
 out/
 build/
 access.log
+valgrind-*.log

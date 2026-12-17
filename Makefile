@@ -61,6 +61,12 @@ admin-config-e2e:
 
 admin-users-e2e:
 	docker compose run -q --rm dev bash -c 'make BUILD_DIR=/tmp/admin-users-build OUT_DIR=/tmp/admin-users-out /tmp/admin-users-out/server && python3 .script/admin_users_e2e.py /tmp/admin-users-out/server'
+# Run the automated valgrind drivers in the docker container.
+# Reports are written to valgrind-server.log and valgrind-client.log.
+VG_GCCFLAGS = -std=gnu11 -Wall -Wno-missing-braces -Werror -g -O0
+valgrind:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make clean && make all GCCFLAGS="$(VG_GCCFLAGS)" && .script/valgrind_test.sh'
+
 # Run server, admin client and random SOCKS traffic in the docker container
 # Locally: make all && .script/stats_demo.sh
 stats:
@@ -197,4 +203,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e stats report watch_report remote
+.PHONY: clean serve connect test e2e stats valgrind report watch_report remote
