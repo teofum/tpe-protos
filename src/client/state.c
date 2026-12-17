@@ -301,19 +301,20 @@ void cs_logs_ui_build_filter(
 void cs_logs_rewind_query(cs_client *cs) {
   if (!cs) return;
 
-  cs_logs *logs = &cs->logs;
+  cs_logs *logs = &cs->query_logs;
   logs->n_records = 0;
   logs->cursor = 0;
   logs->reached_end = false;
   logs->loaded = false;
   logs->fill_mode = CS_LOGS_FILL_REPLACE;
+  logs->generation++;
 }
 
 void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter) {
   if (!cs || !filter) return;
 
   cs_logs_rewind_query(cs);
-  cs->logs.filter = *filter;
+  cs->query_logs.filter = *filter;
 }
 
 void cs_logs_start_live(
@@ -323,38 +324,43 @@ void cs_logs_start_live(
 ) {
   if (!cs || !filter) return;
 
-  cs_logs *logs = &cs->logs;
+  cs_logs *logs = &cs->live_logs;
   logs->n_records = 0;
   logs->cursor = 0;
   logs->reached_end = false;
   logs->loaded = false;
-  logs->poll_pending = false;
   logs->fill_mode = CS_LOGS_FILL_PREPEND;
   logs->filter = *filter;
   timer_init(&logs->timer, interval_ms, TIMER_ENABLED);
+  logs->generation++;
 }
 
 void cs_logs_stop_live(cs_client *cs) {
   if (!cs) return;
-  timer_set_mode(&cs->logs.timer, TIMER_DISABLED);
+  timer_set_mode(&cs->live_logs.timer, TIMER_DISABLED);
 }
 
 void cs_logs_reset_live(cs_client *cs) {
   if (!cs) return;
 
-  cs_logs *logs = &cs->logs;
+  cs_logs *logs = &cs->live_logs;
   logs->n_records = 0;
   logs->cursor = 0;
   logs->reached_end = false;
   logs->loaded = false;
   logs->filter.from_ms = timespec_to_ms(get_wall_time());
+  logs->generation++;
 }
 
 void cs_logs_toggle_live(cs_client *cs) {
   if (!cs) return;
 
-  timer *t = &cs->logs.timer;
+  timer *t = &cs->live_logs.timer;
   timer_set_mode(t, t->mode == TIMER_DISABLED ? TIMER_ENABLED : TIMER_DISABLED);
+}
+
+bool cs_logs_busy(const cs_client *cs) {
+  return cs && cs->logs_pending != CS_LOGS_CTX_NONE;
 }
 
 u16 cs_logs_pmax(void) {
@@ -419,7 +425,8 @@ void cs_destroy(cs_client *cs) {
 
   _destroy_login(&cs->login);
   _destroy_stats(&cs->stats);
-  _destroy_logs(&cs->logs);
+  _destroy_logs(&cs->live_logs);
+  _destroy_logs(&cs->query_logs);
   _destroy_logs_ui(&cs->logs_ui);
   _destroy_config(&cs->config);
 
@@ -455,7 +462,6 @@ static void _sessions_enter(client *cli, cs_client *cs) {
 static void _logs_enter(client *cli, cs_client *cs) {
   (void) cli;
   cs_logs_rewind_query(cs);
-  cs->logs.poll_pending = false;
 }
 
 static void _logs_leave(client *cli, cs_client *cs) {
@@ -532,9 +538,13 @@ void cs_reset(cs_client *cs, client *cli) {
   _init_login(&cs->login);
   _init_stats(&cs->stats);
   _init_sessions(&cs->sessions);
-  _init_logs(&cs->logs);
+  _init_logs(&cs->live_logs);
+  _init_logs(&cs->query_logs);
   _init_logs_ui(&cs->logs_ui);
   _init_config(&cs->config);
+  cs->logs_pending = CS_LOGS_CTX_NONE;
+  cs->logs_pending_fill_mode = CS_LOGS_FILL_REPLACE;
+  cs->logs_pending_generation = 0;
 
   cs->active_panel = P_DASHBOARD;
   _panel_enter(cli, cs);

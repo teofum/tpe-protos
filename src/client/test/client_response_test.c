@@ -973,6 +973,10 @@ static bool deliver_logs_body(
   const u8 *body,
   u32 len
 ) {
+  cs->logs_pending = CS_LOGS_CTX_QUERY;
+  cs->logs_pending_fill_mode = cs->query_logs.fill_mode;
+  cs->logs_pending_generation = cs->query_logs.generation;
+  cs->query_logs.poll_pending = true;
   response_write(AM_LOGS, AR_SUCCESS, body, len);
   for (unsigned i = 0; i < 4; i++) ck_assert(cl_select(cli));
   return res_handle_responses(cli, cs);
@@ -995,7 +999,7 @@ static usize append_simple_auth(
 START_TEST(test_handle_logs_parses_records_newest_first) {
   client *cli = client_ready();
   cs_client cs = {0};
-  cs.logs.poll_pending = true;
+  cs.query_logs.poll_pending = true;
 
   const u8 client_v4[4] = {127, 0, 0, 1};
   const u8 client_v6[16] = {0, 0, 0, 0, 0, 0, 0, 0,
@@ -1054,13 +1058,13 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
   );
   ck_assert(deliver_logs_body(cli, &cs, body, body_len));
 
-  ck_assert(!cs.logs.poll_pending);
-  ck_assert_uint_eq(cs.logs.n_records, 3);
-  ck_assert_uint_eq(cs.logs.cursor, 77);
-  ck_assert(cs.logs.reached_end);
-  ck_assert(cs.logs.loaded);
+  ck_assert(!cs.query_logs.poll_pending);
+  ck_assert_uint_eq(cs.query_logs.n_records, 3);
+  ck_assert_uint_eq(cs.query_logs.cursor, 77);
+  ck_assert(cs.query_logs.reached_end);
+  ck_assert(cs.query_logs.loaded);
 
-  cs_log_record *newest = &cs.logs.records[0];
+  cs_log_record *newest = &cs.query_logs.records[0];
   ck_assert_uint_eq(newest->timestamp_ms, 300);
   ck_assert_int_eq(newest->type, LOG_TYPE_CLOSE);
   ck_assert_uint_eq(newest->session_id, 4);
@@ -1076,7 +1080,7 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
   ck_assert_uint_eq(newest->close.bytes_r2c, 222);
   ck_assert_uint_eq(newest->close.duration_ms, 333);
 
-  cs_log_record *middle = &cs.logs.records[1];
+  cs_log_record *middle = &cs.query_logs.records[1];
   ck_assert_uint_eq(middle->timestamp_ms, 200);
   ck_assert_int_eq(middle->type, LOG_TYPE_CONNECT);
   ck_assert_uint_eq(middle->run_id, 7);
@@ -1090,7 +1094,7 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
   ck_assert_str_eq(middle->connect.connected.addr, "10.0.0.1");
   ck_assert_uint_eq(middle->connect.connected.port, 8080);
 
-  cs_log_record *oldest = &cs.logs.records[2];
+  cs_log_record *oldest = &cs.query_logs.records[2];
   ck_assert_uint_eq(oldest->timestamp_ms, 100);
   ck_assert_int_eq(oldest->type, LOG_TYPE_AUTH);
   ck_assert_uint_eq(oldest->session_id, 1);
@@ -1117,44 +1121,44 @@ START_TEST(test_logs_fill_modes_and_capacity) {
   u32 len = (u32)
     build_logs_body(body, 12, 0, 3, records, (usize) (rp - records));
   ck_assert(deliver_logs_body(cli, &cs, body, len));
-  ck_assert_uint_eq(cs.logs.n_records, 3);
-  ck_assert_uint_eq(cs.logs.records[0].timestamp_ms, 30);
-  ck_assert_uint_eq(cs.logs.records[1].timestamp_ms, 20);
-  ck_assert_uint_eq(cs.logs.records[2].timestamp_ms, 10);
-  ck_assert_uint_eq(cs.logs.cursor, 12);
-  ck_assert(!cs.logs.reached_end);
+  ck_assert_uint_eq(cs.query_logs.n_records, 3);
+  ck_assert_uint_eq(cs.query_logs.records[0].timestamp_ms, 30);
+  ck_assert_uint_eq(cs.query_logs.records[1].timestamp_ms, 20);
+  ck_assert_uint_eq(cs.query_logs.records[2].timestamp_ms, 10);
+  ck_assert_uint_eq(cs.query_logs.cursor, 12);
+  ck_assert(!cs.query_logs.reached_end);
 
   // Prepend newer records, keeping older ones after them.
-  cs.logs.fill_mode = CS_LOGS_FILL_PREPEND;
+  cs.query_logs.fill_mode = CS_LOGS_FILL_PREPEND;
   rp = records;
   rp += append_simple_auth(rp, 1, 4, 40);
   rp += append_simple_auth(rp, 1, 5, 50);
   len = (u32)
     build_logs_body(body, 14, 1, 2, records, (usize) (rp - records));
   ck_assert(deliver_logs_body(cli, &cs, body, len));
-  ck_assert_uint_eq(cs.logs.n_records, 5);
-  ck_assert_uint_eq(cs.logs.records[0].timestamp_ms, 50);
-  ck_assert_uint_eq(cs.logs.records[1].timestamp_ms, 40);
-  ck_assert_uint_eq(cs.logs.records[2].timestamp_ms, 30);
-  ck_assert_uint_eq(cs.logs.records[4].timestamp_ms, 10);
-  ck_assert_uint_eq(cs.logs.cursor, 14);
-  ck_assert(cs.logs.reached_end);
+  ck_assert_uint_eq(cs.query_logs.n_records, 5);
+  ck_assert_uint_eq(cs.query_logs.records[0].timestamp_ms, 50);
+  ck_assert_uint_eq(cs.query_logs.records[1].timestamp_ms, 40);
+  ck_assert_uint_eq(cs.query_logs.records[2].timestamp_ms, 30);
+  ck_assert_uint_eq(cs.query_logs.records[4].timestamp_ms, 10);
+  ck_assert_uint_eq(cs.query_logs.cursor, 14);
+  ck_assert(cs.query_logs.reached_end);
 
   // Append older records in descending order after existing ones.
-  cs.logs.fill_mode = CS_LOGS_FILL_APPEND;
+  cs.query_logs.fill_mode = CS_LOGS_FILL_APPEND;
   rp = records;
   rp += append_simple_auth(rp, 1, 6, 1);
   rp += append_simple_auth(rp, 1, 7, 2);
   len = (u32)
     build_logs_body(body, 2, 1, 2, records, (usize) (rp - records));
   ck_assert(deliver_logs_body(cli, &cs, body, len));
-  ck_assert_uint_eq(cs.logs.n_records, 7);
-  ck_assert_uint_eq(cs.logs.records[5].timestamp_ms, 2);
-  ck_assert_uint_eq(cs.logs.records[6].timestamp_ms, 1);
+  ck_assert_uint_eq(cs.query_logs.n_records, 7);
+  ck_assert_uint_eq(cs.query_logs.records[5].timestamp_ms, 2);
+  ck_assert_uint_eq(cs.query_logs.records[6].timestamp_ms, 1);
 
   // Prepending past capacity shifts out the oldest records.
-  cs.logs.n_records = 0;
-  cs.logs.fill_mode = CS_LOGS_FILL_PREPEND;
+  cs.query_logs.n_records = 0;
+  cs.query_logs.fill_mode = CS_LOGS_FILL_PREPEND;
   rp = records;
   for (u64 i = 1; i <= 40; i++) {
     rp += append_simple_auth(rp, 1, i, i);
@@ -1162,7 +1166,7 @@ START_TEST(test_logs_fill_modes_and_capacity) {
   len = (u32)
     build_logs_body(body, 40, 1, 40, records, (usize) (rp - records));
   ck_assert(deliver_logs_body(cli, &cs, body, len));
-  ck_assert_uint_eq(cs.logs.n_records, 40);
+  ck_assert_uint_eq(cs.query_logs.n_records, 40);
 
   rp = records;
   for (u64 i = 41; i <= 70; i++) {
@@ -1171,9 +1175,9 @@ START_TEST(test_logs_fill_modes_and_capacity) {
   len = (u32)
     build_logs_body(body, 70, 1, 30, records, (usize) (rp - records));
   ck_assert(deliver_logs_body(cli, &cs, body, len));
-  ck_assert_uint_eq(cs.logs.n_records, LOGS_MAX);
-  ck_assert_uint_eq(cs.logs.records[0].timestamp_ms, 70);
-  ck_assert_uint_eq(cs.logs.records[LOGS_MAX - 1].timestamp_ms, 7);
+  ck_assert_uint_eq(cs.query_logs.n_records, LOGS_MAX);
+  ck_assert_uint_eq(cs.query_logs.records[0].timestamp_ms, 70);
+  ck_assert_uint_eq(cs.query_logs.records[LOGS_MAX - 1].timestamp_ms, 7);
 
   client_destroy(cli);
 }
@@ -1182,11 +1186,11 @@ END_TEST
 START_TEST(test_handle_logs_rejects_malformed) {
   client *cli = client_ready();
   cs_client cs = {0};
-  cs.logs.n_records = 1;
-  cs.logs.records[0].timestamp_ms = 99;
-  cs.logs.cursor = 123;
-  cs.logs.reached_end = true;
-  cs.logs.loaded = true;
+  cs.query_logs.n_records = 1;
+  cs.query_logs.records[0].timestamp_ms = 99;
+  cs.query_logs.cursor = 123;
+  cs.query_logs.reached_end = true;
+  cs.query_logs.loaded = true;
 
   u8 body[128];
   u8 records[128];
@@ -1236,11 +1240,11 @@ START_TEST(test_handle_logs_rejects_malformed) {
   ck_assert(!deliver_logs_body(cli, &cs, body, 11 + rec1 + 1));
 
   // State must remain untouched by all malformed responses.
-  ck_assert_uint_eq(cs.logs.n_records, 1);
-  ck_assert_uint_eq(cs.logs.records[0].timestamp_ms, 99);
-  ck_assert_uint_eq(cs.logs.cursor, 123);
-  ck_assert(cs.logs.reached_end);
-  ck_assert(cs.logs.loaded);
+  ck_assert_uint_eq(cs.query_logs.n_records, 1);
+  ck_assert_uint_eq(cs.query_logs.records[0].timestamp_ms, 99);
+  ck_assert_uint_eq(cs.query_logs.cursor, 123);
+  ck_assert(cs.query_logs.reached_end);
+  ck_assert(cs.query_logs.loaded);
 
   client_destroy(cli);
 }
