@@ -13,7 +13,7 @@ make         # compila dentro del contenedor Docker de desarrollo
 make test    # compila y corre los tests en el contenedor
 ```
 
-Genera `out/server` (proxy SOCKS) y `out/client` (cliente de administración).
+Genera `out/server` (proxy SOCKS), `out/client` (cliente de administración) y `out/tester` (tester de carga).
 
 ## Ejecución del servidor
 
@@ -59,6 +59,20 @@ out/client [OPCIONES]
 | `-a`, `--address <addr>` | Dirección del servicio de administración (IPv4 o IPv6). | `127.0.0.1` |
 | `-p`, `--port <port>` | Puerto del servicio de administración. | `1081` |
 | `-h`, `--help` | Imprime la ayuda y termina. | |
+
+## Tester de carga
+
+```
+out/tester -a <admin-addr> -p <admin-port> \
+  --admin-user <user> --admin-pass <pass> \
+  --socks-addr <socks-addr> --socks-port <socks-port> \
+  -u <user>:<pass> -w <workload> [OPCIONES]
+```
+
+`-u` se puede repetir para usar varios usuarios válidos. Workloads disponibles:
+`short`, `ramp`, `persistent`, `combined` y `real-world`. Por defecto escribe el
+CSV de métricas por stdout; usar `-o <archivo>` para guardarlo. Ver
+`out/tester --help` para todos los parámetros.
 
 ## Configuración
 
