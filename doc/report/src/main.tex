@@ -22,13 +22,13 @@ Cada estado cuenta con sus propias estructuras privadas de estado interno, almac
 \subsubsection{Etapas del servidor}
 
 \begin{description}
-  \item[\texttt{HELLO}] todo
-  \item[\texttt{HELLO\_REPLY}] todo
-  \item[\texttt{AUTH}] todo
-  \item[\texttt{AUTH\_REPLY}] todo
-  \item[\texttt{REQUEST}] todo
-  \item[\texttt{RESOLVE}] todo
-  \item[\texttt{CONNECT}] todo
+  \item[\texttt{HELLO}] Espera y parsea el handshake del cliente. Verifica la versión de protocolo SOCKS y el formato del handshake, si no es válido cierra la conexión sin responder.
+  \item[\texttt{HELLO\_REPLY}] Responde al handshake del cliente con el método de autenticación a usar, o \texttt{0xFF} si no propuso ningún método válido, en cuyo caso cierra la conexión. Actualmente sólo soporta \texttt{0x02} user/pass (RFC 1929).
+  \item[\texttt{AUTH}] Espera y parsea el pedido de autenticación del cliente. Si está mal formado cierra la conexión sin responder. Intenta autenticar con las credenciales provistas y guarda el resultado en la sesión.
+  \item[\texttt{AUTH\_REPLY}] Responde al cliente el resultado de autenticación. Si no es exitosa cierra la conexión, si lo es procede a \texttt{REQUEST}.
+  \item[\texttt{REQUEST}] Espera y parsea el pedido SOCKS5 del cliente. Ante una falla catastrófica cierra la conexión, de lo contrario prepara la sesión y avanza a uno de los tres estados siguientes según corresponda. En caso de un error (de servidor o cliente) va directo a \texttt{SOCKS_REPLY}. Si el cliente pide conectarse por nombre de dominio va a \texttt{RESOLVE}, si pide una IP va directamente a \texttt{CONNECT}.
+  \item[\texttt{RESOLVE}] Dispara un \textit{thread} para hacer la resolución de dominio de modo asincrónico sin bloquear, y suspende la sesión hasta que se haya completado, luego avanza a \textit{connect} si obtuvo una o más direcciones o directo a \texttt{SOCKS_REPLY} si hubo algún error. Para detectar cuando se completó el trabajo asincrónico el servidor hace \textit{polling} sobre las sesiones en este estado; se implementó de este modo ya que al utilizar notificaciones del selector la reutilización de FDs puede causar que un \textit{thread} de DNS iniciado por una sesión muerta (por administrador, desconexión del cliente o timeout) le llegue a otra sesión que utilize el mismo FD (incluso una sesión de monitoreo) ocasionando problemas.
+  \item[\texttt{CONNECT}] Intenta conectar, de modo no bloqueante, a cada dirección disponible en la sesión (pueden ser varias si vienen de una resolución de DNS). Si una dirección falla intenta las siguientes, si todas fallan marca un error. Siempre avanza a \texttt{SOCKS_REPLY}.
   \item[\texttt{SOCKS\_REPLY}] todo
   \item[\texttt{RELAY}] todo
   \item[\texttt{ERROR}] todo
