@@ -297,8 +297,8 @@ void cs_logs_ui_build_filter(
   }
 }
 
-void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter) {
-  if (!cs || !filter) return;
+void cs_logs_rewind_query(cs_client *cs) {
+  if (!cs) return;
 
   cs_logs *logs = &cs->logs;
   logs->n_records = 0;
@@ -306,7 +306,13 @@ void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter) {
   logs->reached_end = false;
   logs->loaded = false;
   logs->fill_mode = CS_LOGS_FILL_REPLACE;
-  logs->filter = *filter;
+}
+
+void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter) {
+  if (!cs || !filter) return;
+
+  cs_logs_rewind_query(cs);
+  cs->logs.filter = *filter;
 }
 
 void cs_logs_start_live(

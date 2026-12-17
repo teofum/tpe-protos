@@ -353,7 +353,7 @@ static u16 _logs_pmax(i16 avail_h) {
 }
 
 static void _draw_logs_body(cs_logs *l, vec2i avail) {
-  i16 log_bottom = avail.y - 1;
+  i16 log_bottom = avail.y;
   i16 text_x = 37;
   i16 text_w = max(1, avail.x - text_x);
   i16 y = 0;
@@ -458,9 +458,9 @@ static void _draw_logs_body(cs_logs *l, vec2i avail) {
 
   if (!l->reached_end && avail.y > 1) {
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_anchor_next(UI_CENTER, UI_END);
+    ui_anchor_next(UI_CENTER, UI_START);
     ui_origin_next(UI_CENTER, UI_START);
-    ui_text((rect){0, 0}, "newer logs available (m)");
+    ui_text((rect){0, -1}, "newer logs available (m)");
   }
 }
 
@@ -578,7 +578,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   cs_logs_ui *ui = &cs->logs_ui;
   ui_tabindex *ti = &ui->ti;
   bool apply = false;
-  bool clear = false;
+  bool reset = false;
 
   ui_window(
     (rect){0, 0, LOGS_FILTER_WIDTH, 0},
@@ -631,7 +631,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
-    clear = ui_button((rect){1, -1, 10}, "clear", active && ui_tabitem(ti, 19));
+    reset = ui_button((rect){1, -1, 10}, "reset", active && ui_tabitem(ti, 19));
   }
   ui_frame_end();
 
@@ -644,10 +644,22 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   {
     ui_anchor(UI_END, UI_START);
     ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-5, -1}, "┐    ┌");
-    ui_text((rect){-4, -1}, "more");
+    ui_text((rect){-22, -1}, "┐     ┌");
+    ui_text((rect){-21, -1}, "begin");
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-4, -1}, A_BOLD, "m");
+    ui_text_a((rect){-21, -1}, A_BOLD, "b");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-14, -1}, "┐    ┌");
+    ui_text((rect){-13, -1}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-13, -1}, A_BOLD, "m");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-7, -1}, "┐     ┌");
+    ui_text((rect){-6, -1}, "reset");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-6, -1}, A_BOLD, "r");
     ui_anchor(UI_START, UI_START);
 
     vec2i avail = ui_avail((vec2i){0, 0});
@@ -666,15 +678,21 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   }
   ui_frame_end();
 
-  if (active && ui_take_char('m'))
+  if (active && ui_take_char('b')) {
+    cs_logs_rewind_query(cs);
+    req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
+  } else if (active && ui_take_char('m')) {
     req_logs_page(cli, cs, CS_LOGS_FILL_PREPEND, pmax);
+  } else if (active && ui_take_char('r')) {
+    cs_logs_ui_clear(ui);
+  }
 
   if (apply) {
     cs_log_filter filter;
     cs_logs_ui_build_filter(ui, &filter);
     cs_logs_start_query(cs, &filter);
     req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
-  } else if (clear) {
+  } else if (reset) {
     cs_logs_ui_clear(ui);
   }
 }

@@ -287,5 +287,7 @@ void cs_logs_ui_build_filter(
 );
 /** Replace the active log query filter and clear fetched records. */
 void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter);
+/** Clear fetched records and rewind the active log query to cursor 0. */
+void cs_logs_rewind_query(cs_client *cs);
 
 #endif
