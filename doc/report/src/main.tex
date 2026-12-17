@@ -135,7 +135,96 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \subsection{Pruebas funcionales}
 
-% juani escribí acá
+Se pone a correr el servidor, en el ejemplo se ejecutó el comando:
+\begin{verbatim}
+out/server -u user:pass
+\end{verbatim}
+Luego, se utiliza el proxy por medio del comando \texttt{curl}, incluyendo
+la opción \texttt{-v} para mostrar en detalle las interacciones con el proxy.
+
+\subsubsection*{Destino por FQDN resuelto por el proxy}
+
+El servidor recibe el nombre \texttt{example.com}, lo resuelve en el estado
+RESOLVE, se conecta al destino y responde \texttt{05 00} (\emph{request
+granted}). A partir de ahí, el pedido y la respuesta HTTP viajan por el túnel
+sin ser interpretados por el proxy.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-fqdn.png}
+  \caption{Destino por FQDN: la resolución DNS la realiza el servidor.}
+  \label{fig:curl-fqdn}
+\end{figure}
+
+\subsubsection*{Destino por IP resuelto por el cliente}
+
+En este caso curl resuelve \texttt{example.com} (obtiene direcciones IPv4 e
+IPv6) y envía al proxy únicamente la primera IPv4. El servidor no pasa por
+RESOLVE y se conecta directamente a la dirección recibida. En este modo, el
+reintento con otras direcciones queda a cargo del cliente.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-ip-local.png}
+  \caption{Destino por IP: la resolución DNS la realiza el cliente.}
+  \label{fig:curl-ip-local}
+\end{figure}
+
+\subsubsection*{Credenciales inválidas}
+
+Con una contraseña incorrecta, el servidor responde a la subnegociación del
+RFC 1929 con \texttt{01 42}, que curl muestra como \texttt{(1 66)}
+(\texttt{0x42} = 66), y cierra la conexión. El cliente nunca llega a enviar el
+pedido de conexión.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-failed-auth.png}
+  \caption{Autenticación rechazada por credenciales inválidas.}
+  \label{fig:curl-failed-auth}
+\end{figure}
+
+\subsubsection*{Cliente sin método de autenticación aceptable}
+
+Sin credenciales, curl ofrece solamente el método sin autenticación
+(\texttt{0x00}). Como el servidor solo acepta usuario y contraseña
+(\texttt{0x02}), responde \texttt{05 FF} en la negociación inicial y cierra la
+conexión.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-without-method.png}
+  \caption{Negociación rechazada: ningún método de autenticación aceptable.}
+  \label{fig:curl-without-method}
+\end{figure}
+
+\subsubsection*{Destino inexistente}
+
+El nombre se envía al proxy con \texttt{--socks5-hostname}. La resolución falla
+en el servidor y este responde con el código \texttt{0x04} (\emph{host
+unreachable}). Si se usara \texttt{--socks5}, el error lo detectaría curl
+antes de contactar al proxy.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-inexistent-host.png}
+  \caption{Destino inexistente: el servidor responde host inalcanzable (\texttt{0x04}).}
+  \label{fig:curl-inexistent-host}
+\end{figure}
+
+\subsubsection*{Puerto cerrado}
+
+El servidor intenta conectarse a \texttt{127.0.0.1:1}, donde no hay ningún
+proceso escuchando. El \texttt{connect()} no bloqueante falla con
+\texttt{ECONNREFUSED}, y el servidor responde con el código \texttt{0x05}
+(\emph{connection refused}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-refused-connection.png}
+  \caption{Puerto cerrado: el servidor responde conexión rechazada (\texttt{0x05}).}
+  \label{fig:curl-refused-connection}
+\end{figure}
 
 \subsection{Pruebas de rendimiento}
 
