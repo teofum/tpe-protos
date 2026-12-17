@@ -33,9 +33,10 @@
 #include <shared/types.h>
 
 /*
- * The client hardcodes its TCP socket setup. These wrappers replace socket
- * creation with a socketpair so the test owns the server end and can feed
- * arbitrary response bytes through the public client API.
+ * The client opens its TCP transport through cl_connect(). These wrappers
+ * replace socket creation/connection with a socketpair so the test owns the
+ * server end and can feed arbitrary response bytes through the public client
+ * API.
  */
 
 static bool use_socketpair;

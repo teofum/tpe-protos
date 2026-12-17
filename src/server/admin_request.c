@@ -709,7 +709,6 @@ static ar_method_handler _method_dispatch[256] = {
     {.type = MH_BLOCKING, .fn = _mh_list_session, .min_role = ROLE_MONITOR},
   [AM_KILL_SESSION] =
     {.type = MH_BLOCKING, .fn = _mh_kill_session, .min_role = ROLE_ADMIN},
-  // TODO AM_LOGS
 };
 
 static admin_status _check_method(admin_method method, admin_session *session) {

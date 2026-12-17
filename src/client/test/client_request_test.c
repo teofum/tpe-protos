@@ -32,8 +32,8 @@
 #include <shared/types.h>
 
 /*
- * The client hardcodes its transport setup (TCP socket to localhost:1081).
- * These wrappers replace only the socket creation/connection with a
+ * The client connects to the address and port configured through its public
+ * API. These wrappers replace only the socket creation/connection with a
  * socketpair, so the request path can be driven through the public API while
  * the test owns the server end. send() is wrapped to make partial writes and
  * EAGAIN deterministic.

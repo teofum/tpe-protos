@@ -46,7 +46,7 @@ typedef struct {
   // Inactivity timeout, rather than a limit on the total relay duration.
   u32 relay_timeout_seconds;
 
-  // The future logger reads these settings for subsequent log entries.
+  // The access logger reads these settings for subsequent log entries.
   bool log_enabled;
   char log_path[CONFIG_LOG_PATH_CAPACITY];
 
