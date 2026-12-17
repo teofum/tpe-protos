@@ -32,6 +32,7 @@ struct ui_frame {
 
 static i32 _char = ERR;
 static ui_frame *_frame = NULL;
+static bool _disabled = false;
 
 static ui_align _hanchor = UI_START;
 static ui_align _vanchor = UI_START;
@@ -195,6 +196,14 @@ bool ui_take_char(i32 key) {
   if (_char != key) return false;
   _char = ERR;
   return true;
+}
+
+void ui_disabled(bool disabled) {
+  _disabled = disabled;
+}
+
+void ui_end_disabled() {
+  _disabled = false;
 }
 
 /* -- Helpers --------------------------------------------------------------- */
@@ -462,7 +471,9 @@ bool ui_button(rect r, const char *label, bool active) {
   r.h = 1;
   r = _align_default(r);
 
-  i32 pair = active ? BG(COLOR_HIGHLIGHT) : COLOR_DIM;
+  const bool disabled = _disabled;
+  const u32 active_color = disabled ? COLOR_DIM : COLOR_HIGHLIGHT;
+  i32 pair = active ? BG(active_color) : COLOR_DIM;
   attr_set(A_NORMAL, 0, &pair);
   if (active) {
     _clear_rect(r);
@@ -471,7 +482,7 @@ bool ui_button(rect r, const char *label, bool active) {
     mvaddch(r.y, r.x + r.w - 1, ']');
   }
 
-  pair = active ? BG(COLOR_HIGHLIGHT) : COLOR_DEFAULT;
+  pair = active ? BG(active_color) : (disabled ? COLOR_DIM : COLOR_DEFAULT);
   attr_set(A_NORMAL, 0, &pair);
   r.x += 2;
   r.w -= 4;
@@ -479,7 +490,10 @@ bool ui_button(rect r, const char *label, bool active) {
   if (len < r.w) r.x += (r.w - len) / 2;
   mvaddnstr(r.y, r.x, label, r.w);
 
-  if (active && (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' ')))
+  if (
+    active && !disabled &&
+    (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' '))
+  )
     return true;
 
   return false;
