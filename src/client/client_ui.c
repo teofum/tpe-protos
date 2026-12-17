@@ -5,7 +5,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#include <client/client.h>
+#include <client_shared/client.h>
 #include <client/state.h>
 #include <client/ui.h>
 #include <shared/circular_buffer.h>

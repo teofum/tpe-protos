@@ -19,16 +19,20 @@
  */
 
 #include <arpa/inet.h>
+#include <assert.h>
 #include <check.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <client/client.h>
+#include <client_shared/client.h>
 #include <shared/admin_types.h>
+#include <shared/selector.h>
 #include <shared/types.h>
 
 /*
@@ -82,9 +86,19 @@ ssize_t __wrap_send(int fd, const void *buf, size_t len, int flags) {
 
 /* -- Helpers --------------------------------------------------------------- */
 
+static fd_selector test_selector;
+
 static client *client_new() {
-  client *cli = cl_init();
-  ck_assert_ptr_nonnull(cli);
+  struct selector_init init = {
+    .signal = SIGUSR2,
+    .select_timeout = {.tv_sec = 0, .tv_nsec = 20 * 1000000},
+  };
+  assert(selector_init(&init) == SELECTOR_SUCCESS);
+  test_selector = selector_new(FD_SETSIZE);
+  assert(test_selector != NULL);
+
+  client *cli = cl_init(test_selector);
+  assert(cli != NULL);
   return cli;
 }
 
@@ -103,7 +117,7 @@ static usize server_drain(u8 *out, usize cap) {
     }
     if (n == 0) break;
     if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-    ck_abort_msg("server recv failed: %s", strerror(errno));
+    assert(0 && "server recv failed");
   }
 
   return total;
@@ -114,7 +128,7 @@ static client_request request_new(const u8 *data, usize len) {
     .data = malloc(len),
     .len = len,
   };
-  ck_assert_ptr_nonnull(req.data);
+  assert(req.data != NULL);
   memcpy(req.data, data, len);
   return req;
 }
@@ -126,29 +140,29 @@ static client_request request_new(const u8 *data, usize len) {
 static client *client_ready() {
   client *cli = client_new();
 
-  ck_assert(cl_connect(cli, "user", "passwd"));
-  ck_assert_int_eq(cl_state(cli), CS_HANDSHAKE);
+  assert(cl_connect(cli, "user", "passwd"));
+  assert(cl_state(cli) == CS_HANDSHAKE);
 
   // Let the client write its auth request and check it reached the server.
-  ck_assert(cl_select(cli));
+  assert(cl_select(cli));
   u8 auth[256];
   usize auth_len = server_drain(auth, sizeof(auth));
-  ck_assert_uint_eq(
-    auth_len,
-    4 + 1 + 4 + 1 + 6
-  ); // magic, ulen, user, plen, passwd
+  assert(auth_len == 4 + 1 + 4 + 1 + 6);
 
   const u8 reply[] = {'A', 'B', 'F', 'R', AR_SUCCESS, ROLE_MONITOR};
-  ck_assert_int_eq(write(server_fd, reply, sizeof(reply)), sizeof(reply));
+  assert(write(server_fd, reply, sizeof(reply)) == sizeof(reply));
 
-  ck_assert(cl_select(cli));
-  ck_assert_int_eq(cl_state(cli), CS_READY);
+  assert(cl_select(cli));
+  assert(cl_state(cli) == CS_READY);
 
   return cli;
 }
 
 static void client_destroy(client *cli) {
   cl_shutdown(cli);
+  selector_destroy(test_selector);
+  test_selector = NULL;
+  selector_close();
   if (server_fd != -1) {
     close(server_fd);
     server_fd = -1;
