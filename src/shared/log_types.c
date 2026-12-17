@@ -1,15 +1,15 @@
 #include <shared/log_types.h>
 
 const char *log_type_name[] = {
-  [LOG_TYPE_AUTH] = "auth",
-  [LOG_TYPE_CONNECT] = "connect",
-  [LOG_TYPE_CLOSE] = "close",
-  [LOG_TYPE_ADMIN] = "admin",
-  [LOG_TYPE_POP3_CRED] = "pop3 cred",
+  [LOG_TYPE_AUTH] = "[auth]",
+  [LOG_TYPE_CONNECT] = "[connect]",
+  [LOG_TYPE_CLOSE] = "[close]",
+  [LOG_TYPE_ADMIN] = "[admin]",
+  [LOG_TYPE_POP3_CRED] = "[pop3]",
 };
 
 const char *log_auth_result_name[] = {
-  [LOG_AUTH_OK] = "ok",
+  [LOG_AUTH_OK] = "success",
   [LOG_AUTH_UNKNOWN_USER] = "unknown user",
   [LOG_AUTH_BAD_PASSWORD] = "bad password",
   [LOG_AUTH_INVALID_CREDENTIAL] = "invalid credential",

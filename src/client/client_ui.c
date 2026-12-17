@@ -1,5 +1,6 @@
 #include <curses.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -323,6 +324,14 @@ void cui_stats_breakdown(cs_stats *l) {
   ui_frame_end();
 }
 
+static i32 _log_type_color[] = {
+  [LOG_TYPE_AUTH] = RGB(1, 3, 5),
+  [LOG_TYPE_CONNECT] = RGB(2, 5, 3),
+  [LOG_TYPE_CLOSE] = RGB(3, 2, 4),
+  [LOG_TYPE_ADMIN] = RGB(5, 1, 4),
+  [LOG_TYPE_POP3_CRED] = RGB(5, 4, 2),
+};
+
 void cui_live_logs(cs_logs *l) {
   ui_window((rect){0, 0}, "server log", (vec2i){1, 0});
   if (!l->loaded) {
@@ -339,20 +348,89 @@ void cui_live_logs(cs_logs *l) {
       format_timestamp_ms(r->timestamp_ms, time_iso);
 
       ui_text((rect){0, i}, "%19s", time_iso);
-      ui_text((rect){20, i}, "%4d", r->type);
+      ui_text((rect){20, i}, "%6lu", r->session_id);
+      ui_color_next(_log_type_color[r->type]);
+      ui_text_a((rect){27, i}, A_BOLD, "%-10s", log_type_name[r->type]);
+      rect trect = {37, i};
       switch (r->type) {
-      case LOG_TYPE_AUTH:
-        ui_text((rect){26, i}, "-%20s", r->auth.uname);
-        // ui_text((rect){26, i}, "-%20s", r->auth.result);
+      case LOG_TYPE_AUTH: {
+        if (r->auth.result == LOG_AUTH_OK) {
+          ui_text(
+            trect,
+            "%s logged in from %s:%d",
+            r->auth.uname,
+            r->auth.client.addr,
+            r->auth.client.port
+          );
+        } else {
+          ui_color_next(RGB(5, 2, 2));
+          ui_text(
+            trect,
+            "failed auth attempt for %s from %s:%d (%s)",
+            r->auth.uname,
+            r->auth.client.addr,
+            r->auth.client.port,
+            log_auth_result_name[r->auth.result]
+          );
+        }
         break;
-      case LOG_TYPE_CLOSE:
+      }
+      case LOG_TYPE_CLOSE: {
+        char relayed_str[100] = {0};
+        if (r->close.bytes_c2r > 0 || r->close.bytes_r2c > 0) {
+          u64 num_c2r, num_r2c;
+          const char *unit_c2r, *unit_r2c;
+          _human_readable_bytes(r->close.bytes_c2r, &num_c2r, &unit_c2r, 1);
+          _human_readable_bytes(r->close.bytes_r2c, &num_r2c, &unit_r2c, 1);
+          snprintf(
+            relayed_str,
+            sizeof(relayed_str),
+            ", relayed %lu%s/%lu%s",
+            num_c2r,
+            unit_c2r,
+            num_r2c,
+            unit_r2c
+          );
+        }
+        ui_text(
+          trect,
+          "closed after %lums in state %s (%s%s)",
+          r->close.duration_ms,
+          cs_session_state_name[r->close.last_state],
+          log_close_reason_name[r->close.reason],
+          relayed_str
+        );
         break;
-      case LOG_TYPE_CONNECT:
+      }
+      case LOG_TYPE_CONNECT: {
+        if (r->connect.status == S5R_SUCCESS) {
+          ui_text(
+            trect,
+            "connected to %s:%d (%s)",
+            r->connect.target.addr,
+            r->connect.target.port,
+            r->connect.connected.addr
+          );
+        } else {
+          ui_color_next(RGB(5, 2, 2));
+          ui_text(
+            trect,
+            "connection to %s:%d failed (%s)",
+            r->connect.target.addr,
+            r->connect.target.port,
+            socks_status_name[r->connect.status]
+          );
+        }
         break;
-      case LOG_TYPE_ADMIN:
+      }
+      case LOG_TYPE_ADMIN: {
+        // Currently unused; reserved.
         break;
-      case LOG_TYPE_POP3_CRED:
+      }
+      case LOG_TYPE_POP3_CRED: {
+        // Currently unused; reserved.
         break;
+      }
       }
     }
   }
