@@ -181,27 +181,27 @@ static admin_status _mh_stats(admin_session *session) {
   session->response_data = NULL;
   session->response_dlen = 0;
 
-  u8 *response = calloc(1, sizeof(metrics_snapshot));
+  u8 *response = calloc(1, ADMIN_STATS_WIRE_SIZE);
   if (response == NULL) return AR_SERVFAIL;
 
   metrics_snapshot met = met_get();
 
   // Stats response is just a sequence of u64 fields with no padding
   u64 *data_u64 = (u64 *) response;
-  data_u64[0] = htonll(met.total_sessions);
-  data_u64[1] = htonll(met.current_sessions);
-  data_u64[2] = htonll(met.max_sessions);
-  data_u64[3] = htonll(met.relayed_bytes_c2r);
-  data_u64[4] = htonll(met.relayed_bytes_r2c);
+  data_u64[ADMIN_STATS_TOTAL_SESSIONS] = htonll(met.total_sessions);
+  data_u64[ADMIN_STATS_CURRENT_SESSIONS] = htonll(met.current_sessions);
+  data_u64[ADMIN_STATS_MAX_SESSIONS] = htonll(met.max_sessions);
+  data_u64[ADMIN_STATS_RELAYED_BYTES_C2R] = htonll(met.relayed_bytes_c2r);
+  data_u64[ADMIN_STATS_RELAYED_BYTES_R2C] = htonll(met.relayed_bytes_r2c);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    data_u64[5 + i] = htonll(met.replies_by_status[i]);
+    data_u64[ADMIN_STATS_REPLIES + i] = htonll(met.replies_by_status[i]);
   }
-  data_u64[5 + N_SOCKS_STATUSES + 0] = htonll(met.aborted_sessions);
-  data_u64[5 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
-  data_u64[5 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
+  data_u64[ADMIN_STATS_ABORTED_SESSIONS] = htonll(met.aborted_sessions);
+  data_u64[ADMIN_STATS_NO_METHOD_SESSIONS] = htonll(met.no_method_sessions);
+  data_u64[ADMIN_STATS_AUTH_FAIL_SESSIONS] = htonll(met.auth_fail_sessions);
 
   session->response_data = response;
-  session->response_dlen = sizeof(metrics_snapshot);
+  session->response_dlen = ADMIN_STATS_WIRE_SIZE;
   return AR_SUCCESS;
 }
 
