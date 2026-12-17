@@ -37,11 +37,11 @@ static void usage(const char *progname, i32 status) {
     status == 0 ? stdout : stderr,
     "Usage: %s [OPTION]...\n"
     "\n"
-    "   -a, --address <addr>   Dirección del servicio de administración "
+    "   -a, --address <addr>   Management service address "
     "(default %s).\n"
-    "   -p, --port <port>      Puerto del servicio de administración "
+    "   -p, --port <port>      Management service port "
     "(default %d).\n"
-    "   -h, --help             Imprime la ayuda y termina.\n"
+    "   -h, --help             Print help and exit.\n"
     "\n",
     progname,
     DEFAULT_ADDRESS,
