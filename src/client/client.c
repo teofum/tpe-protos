@@ -267,6 +267,7 @@ static void _handshake_recv(client *cli) {
   if (res != 0) {
     cli->error = safe_strdup("Unrecognized handshake response");
     cl_disconnect(cli);
+    return;
   }
 
   cli->status = (admin_status) read_ptr[ADMIN_MAGIC_LEN];
@@ -278,7 +279,10 @@ static void _handshake_recv(client *cli) {
     selector_set_interest(cli->s, cli->fd, OP_READ | OP_WRITE);
     cli->state = CS_READY;
   } else {
-    cli->error = safe_strdup(_status_msg[cli->status]);
+    cli->error = safe_strdup(
+      cli->status <= AR_BAD_REQUEST ? _status_msg[cli->status]
+                                    : "Unrecognized handshake response"
+    );
     cl_disconnect(cli);
   }
 }
