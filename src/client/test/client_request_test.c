@@ -21,14 +21,17 @@
 #include <arpa/inet.h>
 #include <check.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <client/client.h>
+#include <client_shared/client.h>
 #include <shared/admin_types.h>
+#include <shared/selector.h>
 #include <shared/types.h>
 
 /*
@@ -82,8 +85,18 @@ ssize_t __wrap_send(int fd, const void *buf, size_t len, int flags) {
 
 /* -- Helpers --------------------------------------------------------------- */
 
+static fd_selector test_selector;
+
 static client *client_new() {
-  client *cli = cl_init();
+  struct selector_init init = {
+    .signal = SIGUSR2,
+    .select_timeout = {.tv_sec = 0, .tv_nsec = 20 * 1000000},
+  };
+  ck_assert_int_eq(selector_init(&init), SELECTOR_SUCCESS);
+  test_selector = selector_new(FD_SETSIZE);
+  ck_assert_ptr_nonnull(test_selector);
+
+  client *cli = cl_init(test_selector);
   ck_assert_ptr_nonnull(cli);
   return cli;
 }
@@ -149,6 +162,9 @@ static client *client_ready() {
 
 static void client_destroy(client *cli) {
   cl_shutdown(cli);
+  selector_destroy(test_selector);
+  test_selector = NULL;
+  selector_close();
   if (server_fd != -1) {
     close(server_fd);
     server_fd = -1;

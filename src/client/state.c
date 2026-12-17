@@ -12,7 +12,7 @@
 #include <shared/timer.h>
 #include <shared/utils.h>
 
-#include "client/client.h"
+#include <client_shared/client.h>
 #include "state.h"
 
 #define LOGIN_UI_ITEMS 4

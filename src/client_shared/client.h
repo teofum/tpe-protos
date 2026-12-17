@@ -3,6 +3,7 @@
 
 #include <shared/admin_types.h>
 #include <shared/auth.h>
+#include <shared/selector.h>
 #include <shared/types.h>
 
 /* -- Types ----------------------------------------------------------------- */
@@ -31,7 +32,7 @@ typedef struct {
 
 /* -- Client API ------------------------------------------------------------ */
 
-client *cl_init();
+client *cl_init(fd_selector s);
 void cl_shutdown(client *cli);
 bool cl_select(client *cli);
 
