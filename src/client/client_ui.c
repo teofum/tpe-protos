@@ -740,53 +740,37 @@ void cui_sessions(client *cli, cs_client *cs, bool active) {
   {
     avail = ui_avail((vec2i){0, 0});
 
+    ui_anchor(UI_END, UI_START);
+    i16 x = is_admin ? -30 : -23;
     if (is_admin) {
-      ui_anchor(UI_END, UI_START);
       ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-30, -2}, "┐    ┌");
-      ui_text((rect){-29, -2}, "kill");
+      ui_text((rect){x, -2}, "┐    ┌");
+      ui_text((rect){x + 1, -2}, "kill");
       ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-29, -2}, A_BOLD, "k");
-
-      ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-23, -2}, "┐       ┌");
-      ui_text((rect){-22, -2}, "refresh");
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-22, -2}, A_BOLD, "r");
-
-      ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-13, -2}, "┐    ┌");
-      ui_text((rect){-12, -2}, "more");
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-12, -2}, A_BOLD, "m");
-
-      ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-6, -2}, "┐     ┌");
-      ui_text((rect){-5, -2}, "begin");
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-5, -2}, A_BOLD, "b");
-      ui_anchor(UI_START, UI_START);
-    } else {
-      ui_anchor(UI_END, UI_START);
-      ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-23, -2}, "┐       ┌");
-      ui_text((rect){-22, -2}, "refresh");
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-22, -2}, A_BOLD, "r");
-
-      ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-13, -2}, "┐    ┌");
-      ui_text((rect){-12, -2}, "more");
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-12, -2}, A_BOLD, "m");
-
-      ui_color_next(COLOR_WIN_BORDER);
-      ui_text((rect){-6, -2}, "┐     ┌");
-      ui_text((rect){-5, -2}, "begin");
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a((rect){-5, -2}, A_BOLD, "b");
-      ui_anchor(UI_START, UI_START);
+      ui_text_a((rect){x + 1, -2}, A_BOLD, "k");
+      x += 7;
     }
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){x, -2}, "┐       ┌");
+    ui_text((rect){x + 1, -2}, "refresh");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "r");
+    x += 10;
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){x, -2}, "┐    ┌");
+    ui_text((rect){x + 1, -2}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "m");
+    x += 7;
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){x, -2}, "┐     ┌");
+    ui_text((rect){x + 1, -2}, "begin");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "b");
+    ui_anchor(UI_START, UI_START);
 
     i16 y = 0;
     ui_color_next(COLOR_DIM);
