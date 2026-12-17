@@ -136,6 +136,13 @@ typedef struct {
 } cs_log_close;
 
 typedef struct {
+  cs_log_endpoint client;
+  cs_log_target target;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+} cs_log_pop3_cred;
+
+typedef struct {
   log_type type;
   u32 run_id;
   u64 session_id;
@@ -144,6 +151,7 @@ typedef struct {
     cs_log_auth auth;
     cs_log_connect connect;
     cs_log_close close;
+    cs_log_pop3_cred pop3_cred;
   };
 } cs_log_record;
 

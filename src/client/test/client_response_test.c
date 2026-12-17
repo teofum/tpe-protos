@@ -1103,6 +1103,71 @@ START_TEST(test_handle_logs_parses_records_newest_first) {
 }
 END_TEST
 
+#define POP3_CRED_RUN_ID 7u
+#define POP3_CRED_SESSION_ID 9u
+#define POP3_CRED_TIMESTAMP_MS 500u
+#define POP3_CRED_CLIENT_PORT 4321u
+#define POP3_CRED_TARGET "mail.example.com"
+#define POP3_CRED_TARGET_PORT 110u
+#define POP3_CRED_USERNAME "alice"
+#define POP3_CRED_PASSWORD "secret"
+#define LOGS_PAGE_HEADER_LEN 11u
+#define LOGS_SINGLE_RECORD 1u
+#define LOGS_NO_CURSOR 0u
+#define LOGS_END_REACHED 1u
+
+START_TEST(test_handle_logs_parses_pop3_cred) {
+  client *cli = client_ready();
+  cs_client cs = {0};
+  const u8 client_v4[] = {127, 0, 0, 1};
+  u8 record[512];
+  u8 body[sizeof record + LOGS_PAGE_HEADER_LEN];
+
+  log_record_writer w;
+  log_record_begin(
+    &w,
+    record,
+    LOG_TYPE_POP3_CRED,
+    POP3_CRED_RUN_ID,
+    POP3_CRED_SESSION_ID,
+    POP3_CRED_TIMESTAMP_MS
+  );
+  log_record_endpoint(&w, S5ADDR_IPV4, client_v4, NULL, POP3_CRED_CLIENT_PORT);
+  log_record_endpoint(
+    &w,
+    S5ADDR_DNAME,
+    NULL,
+    POP3_CRED_TARGET,
+    POP3_CRED_TARGET_PORT
+  );
+  log_record_name(&w, POP3_CRED_USERNAME);
+  log_record_name(&w, POP3_CRED_PASSWORD);
+  usize record_len = log_record_end(&w);
+
+  u32 body_len = (u32) build_logs_body(
+    body,
+    LOGS_NO_CURSOR,
+    LOGS_END_REACHED,
+    LOGS_SINGLE_RECORD,
+    record,
+    record_len
+  );
+  ck_assert(deliver_logs_body(cli, &cs, body, body_len));
+
+  ck_assert_uint_eq(cs.logs.n_records, LOGS_SINGLE_RECORD);
+  cs_log_record *cred = &cs.logs.records[0];
+  ck_assert_int_eq(cred->type, LOG_TYPE_POP3_CRED);
+  ck_assert_str_eq(cred->pop3_cred.client.addr, "127.0.0.1");
+  ck_assert_uint_eq(cred->pop3_cred.client.port, POP3_CRED_CLIENT_PORT);
+  ck_assert_str_eq(cred->pop3_cred.target.fqdn, POP3_CRED_TARGET);
+  ck_assert_uint_eq(cred->pop3_cred.target.port, POP3_CRED_TARGET_PORT);
+  ck_assert_str_eq(cred->pop3_cred.uname, POP3_CRED_USERNAME);
+  ck_assert_str_eq(cred->pop3_cred.password, POP3_CRED_PASSWORD);
+
+  client_destroy(cli);
+}
+END_TEST
+
 START_TEST(test_logs_fill_modes_and_capacity) {
   client *cli = client_ready();
   cs_client cs = {0};
@@ -1270,6 +1335,7 @@ static Suite *client_response_suite() {
   tcase_add_test(tc, test_handle_list_session_rejects_malformed);
   tcase_add_test(tc, test_handle_kill_session_marks_record);
   tcase_add_test(tc, test_handle_logs_parses_records_newest_first);
+  tcase_add_test(tc, test_handle_logs_parses_pop3_cred);
   tcase_add_test(tc, test_logs_fill_modes_and_capacity);
   tcase_add_test(tc, test_handle_logs_rejects_malformed);
 
