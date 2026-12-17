@@ -330,7 +330,9 @@ void cui_live_logs(cs_logs *l) {
     ui_origin_next(UI_CENTER, UI_CENTER);
     ui_text((rect){0, 0, 0, 1}, "Fetching logs...");
   } else {
-    for_range(i, 0, l->n_records) {
+    vec2i avail = ui_avail((vec2i){0, 0});
+    usize max_records = min(l->n_records, avail.y - 1);
+    for_range(i, 0, max_records) {
       cs_log_record *r = &l->records[i];
 
       char time_iso[TIMESTAMP_MIN_BUF_SIZE];
