@@ -405,7 +405,7 @@ Un administrador puede cambiar en ejecución los tamaños de buffers, los tiempo
 
 \section{Ejemplos de configuración}
 
-El siguiente archivo \texttt{servidor.conf}, guardado en la raíz del proyecto, inicia el proxy en el puerto 1095 y el servicio de monitoreo en el 1096. Ambos escuchan en todas las interfaces del contenedor; los puertos se publican solo en la interfaz local del anfitrión. El usuario \texttt{cliente} puede usar SOCKS5; \texttt{admin} también puede entrar al cliente de monitoreo. Las claves omitidas conservan los valores de la tabla anterior.
+El siguiente archivo \texttt{servidor.conf}, guardado en la raíz del proyecto, inicia el proxy en el puerto 1095 y el servicio de monitoreo en el 1096. Dentro del contenedor, \texttt{0.0.0.0} permite recibir las conexiones que llegan por los puertos publicados; desde el anfitrión se usa \texttt{127.0.0.1}, como muestran las opciones \texttt{-p} y el pedido \texttt{curl}. El usuario \texttt{cliente} puede usar SOCKS5; \texttt{admin} también puede entrar al cliente de monitoreo. Las claves omitidas conservan los valores de la tabla anterior.
 
 \begin{verbatim}
 socks_address=0.0.0.0
@@ -432,5 +432,25 @@ curl --socks5-hostname 127.0.0.1:1095 \
 El pedido \texttt{curl} usa \texttt{cliente} y \texttt{clave-cliente} para autenticarse en SOCKS5. El servicio de monitoreo queda disponible en \texttt{127.0.0.1:1096} del anfitrión para un cliente que se autentique como \texttt{admin} con \texttt{clave-admin}. Se puede reemplazar el destino de \texttt{curl} por cualquier servicio HTTP accesible desde el servidor.
 
 \section{Documento de diseño}
+
+El proyecto genera dos ejecutables: \texttt{out/server} atiende SOCKS5 y monitoreo, mientras \texttt{out/client} presenta la interfaz de administración. El servidor registra los dos sockets pasivos en un mismo selector basado en \texttt{epoll}. Sus eventos avanzan las sesiones de ambos servicios mediante manejadores de lectura, escritura y cierre. El cliente se comunica con el servidor solo por el protocolo binario de monitoreo.
+
+\subsection{Organización de componentes}
+
+\begin{description}
+  \item[Infraestructura compartida] \texttt{src/shared} contiene el selector, los buffers, la máquina de estados y las funciones para direcciones y mensajes. Servidor y cliente reutilizan ese código, cada uno con sus propias sesiones y selector.
+  \item[Proxy SOCKS5] \texttt{src/server/socks.c} acepta clientes y administra las sesiones. Los archivos \texttt{state\_*.c} implementan negociación, autenticación, pedido, resolución, conexión y retransmisión. Cada sesión posee sus sockets y buffers.
+  \item[Monitoreo] \texttt{src/server/admin.c} acepta conexiones de monitoreo y despacha pedidos a los módulos de métricas, registros, configuración, usuarios y sesiones SOCKS5. Cada operación comprueba el rol vigente.
+  \item[Configuración, métricas y registros] \texttt{config.c} y \texttt{auth\_store.c} conservan valores y cuentas; \texttt{metrics\_store.c} acumula contadores. \texttt{access\_log.c} y \texttt{log\_store.c} escriben eventos, que \texttt{log\_query.c} permite consultar.
+  \item[Cliente] \texttt{src/client} separa el transporte y las respuestas de la interfaz \texttt{ncurses}. Encola pedidos, recibe respuestas y consulta periódicamente las métricas del tablero.
+\end{description}
+
+\subsection{Sesiones, concurrencia y cierre}
+
+Cada sesión SOCKS5 conserva sus descriptores, buffers, destino, contadores y plazo de la etapa actual. Los datos que sobreviven a una transición quedan en la sesión; cada estado crea y libera sus datos temporales. En \texttt{RELAY}, la lectura de un extremo depende del espacio libre en el buffer hacia el otro, para limitar la memoria utilizada por conexiones lentas.
+
+El hilo principal es dueño de las sesiones y modifica los almacenes compartidos. Para resolver DNS, un trabajador recibe una copia del nombre y el puerto, deja el resultado en un trabajo independiente y despierta al selector. El hilo principal lo incorpora solo si la sesión aún espera esa resolución. La consulta \texttt{LOGS} usa otro trabajador, con descriptor propio y una foto de los registros completos. Los trabajadores no acceden directamente a las sesiones durante esas operaciones bloqueantes.
+
+Con \texttt{SIGINT} o \texttt{SIGTERM}, el servidor cierra listeners y sesiones, espera a los trabajadores DNS activos e intenta volcar los registros pendientes antes de salir.
 
 \end{document}
