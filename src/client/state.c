@@ -88,6 +88,22 @@ static void _destroy_users(cs_users *users) {
   memset(users, 0, sizeof(cs_users));
 }
 
+static void _init_users_ui(cs_users_ui *ui) {
+  if (ui->username.buf) free(ui->username.buf);
+  if (ui->password.buf) free(ui->password.buf);
+  memset(ui, 0, sizeof(cs_users_ui));
+  ui_textbuf_init(&ui->username, AUTH_MAX_CREDENTIAL_LENGTH);
+  ui_textbuf_init(&ui->password, AUTH_MAX_CREDENTIAL_LENGTH);
+  ui->ti = ui_tabindex_create(0);
+  ui->dialog_ti = ui_tabindex_create(0);
+  ui->role = ROLE_USER;
+}
+
+static void _destroy_users_ui(cs_users_ui *ui) {
+  if (ui->username.buf) free(ui->username.buf);
+  if (ui->password.buf) free(ui->password.buf);
+}
+
 static void _init_sessions(cs_sessions *sessions) {
   memset(sessions, 0, sizeof(cs_sessions));
 }
@@ -424,6 +440,7 @@ void cs_destroy(cs_client *cs) {
   _destroy_config(&cs->config);
 
   _destroy_users(&cs->users);
+  _destroy_users_ui(&cs->users_ui);
 
   free(cs);
 }
@@ -469,13 +486,14 @@ static void _sessions_leave(client *cli, cs_client *cs) {
 }
 
 static void _users_enter(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
+  cs->users_ui.dialog = CS_USER_DIALOG_NONE;
+  cs->users_ui.ti.idx = 0;
+  req_list_users(cli);
 }
 
 static void _users_leave(client *cli, cs_client *cs) {
   (void) cli;
-  (void) cs;
+  cs->users_ui.dialog = CS_USER_DIALOG_NONE;
 }
 
 static void _config_enter(client *cli, cs_client *cs) {
@@ -534,6 +552,7 @@ void cs_reset(cs_client *cs, client *cli) {
   _init_sessions(&cs->sessions);
   _init_logs(&cs->logs);
   _init_logs_ui(&cs->logs_ui);
+  _init_users_ui(&cs->users_ui);
   _init_config(&cs->config);
 
   cs->active_panel = P_DASHBOARD;
