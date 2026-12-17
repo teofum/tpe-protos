@@ -139,6 +139,78 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \subsection{Pruebas de rendimiento}
 
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/ramp-active-attempts-vs-server-sessions.png}
+  \caption{Rampa: intentos activos frente a sesiones concurrentes del servidor.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/ramp-status-deltas-vs-time.png}
+  \caption{Rampa: delta de resultados de sesión en intervalos de 10 segundos.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/ramp-throughput-vs-session-rate.png}
+  \caption{Rampa: throughput retransmitido frente a tasa de admisión de sesiones.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/ramp-session-throughput-vs-active-attempts.png}
+  \caption{Rampa: tasa de admisión de sesiones frente a intentos activos.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/ramp-load-vs-time.png}
+  \caption{Rampa: sesiones objetivo y sesiones concurrentes del servidor en el tiempo.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/persistent-throughput-vs-sessions.png}
+  \caption{Persistente: throughput del servidor frente a cantidad de sesiones.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/persistent-per-session-throughput-vs-sessions.png}
+  \caption{Persistente: throughput por sesión frente a cantidad de sesiones.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/persistent-throughput-and-sessions-vs-time.png}
+  \caption{Persistente: throughput y cantidad de sesiones en el tiempo.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/persistent-multi-tester-comparison.png}
+  \caption{Persistente: comparación de throughput con múltiples testers frente al total de sesiones.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/combined-throughput-and-load-vs-time.png}
+  \caption{Combinado: throughput y carga objetivo de sesiones cortas y persistentes en el tiempo.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/combined-status-deltas-vs-time.png}
+  \caption{Combinado: delta de resultados de sesión en el tiempo.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/combined-server-sessions-vs-persistent-target.png}
+  \caption{Combinado: sesiones concurrentes del servidor frente a sesiones persistentes objetivo.}
+\end{figure}
+
 \section{Guía de instalación}
 
 \section{Instrucciones de configuración}
