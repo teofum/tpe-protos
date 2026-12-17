@@ -11,6 +11,7 @@
 // Include the implementation so the generic server test rule can build it on
 // its own (server state tests only link the shared sources).
 #include "../pop3_sniffer.c"
+#include "../session_buffers.c"
 #include "../state_relay.c"
 
 // Test doubles for the metrics functions called by the relay state. They let
@@ -46,10 +47,12 @@ log_store_status access_log_pop3_cred(
 // Test double for the config store: lets a test choose whether dissectors run
 // without pulling in the real config store.
 static bool dissectors_on = true;
+static usize relay_buffer_size = CONFIG_DEFAULT_RELAY_BUFFER_SIZE;
 
 server_config config_get(void) {
   server_config cfg = {0};
   cfg.dissectors_enabled = dissectors_on;
+  cfg.relay_buffer_size = relay_buffer_size;
   return cfg;
 }
 
@@ -76,6 +79,7 @@ static void fixture_init(relay_fixture *f) {
   logged_pop3_user[0] = '\0';
   logged_pop3_pass[0] = '\0';
   dissectors_on = true;
+  relay_buffer_size = CONFIG_DEFAULT_RELAY_BUFFER_SIZE;
 
   i32 client[2], remote[2];
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, client) == 0);
@@ -669,6 +673,20 @@ START_TEST(test_relay_marks_client_as_end_cause_when_it_closes_first) {
 }
 END_TEST
 
+START_TEST(test_relay_buffers_use_configured_size) {
+  relay_fixture f;
+  fixture_init(&f);
+  relay_buffer_size = 1024;
+
+  fixture_begin(&f);
+  ck_assert_uint_eq((usize) (f.session.c2r.limit - f.session.c2r.data), 1024);
+  ck_assert_uint_eq((usize) (f.session.r2c.limit - f.session.r2c.data), 1024);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_state_relay");
   TCase *tc = tcase_create("state_relay");
@@ -692,6 +710,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_relay_client_eof_flushes_pending_data);
   tcase_add_test(tc, test_relay_remote_eof_flushes_pending_data);
   tcase_add_test(tc, test_reports_sent_bytes_per_direction);
+  tcase_add_test(tc, test_relay_buffers_use_configured_size);
   suite_add_tcase(s, tc);
 
   return s;

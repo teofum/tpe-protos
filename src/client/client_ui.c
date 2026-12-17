@@ -107,7 +107,9 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
+    ui_disabled(l->uname.len == 0 || l->passwd.len == 0);
     ret = ui_button((rect){-1, -1, 12}, "log in", ui_tabitem(ti, 2) && active);
+    ui_end_disabled();
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);

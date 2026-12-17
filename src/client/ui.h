@@ -80,6 +80,8 @@ void ui_end();      // End a frame. Call once per frame after any UI calls.
 void ui_update_input(); // Update input system, usually called after `ui_begin`.
 i32 ui_char();
 bool ui_take_char(i32 key); // If input is key return true and consume it
+void ui_disabled(bool disabled);
+void ui_end_disabled();
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap);
 void ui_textbuf_clear(ui_textbuf *buf);

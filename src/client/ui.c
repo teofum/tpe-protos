@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <curses.h>
+#include <limits.h>
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,7 @@ struct ui_frame {
 
 static i32 _char = ERR;
 static ui_frame *_frame = NULL;
+static bool _disabled = false;
 
 static ui_align _hanchor = UI_START;
 static ui_align _vanchor = UI_START;
@@ -197,12 +199,21 @@ bool ui_take_char(i32 key) {
   return true;
 }
 
+void ui_disabled(bool disabled) {
+  _disabled = disabled;
+}
+
+void ui_end_disabled() {
+  _disabled = false;
+}
+
 /* -- Helpers --------------------------------------------------------------- */
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap) {
   buf->buf = safe_calloc(1, cap + 1);
   buf->cap = cap;
   buf->len = 0;
+  buf->cur = 0;
 }
 
 void ui_textbuf_clear(ui_textbuf *buf) {
@@ -422,9 +433,14 @@ u16 _vtext(rect r, bool wrap, i32 attr, const char *fmt, va_list args) {
       p += advance;
     }
   } else {
-    if (len > r.w) {
-      usize offset = min(r.w - 3, 0);
-      strlcpy(str + offset, "...", len - offset);
+    if (len > r.w && r.w > 0) {
+      if (r.w >= 3) {
+        memcpy(str + r.w - 3, "...", 3);
+        str[r.w] = '\0';
+      } else {
+        memset(str, '.', (usize) r.w);
+        str[r.w] = '\0';
+      }
     }
     mvaddnstr(r.y, r.x, str, len);
     lines = 1;
@@ -462,7 +478,9 @@ bool ui_button(rect r, const char *label, bool active) {
   r.h = 1;
   r = _align_default(r);
 
-  i32 pair = active ? BG(COLOR_HIGHLIGHT) : COLOR_DIM;
+  const bool disabled = _disabled;
+  const u32 active_color = disabled ? COLOR_DIM : COLOR_HIGHLIGHT;
+  i32 pair = active ? BG(active_color) : COLOR_DIM;
   attr_set(A_NORMAL, 0, &pair);
   if (active) {
     _clear_rect(r);
@@ -471,7 +489,7 @@ bool ui_button(rect r, const char *label, bool active) {
     mvaddch(r.y, r.x + r.w - 1, ']');
   }
 
-  pair = active ? BG(COLOR_HIGHLIGHT) : COLOR_DEFAULT;
+  pair = active ? BG(active_color) : (disabled ? COLOR_DIM : COLOR_DEFAULT);
   attr_set(A_NORMAL, 0, &pair);
   r.x += 2;
   r.w -= 4;
@@ -479,7 +497,10 @@ bool ui_button(rect r, const char *label, bool active) {
   if (len < r.w) r.x += (r.w - len) / 2;
   mvaddnstr(r.y, r.x, label, r.w);
 
-  if (active && (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' ')))
+  if (
+    active && !disabled &&
+    (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' '))
+  )
     return true;
 
   return false;
@@ -562,7 +583,9 @@ static bool _ui_textinput_impl(
         buf->cur--;
         buf->len--;
       }
-    } else if (isprint(_char)) {
+    } else if (
+      _char >= 0 && _char <= UCHAR_MAX && isprint((unsigned char) _char)
+    ) {
       i32 key = _char;
       if (ui_take_char(key) && buf->len < buf->cap) {
         if (buf->cur < buf->len) {
