@@ -77,6 +77,11 @@ struct client {
 
 /* -- Client helpers -------------------------------------------------------- */
 
+static void _set_error(client *cli, const char *message) {
+  if (cli->error) free(cli->error);
+  cli->error = safe_strdup(message);
+}
+
 static void _prepare_auth(client *cli) {
   buffer_reset(&cli->in);
   buffer_reset(&cli->out);
@@ -147,7 +152,7 @@ static void _send_request_data(client *cli) {
   if (sent == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) return;
 
-    cli->error = safe_strdup(strerror(errno));
+    _set_error(cli, strerror(errno));
     cl_disconnect(cli);
   } else {
     req->sent += sent;
@@ -209,10 +214,10 @@ static void _recv_response_data(client *cli) {
   if (recvd == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) return;
 
-    cli->error = safe_strdup(strerror(errno));
+    _set_error(cli, strerror(errno));
     cl_disconnect(cli);
   } else if (recvd == 0) {
-    cli->error = safe_strdup("Unexpected EOF; truncated server response");
+    _set_error(cli, "Unexpected EOF; truncated server response");
     cl_disconnect(cli);
   } else {
     if (header) {
@@ -222,7 +227,7 @@ static void _recv_response_data(client *cli) {
         cli->res_dlen = ntohl(cli->res_dlen);
         cli->res_data_recvd = 0;
         if (cli->res_dlen > ADMIN_MAX_DLEN) {
-          cli->error = safe_strdup("Invalid DLEN (>1MiB), connection closed");
+          _set_error(cli, "Invalid DLEN (>1MiB), connection closed");
           cl_disconnect(cli);
         } else if (cli->res_dlen > 0) {
           cli->res_data_buf = safe_calloc(1, cli->res_dlen);
@@ -248,11 +253,11 @@ static void _handshake_recv(client *cli) {
   isize recvd = bp_recv(&cli->in, cli->fd);
   if (recvd == -1) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) return;
-    cli->error = safe_strdup(strerror(errno));
+    _set_error(cli, strerror(errno));
     cl_disconnect(cli);
     return;
   } else if (recvd == 0) {
-    cli->error = safe_strdup("Unexpected EOF; truncated server response");
+    _set_error(cli, "Unexpected EOF; truncated server response");
     cl_disconnect(cli);
     return;
   }
@@ -265,7 +270,7 @@ static void _handshake_recv(client *cli) {
 
   i32 res = memcmp(read_ptr, admin_magic, ADMIN_MAGIC_LEN);
   if (res != 0) {
-    cli->error = safe_strdup("Unrecognized handshake response");
+    _set_error(cli, "Unrecognized handshake response");
     cl_disconnect(cli);
     return;
   }
@@ -279,7 +284,8 @@ static void _handshake_recv(client *cli) {
     selector_set_interest(cli->s, cli->fd, OP_READ | OP_WRITE);
     cli->state = CS_READY;
   } else {
-    cli->error = safe_strdup(
+    _set_error(
+      cli,
       cli->status <= AR_BAD_REQUEST ? _status_msg[cli->status]
                                     : "Unrecognized handshake response"
     );
@@ -308,7 +314,7 @@ static void _finish_connection(client *cli) {
   if (res != 0) err = errno;
 
   if (err) {
-    cli->error = safe_strdup(strerror(err));
+    _set_error(cli, strerror(err));
     cl_disconnect(cli);
   } else {
     _prepare_auth(cli);
@@ -324,7 +330,7 @@ static void _handshake_send(client *cli) {
     if (errno == EAGAIN || errno == EWOULDBLOCK) {
       return; // Try again when writable
     } else {
-      cli->error = safe_strdup(strerror(errno));
+      _set_error(cli, strerror(errno));
       cl_disconnect(cli);
     }
   }
@@ -431,6 +437,8 @@ void cl_shutdown(client *cli) {
   cli->in = (buffer){0};
   if (cli->out.data) free(cli->out.data);
   cli->out = (buffer){0};
+  if (cli->error) free(cli->error);
+  cli->error = NULL;
 
   selector_destroy(cli->s);
   selector_close();
@@ -461,7 +469,7 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
   struct sockaddr_storage sa;
   socklen_t len;
   if (!build_sockaddr(cli->address, cli->port, &sa, &len)) {
-    cli->error = safe_strdup("invalid server address");
+    _set_error(cli, "invalid server address");
     return false;
   }
 
@@ -489,7 +497,7 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
   } else if (errno == EINPROGRESS || errno == EINTR) {
     cli->state = CS_CONNECT;
   } else {
-    cli->error = safe_strdup(strerror(errno));
+    _set_error(cli, strerror(errno));
     cl_disconnect(cli);
     return false;
   }

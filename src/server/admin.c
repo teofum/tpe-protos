@@ -195,9 +195,6 @@ static void session_destroy(admin_session *ses) {
 
 static admin_session *
 session_new(i32 client_fd, fd_selector s, admin_server *srv) {
-  // Set the client socket to nonblocking
-  if (selector_fd_set_nio(client_fd) == -1) return NULL;
-
   // Create session. Here starts the handshake deadline.
   // HANDSHAKE's on_arrival only runs with the first event, which may never
   // come.

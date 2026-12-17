@@ -788,6 +788,8 @@ void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   const char *status_name = res->status <= AR_BAD_REQUEST
                               ? admin_status_name[res->status]
                               : "unknown status";
+  if (cs->error) free(cs->error);
+  cs->error = NULL;
   assert(
     asprintf(&cs->error, "Error response from server: %s", status_name) != -1
   );
@@ -807,6 +809,7 @@ bool res_handle_responses(client *cli, cs_client *cs) {
 
     response_handler handler = _dispatch[res.method];
     if (!handler) {
+      if (cs->error) free(cs->error);
       cs->error = strdup("Unhandled response from server");
       if (res.data) free(res.data);
       memset(&res, 0, sizeof(client_response));

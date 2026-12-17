@@ -65,7 +65,7 @@ void cui_main(client *cli, cs_client *cs) {
     }
     ui_frame_end();
 
-    cui_statusline(cli, cs);
+    cui_statusline(cli, cs, !cs->error);
     break;
   }
   case CS_CONNECT:
@@ -122,7 +122,7 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
 /* -- Shared statusline/nav help -------------------------------------------- */
 
-void cui_statusline(client *cli, cs_client *cs) {
+void cui_statusline(client *cli, cs_client *cs, bool active) {
   bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
 
   ui_anchor_next(UI_START, UI_END);
@@ -146,12 +146,14 @@ void cui_statusline(client *cli, cs_client *cs) {
   }
   ui_frame_end();
 
-  if (ui_take_char('q')) cs->exit_requested = true;
-  if (ui_take_char('d')) cs_switch_panel(cli, cs, P_DASHBOARD);
-  if (ui_take_char('l')) cs_switch_panel(cli, cs, P_LOGS);
-  if (ui_take_char('s')) cs_switch_panel(cli, cs, P_SESSIONS);
-  if (ui_take_char('u')) cs_switch_panel(cli, cs, P_USERS);
-  if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
+  if (active) {
+    if (ui_take_char('q')) cs->exit_requested = true;
+    if (ui_take_char('d')) cs_switch_panel(cli, cs, P_DASHBOARD);
+    if (ui_take_char('l')) cs_switch_panel(cli, cs, P_LOGS);
+    if (ui_take_char('s')) cs_switch_panel(cli, cs, P_SESSIONS);
+    if (ui_take_char('u')) cs_switch_panel(cli, cs, P_USERS);
+    if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
+  }
 }
 
 /* -- Dashboard ------------------------------------------------------------- */
