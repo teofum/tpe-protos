@@ -49,6 +49,11 @@ typedef struct ui_textbuf {
   usize len, cap, cur;
 } ui_textbuf;
 
+typedef struct ui_numbuf {
+  i64 val;
+  i64 min, max, step;
+} ui_numbuf;
+
 typedef struct ui_tabindex {
   u16 idx, n_items;
 } ui_tabindex;
@@ -74,8 +79,10 @@ void ui_end();      // End a frame. Call once per frame after any UI calls.
 
 void ui_update_input(); // Update input system, usually called after `ui_begin`.
 i32 ui_char();
+bool ui_take_char(i32 key); // If input is key return true and consume it
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap);
+void ui_numbuf_init(ui_numbuf *buf, i64 min, i64 max, i64 step);
 
 ui_tabindex ui_tabindex_create(u16 n_items);
 void ui_tabindex_update(ui_tabindex *ti);
@@ -105,8 +112,7 @@ void ui_rect(rect r);
 
 void ui_frame_begin(rect r, ui_frame_style style, vec2i padding);
 void ui_frame_end();
-
-void ui_window(rect r, const char *title);
+void ui_window(rect r, const char *title, vec2i padding);
 
 void ui_text(rect r, const char *fmt, ...);
 void ui_text_a(rect r, i32 attr, const char *fmt, ...);
@@ -114,8 +120,12 @@ void ui_text_wrap(rect r, const char *fmt, ...);
 
 bool ui_button(rect r, const char *label, bool active);
 
+bool ui_checkbox(rect r, const char *label, bool *checked, bool active);
+
 bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active);
 bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active);
+
+bool ui_numinput(rect r, const char *label, ui_numbuf *buf, bool active);
 
 void ui_histogram(
   rect r,

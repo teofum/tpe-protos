@@ -3,8 +3,7 @@
 
 #include <shared/types.h>
 
-// Include the implementation to access the generic base operations.
-#include "../dyn_array.c"
+#include <shared/dyn_array.h>
 
 #include "config_test_utils.h"
 
