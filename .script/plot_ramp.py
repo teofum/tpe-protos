@@ -10,6 +10,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 
 
 def load_rows(path):
@@ -121,6 +122,51 @@ def plot_status_deltas(rows, out_path, x_axis):
     plt.close(fig)
 
 
+def plot_throughput(rows, out_path, x_axis):
+    if x_axis == "attempts":
+        x = [int(r["tester_active"]) for r in rows]
+        x_label = "Active attempts (tester_active)"
+    else:
+        x = [int(r["current_sessions"]) for r in rows]
+        x_label = "Server concurrent sessions (current_sessions)"
+
+    c2r = [int(r["relayed_c2r_bytes_per_sec"]) for r in rows]
+    r2c = [int(r["relayed_r2c_bytes_per_sec"]) for r in rows]
+
+    fig, ax = plt.subplots(figsize=(10, 6), constrained_layout=True)
+    ax.scatter(
+        x,
+        c2r,
+        s=14,
+        alpha=0.7,
+        label="client -> remote (c2r)",
+        color="#1f77b4",
+        edgecolors="none",
+    )
+    ax.scatter(
+        x,
+        r2c,
+        s=14,
+        alpha=0.7,
+        label="remote -> client (r2c)",
+        color="#ff7f0e",
+        edgecolors="none",
+    )
+    ax.set_xlabel(x_label)
+    ax.set_ylabel("Relayed throughput (bytes/s)")
+    ax.set_title(
+        "Ramp: relayed throughput vs offered load "
+        f"({x_axis} on x axis)"
+    )
+    ax.yaxis.set_major_formatter(
+        matplotlib.ticker.FuncFormatter(lambda v, _: f"{v / 1e6:.0f}M")
+    )
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="upper right")
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv_path", help="ramp results CSV")
@@ -144,10 +190,13 @@ def main():
 
     p1 = os.path.join(out_dir, "active_attempts_vs_server_sessions.png")
     p2 = os.path.join(out_dir, "status_deltas_vs_load.png")
+    p3 = os.path.join(out_dir, "throughput_vs_load.png")
     plot_attempts_vs_sessions(rows, p1)
     plot_status_deltas(rows, p2, args.x_axis)
+    plot_throughput(rows, p3, args.x_axis)
     print(p1)
     print(p2)
+    print(p3)
 
 
 if __name__ == "__main__":
