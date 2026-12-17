@@ -347,21 +347,21 @@ Para la prueba por número de sesiones, se intentó alcanzar un número muy elev
 
 \section{Guía de instalación}
 
-El servidor utiliza \texttt{epoll}, por lo que se compila y ejecuta en Linux. Desde la raíz del proyecto, en Ubuntu o Debian se necesitan un compilador de C, \texttt{make}, \texttt{pkg-config} y las cabeceras de \texttt{ncursesw} para el cliente. Se instalan y se compila con:
+Para levantar el servidor se necesitan Git, \texttt{make} y Docker con Compose. Desde una terminal:
 
 \begin{verbatim}
-sudo apt update
-sudo apt install build-essential pkg-config libncurses-dev
-make all
+git clone https://github.com/teofum/tpe-protos.git
+cd tpe-protos
+make serve
 \end{verbatim}
 
-La compilación genera \texttt{out/server} y \texttt{out/client}; no requiere una instalación posterior. También se puede ejecutar \texttt{make} desde la raíz para compilar dentro del contenedor de desarrollo con Docker Compose. Los comandos siguientes suponen que se ejecutan los binarios en Linux, desde la raíz del proyecto.
+\texttt{make serve} usa el contenedor Linux definido por el proyecto, compila \texttt{out/server} y deja el servidor ejecutándose en primer plano. No hace falta instalar las dependencias de C en el equipo anfitrión. Se detiene con \texttt{Ctrl+C}. El servidor también puede compilarse de forma nativa en Linux con \texttt{make all}, que genera \texttt{out/server} y \texttt{out/client}.
 
-El servidor necesita al menos un usuario configurado para poder autenticar conexiones. Por ejemplo, se lo puede iniciar sin archivo de configuración con \texttt{out/server -u admin:clave:ADMIN}. Por defecto escucha SOCKS5 en \texttt{127.0.0.1:1080} y monitoreo en \texttt{127.0.0.1:1081}. En otra terminal, \texttt{out/client} abre el cliente de monitoreo y pide las credenciales; \texttt{out/client -a 127.0.0.1 -p 1081} permite indicar el extremo explícitamente. Para detener el servidor se puede enviar \texttt{SIGINT} con \texttt{Ctrl+C}.
+El arranque básico no instala usuarios: el proceso queda corriendo, pero todavía no puede autenticar clientes. Además, \texttt{make serve} usa \texttt{docker compose run}, que no publica los puertos del contenedor al equipo anfitrión. Para probar el proxy desde el anfitrión hay que agregar usuarios, escuchar en la interfaz del contenedor y publicar los puertos, como en el ejemplo de configuración siguiente.
 
 \section{Instrucciones de configuración}
 
-Al arrancar, el servidor aplica los valores por defecto, luego el archivo indicado con \texttt{-f} o \texttt{--config} y, por último, las opciones de línea de comandos. No busca un archivo automáticamente. Si se indica uno inexistente, vacío o inválido, el arranque falla. Los usuarios definidos en el archivo y con \texttt{-u} se agregan; un nombre repetido es un error, aunque las contraseñas coincidan.
+Al arrancar, el servidor aplica los valores por defecto, luego el archivo indicado con \texttt{-f} o \texttt{--config} y, por último, las opciones de línea de comandos. \texttt{make serve} no pasa un archivo de configuración y el servidor no lo busca automáticamente. Si se indica uno inexistente, vacío o inválido, el arranque falla. Los usuarios definidos en el archivo y con \texttt{-u} se agregan; un nombre repetido es un error, aunque las contraseñas coincidan.
 
 El archivo contiene una asignación \texttt{clave=valor} por línea. Las claves distinguen mayúsculas de minúsculas; se ignoran las líneas vacías y aquellas cuyo primer carácter no blanco es \texttt{\#}. Los comentarios deben ocupar una línea completa. Se quitan espacios y tabulaciones alrededor de claves y valores. Los valores no llevan comillas; \texttt{true} y \texttt{false} son los únicos booleanos válidos. Una clave desconocida, una clave simple repetida o un valor fuera de rango invalida todo el archivo.
 
@@ -397,12 +397,12 @@ Un administrador puede cambiar en ejecución los tamaños de buffers, los tiempo
 
 \section{Ejemplos de configuración}
 
-El siguiente archivo \texttt{servidor.conf} inicia el proxy en el puerto 1095 y el servicio de monitoreo en el 1096. El usuario \texttt{cliente} puede usar SOCKS5; \texttt{admin} también puede entrar al cliente de monitoreo. Las claves omitidas conservan los valores de la tabla anterior.
+El siguiente archivo \texttt{servidor.conf}, guardado en la raíz del proyecto, inicia el proxy en el puerto 1095 y el servicio de monitoreo en el 1096. Ambos escuchan en todas las interfaces del contenedor; los puertos se publican solo en la interfaz local del anfitrión. El usuario \texttt{cliente} puede usar SOCKS5; \texttt{admin} también puede entrar al cliente de monitoreo. Las claves omitidas conservan los valores de la tabla anterior.
 
 \begin{verbatim}
-socks_address=127.0.0.1
+socks_address=0.0.0.0
 socks_port=1095
-admin_address=127.0.0.1
+admin_address=0.0.0.0
 admin_port=1096
 log_enabled=true
 log_path=access.log
@@ -410,16 +410,18 @@ user=cliente:clave-cliente:USER
 user=admin:clave-admin:ADMIN
 \end{verbatim}
 
-Desde la raíz del proyecto, se inicia el servidor y se abren las otras dos conexiones en terminales separadas:
+Desde la raíz del proyecto, el siguiente comando compila y ejecuta el servidor configurado en Docker. En otra terminal se puede probar el proxy desde el anfitrión:
 
 \begin{verbatim}
-out/server -f servidor.conf
-out/client -a 127.0.0.1 -p 1096
+docker compose run -q --rm --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:1095:1095 -p 127.0.0.1:1096:1096 \
+  dev sh -c 'make out/server && out/server -f servidor.conf'
+
 curl --socks5-hostname 127.0.0.1:1095 \
      --proxy-user cliente:clave-cliente http://example.com
 \end{verbatim}
 
-El cliente de monitoreo pide \texttt{admin} y \texttt{clave-admin}. El pedido \texttt{curl} usa \texttt{cliente} y \texttt{clave-cliente} para autenticarse en SOCKS5. Se puede reemplazar el destino por cualquier servicio HTTP accesible desde el servidor.
+El pedido \texttt{curl} usa \texttt{cliente} y \texttt{clave-cliente} para autenticarse en SOCKS5. El servicio de monitoreo queda disponible en \texttt{127.0.0.1:1096} del anfitrión para un cliente que se autentique como \texttt{admin} con \texttt{clave-admin}. Se puede reemplazar el destino de \texttt{curl} por cualquier servicio HTTP accesible desde el servidor.
 
 \section{Documento de diseño}
 
