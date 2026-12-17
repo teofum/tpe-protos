@@ -32,7 +32,7 @@ void cui_logs(client *cli, cs_client *cs, bool active);
 
 void cui_sessions(client *cli, cs_sessions *s);
 
-void cui_users();
+void cui_users(client *cli, cs_client *cs, bool active);
 
 void cui_config(client *cli, cs_client *cs, bool active);
 

@@ -222,6 +222,25 @@ typedef struct {
   bool change_acknowledged; // Last CREATE/PASSWD/GRANT/DELETE succeeded
 } cs_users;
 
+typedef enum {
+  CS_USER_DIALOG_NONE,
+  CS_USER_DIALOG_NEW,
+  CS_USER_DIALOG_PASSWD,
+  CS_USER_DIALOG_ROLE,
+  CS_USER_DIALOG_DELETE,
+} cs_user_dialog;
+
+typedef struct {
+  ui_tabindex ti;
+  cs_user_dialog dialog;
+  ui_tabindex dialog_ti;
+
+  char target[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  ui_textbuf username;
+  ui_textbuf password;
+  auth_role role;
+} cs_users_ui;
+
 /** Config */
 typedef struct {
   ui_numbuf handshake_buffer_size;
@@ -259,6 +278,7 @@ typedef struct cs_client {
   cs_logs query_logs;
   cs_logs_ui logs_ui;
   cs_users users;
+  cs_users_ui users_ui;
   cs_config config;
 
   cs_logs_ctx logs_pending;

@@ -57,7 +57,7 @@ void cui_main(client *cli, cs_client *cs) {
       cui_sessions(cli, &cs->sessions);
       break;
     case P_USERS:
-      cui_users();
+      cui_users(cli, cs, !cs->error);
       break;
     case P_CONFIG:
       cui_config(cli, cs, !cs->error);
@@ -772,11 +772,324 @@ void cui_sessions(client *cli, cs_sessions *s) {
 
 /* -- Users ----------------------------------------------------------------- */
 
-void cui_users() {
-  ui_rect((rect){0, 0}); // Placeholder
+static void _users_open_dialog(
+  cs_client *cs,
+  cs_user_dialog dialog,
+  const cs_user *target
+) {
+  cs_users_ui *ui = &cs->users_ui;
+  ui->dialog = dialog;
+  ui->target[0] = '\0';
+  if (target) { strlcpy(ui->target, target->username, sizeof ui->target); }
+
+  switch (dialog) {
+  case CS_USER_DIALOG_NEW:
+    ui_textbuf_clear(&ui->username);
+    ui_textbuf_clear(&ui->password);
+    ui->role = ROLE_USER;
+    ui->dialog_ti = ui_tabindex_create(7);
+    break;
+  case CS_USER_DIALOG_PASSWD:
+    ui_textbuf_clear(&ui->password);
+    ui->dialog_ti = ui_tabindex_create(3);
+    break;
+  case CS_USER_DIALOG_ROLE:
+    ui->role = target ? target->role : ROLE_USER;
+    ui->dialog_ti = ui_tabindex_create(5);
+    break;
+  case CS_USER_DIALOG_DELETE:
+    ui->dialog_ti = ui_tabindex_create(2);
+    break;
+  default:
+    break;
+  }
+}
+
+static void _users_role_checkbox(
+  cs_users_ui *ui,
+  auth_role role,
+  i16 x,
+  i16 y,
+  bool active
+) {
+  bool checked = ui->role == role;
+  if (ui_checkbox((rect){x, y}, auth_role_name(role), &checked, active)) {
+    if (checked) ui->role = role;
+  }
+}
+
+static void _users_dialog_buttons(
+  ui_tabindex *ti,
+  bool active,
+  u16 cancel_idx,
+  u16 confirm_idx,
+  const char *confirm_label,
+  bool *cancel,
+  bool *confirm
+) {
+  ui_anchor_next(UI_CENTER, UI_END);
+  ui_origin_next(UI_END, UI_END);
+  *cancel = ui_button(
+    (rect){-1, -1, 10},
+    "cancel",
+    active && ui_tabitem(ti, cancel_idx)
+  );
+
+  ui_anchor_next(UI_CENTER, UI_END);
+  ui_origin_next(UI_START, UI_END);
+  *confirm = ui_button(
+    (rect){1, -1, 10},
+    confirm_label,
+    active && ui_tabitem(ti, confirm_idx)
+  );
+}
+
+static void _users_draw_dialog(client *cli, cs_client *cs, bool active) {
+  cs_users_ui *ui = &cs->users_ui;
+  cs_user_dialog dialog = ui->dialog;
+  if (dialog == CS_USER_DIALOG_NONE) return;
+
+  ui_tabindex *ti = &ui->dialog_ti;
+  if (active) ui_tabindex_update(ti);
+
+  rect wr;
+  const char *title;
+  switch (dialog) {
+  case CS_USER_DIALOG_NEW:
+    wr = (rect){0, 0, 38, 15};
+    title = "new user";
+    break;
+  case CS_USER_DIALOG_PASSWD:
+    wr = (rect){0, 0, 38, 9};
+    title = "change password";
+    break;
+  case CS_USER_DIALOG_ROLE:
+    wr = (rect){0, 0, 38, 8};
+    title = "change role";
+    break;
+  case CS_USER_DIALOG_DELETE:
+    wr = (rect){0, 0, 46, 9};
+    title = "delete user";
+    break;
+  default:
+    return;
+  }
+
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
-  ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
+  ui_window(wr, title, (vec2i){2, 1});
+
+  bool cancel = false;
+  bool confirm = false;
+
+  switch (dialog) {
+  case CS_USER_DIALOG_NEW: {
+    i16 y = 0;
+    if (
+      ui_textinput(
+        (rect){0, y},
+        "username",
+        &ui->username,
+        active && ui_tabitem(ti, 0)
+      )
+    )
+      ui_tabindex_next(ti);
+
+    y += 4;
+    if (
+      ui_maskedinput(
+        (rect){0, y},
+        "password",
+        &ui->password,
+        active && ui_tabitem(ti, 1)
+      )
+    )
+      ui_tabindex_next(ti);
+
+    y += 4;
+    _users_role_checkbox(ui, ROLE_USER, 0, y, active && ui_tabitem(ti, 2));
+    _users_role_checkbox(ui, ROLE_MONITOR, 9, y, active && ui_tabitem(ti, 3));
+    _users_role_checkbox(ui, ROLE_ADMIN, 20, y, active && ui_tabitem(ti, 4));
+    _users_dialog_buttons(ti, active, 5, 6, "ok", &cancel, &confirm);
+    break;
+  }
+  case CS_USER_DIALOG_PASSWD:
+    if (
+      ui_maskedinput(
+        (rect){0, 0},
+        "new password",
+        &ui->password,
+        active && ui_tabitem(ti, 0)
+      )
+    )
+      ui_tabindex_next(ti);
+    _users_dialog_buttons(ti, active, 1, 2, "ok", &cancel, &confirm);
+    break;
+  case CS_USER_DIALOG_ROLE:
+    _users_role_checkbox(ui, ROLE_USER, 0, 0, active && ui_tabitem(ti, 0));
+    _users_role_checkbox(ui, ROLE_MONITOR, 9, 0, active && ui_tabitem(ti, 1));
+    _users_role_checkbox(ui, ROLE_ADMIN, 20, 0, active && ui_tabitem(ti, 2));
+    _users_dialog_buttons(ti, active, 3, 4, "ok", &cancel, &confirm);
+    break;
+  case CS_USER_DIALOG_DELETE: {
+    vec2i avail = ui_avail((vec2i){0, 0});
+    ui_color_next(RGB(5, 2, 2));
+    ui_text_wrap((rect){0, 0, avail.x, 3}, "Delete user \"%s\"?", ui->target);
+    _users_dialog_buttons(ti, active, 0, 1, "delete", &cancel, &confirm);
+    break;
+  }
+  default:
+    break;
+  }
+
+  ui_frame_end();
+
+  if (cancel) {
+    ui->dialog = CS_USER_DIALOG_NONE;
+    return;
+  }
+  if (!confirm) return;
+
+  bool ok = false;
+  switch (dialog) {
+  case CS_USER_DIALOG_NEW:
+    ok = req_create_user(cli, ui->username.buf, ui->password.buf, ui->role);
+    break;
+  case CS_USER_DIALOG_PASSWD:
+    ok = req_passwd_user(cli, ui->target, ui->password.buf);
+    break;
+  case CS_USER_DIALOG_ROLE:
+    ok = req_grant_user(cli, ui->target, ui->role);
+    break;
+  case CS_USER_DIALOG_DELETE:
+    ok = req_delete_user(cli, ui->target);
+    break;
+  default:
+    break;
+  }
+  if (ok) ui->dialog = CS_USER_DIALOG_NONE;
+}
+
+static void _users_draw_hints(bool is_admin, bool self) {
+  if (!is_admin) return;
+
+  struct {
+    char key;
+    const char *label;
+  } hints[4];
+  usize n_hints = 0;
+  hints[n_hints++] = (typeof(hints[0])){'n', "new"};
+  hints[n_hints++] = (typeof(hints[0])){'p', "passwd"};
+  if (!self) {
+    hints[n_hints++] = (typeof(hints[0])){'r', "role"};
+    hints[n_hints++] = (typeof(hints[0])){'x', " delete"};
+  }
+
+  i16 total = (i16) (n_hints - 1);
+  for (usize i = 0; i < n_hints; i++) total += (i16) strlen(hints[i].label) + 2;
+
+  i16 x = -(total - 1);
+  ui_anchor(UI_END, UI_START);
+  for (usize i = 0; i < n_hints; i++) {
+    i16 w = (i16) strlen(hints[i].label) + 2;
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){x, -2}, "┐%*s┌", w - 2, "");
+    ui_text((rect){x + 1, -2}, "%s", hints[i].label);
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "%c", hints[i].key);
+    x += w + 1;
+  }
+  ui_anchor(UI_START, UI_START);
+}
+
+void cui_users(client *cli, cs_client *cs, bool active) {
+  cs_users *users = &cs->users;
+  cs_users_ui *ui = &cs->users_ui;
+  bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
+
+  usize count = da_size(&users->records);
+  if (count > 0xFFFF) count = 0xFFFF;
+  if ((usize) ui->ti.n_items != count) {
+    ui->ti.n_items = (u16) count;
+    if (ui->ti.idx >= ui->ti.n_items)
+      ui->ti.idx = count ? (u16) (count - 1) : 0;
+  }
+
+  if (active && ui->dialog == CS_USER_DIALOG_NONE && ui->ti.n_items > 0) {
+    ui_tabindex_update(&ui->ti);
+    if (ui_take_char(KEY_DOWN)) {
+      ui_tabindex_next(&ui->ti);
+    } else if (ui_take_char(KEY_UP)) {
+      ui_tabindex_prev(&ui->ti);
+    }
+  }
+
+  if (ui->ti.n_items == 0) {
+    ui->ti.idx = 0;
+  } else if (ui->ti.idx >= ui->ti.n_items) {
+    ui->ti.idx = ui->ti.n_items - 1;
+  }
+
+  cs_user *selected =
+    ui->ti.n_items > 0 ? da_get(&users->records, ui->ti.idx) : NULL;
+  bool self =
+    selected != NULL && strcmp(selected->username, cl_get_username(cli)) == 0;
+
+  ui_window((rect){0, 0}, "users", (vec2i){2, 1});
+  {
+    _users_draw_hints(is_admin, self);
+
+    vec2i avail = ui_avail((vec2i){0, 0});
+    ui_color_next(COLOR_DIM);
+    ui_text_a((rect){0, 0}, A_BOLD, "%-10s %s", "role", "username");
+
+    if (!users->has_list) {
+      ui_text((rect){0, 1}, "Fetching users...");
+    } else if (count == 0) {
+      ui_text((rect){0, 1}, "No users configured");
+    } else {
+      usize max_rows = avail.y > 1 ? (usize) (avail.y - 1) : 0;
+      usize offset = 0;
+      if (max_rows > 0 && ui->ti.idx >= max_rows)
+        offset = ui->ti.idx - max_rows + 1;
+
+      for (usize row = 0; row < max_rows && offset + row < count; row++) {
+        usize i = offset + row;
+        cs_user *user = da_get(&users->records, i);
+        const char *role = auth_role_name(user->role);
+        if (!role) role = "?";
+
+        char line[512];
+        snprintf(line, sizeof line, "%-10s %s", role, user->username);
+        i32 max_w = avail.x > 0 ? avail.x : 0;
+        if ((usize) max_w < sizeof line && strlen(line) > (usize) max_w)
+          line[max_w] = '\0';
+
+        i16 y = (i16) (row + 1);
+        if (i == ui->ti.idx) {
+          ui_color_next(BG(COLOR_HIGHLIGHT));
+          ui_text((rect){0, y, avail.x}, "%-*s", max_w, line);
+        } else {
+          ui_text((rect){0, y}, "%s", line);
+        }
+      }
+    }
+
+    if (active && ui->dialog == CS_USER_DIALOG_NONE && is_admin) {
+      if (ui_take_char('n')) {
+        _users_open_dialog(cs, CS_USER_DIALOG_NEW, NULL);
+      } else if (selected && ui_take_char('p')) {
+        _users_open_dialog(cs, CS_USER_DIALOG_PASSWD, selected);
+      } else if (selected && !self && ui_take_char('r')) {
+        _users_open_dialog(cs, CS_USER_DIALOG_ROLE, selected);
+      } else if (selected && !self && ui_take_char('x')) {
+        _users_open_dialog(cs, CS_USER_DIALOG_DELETE, selected);
+      }
+    }
+
+    if (ui->dialog != CS_USER_DIALOG_NONE) _users_draw_dialog(cli, cs, active);
+  }
+  ui_frame_end();
 }
 
 /* -- Config ---------------------------------------------------------------- */

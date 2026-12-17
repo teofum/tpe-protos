@@ -506,6 +506,10 @@ auth_role cl_get_role(client *cli) {
   return cli->role;
 }
 
+const char *cl_get_username(client *cli) {
+  return cli->uname;
+}
+
 client_state cl_state(client *cli) {
   return cli->state;
 }

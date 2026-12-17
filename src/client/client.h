@@ -46,6 +46,7 @@ bool cl_push_request(client *cli, client_request *req);
 bool cl_pop_response(client *cli, client_response *out_res);
 
 auth_role cl_get_role(client *cli);
+const char *cl_get_username(client *cli);
 client_state cl_state(client *cli);
 const char *cl_error(client *cli);
 
