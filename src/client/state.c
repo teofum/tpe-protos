@@ -1,4 +1,6 @@
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <client/request.h>
 #include <client/ui.h>
@@ -14,6 +16,10 @@
 
 #define LOGIN_UI_ITEMS 4
 #define CONFIG_UI_ITEMS 9
+#define LOGS_UI_ITEMS 20
+
+#define LOGS_MIN_YEAR 1970
+#define LOGS_MAX_YEAR 9999
 
 #define STATS_TIMER_DEFAULT 1000
 #define STATS_HISTORY_SIZE 256
@@ -25,6 +31,7 @@
 
 const char *cs_ui_panel_name[] = {
   [P_DASHBOARD] = "dashboard",
+  [P_LOGS] = "logs",
   [P_SESSIONS] = "sessions",
   [P_USERS] = "users",
   [P_CONFIG] = "config",
@@ -91,6 +98,215 @@ static void _init_logs(cs_logs *logs) {
 
 static void _destroy_logs(cs_logs *logs) {
   timer_set_mode(&logs->timer, TIMER_DISABLED);
+}
+
+static bool _is_leap_year(i64 year) {
+  return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+static i64 _days_in_month(i64 year, i64 month) {
+  static const i64 days[] = {31, 28, 31, 30, 31, 30,
+                             31, 31, 30, 31, 30, 31};
+  if (month < 1 || month > 12) return 31;
+  if (month == 2 && _is_leap_year(year)) return 29;
+  return days[month - 1];
+}
+
+static void _update_date_bounds(
+  ui_numbuf *year,
+  ui_numbuf *month,
+  ui_numbuf *day
+) {
+  i64 max_day = _days_in_month(year->val, month->val);
+  day->max = max_day;
+  if (day->val > max_day) day->val = max_day;
+  if (day->val < day->min) day->val = day->min;
+}
+
+void cs_logs_ui_update_bounds(cs_logs_ui *ui) {
+  if (!ui) return;
+  _update_date_bounds(&ui->from_year, &ui->from_month, &ui->from_day);
+  _update_date_bounds(&ui->to_year, &ui->to_month, &ui->to_day);
+}
+
+static void _datetime_default(i64 out[5], int day_offset) {
+  time_t secs = get_wall_time().tv_sec;
+  struct tm tm;
+  localtime_r(&secs, &tm);
+  tm.tm_mday += day_offset;
+  tm.tm_hour = 0;
+  tm.tm_min = 0;
+  tm.tm_sec = 0;
+  tm.tm_isdst = -1;
+  mktime(&tm);
+
+  out[0] = tm.tm_year + 1900;
+  out[1] = tm.tm_mon + 1;
+  out[2] = tm.tm_mday;
+  out[3] = 0;
+  out[4] = 0;
+}
+
+static u64 _datetime_to_ms(const i64 dt[5]) {
+  struct tm tm = {
+    .tm_year = (int) dt[0] - 1900,
+    .tm_mon = (int) dt[1] - 1,
+    .tm_mday = (int) dt[2],
+    .tm_hour = (int) dt[3],
+    .tm_min = (int) dt[4],
+    .tm_sec = 0,
+    .tm_isdst = -1,
+  };
+  time_t secs = mktime(&tm);
+  if (secs == (time_t) -1) return 0;
+  return (u64) secs * 1000;
+}
+
+static void _set_datetime(
+  ui_numbuf *year,
+  ui_numbuf *month,
+  ui_numbuf *day,
+  ui_numbuf *hour,
+  ui_numbuf *minute,
+  const i64 dt[5]
+) {
+  year->val = dt[0];
+  month->val = dt[1];
+  day->val = dt[2];
+  hour->val = dt[3];
+  minute->val = dt[4];
+}
+
+static void _init_datetime_numbufs(
+  ui_numbuf *year,
+  ui_numbuf *month,
+  ui_numbuf *day,
+  ui_numbuf *hour,
+  ui_numbuf *minute
+) {
+  ui_numbuf_init(year, LOGS_MIN_YEAR, LOGS_MAX_YEAR, 1);
+  ui_numbuf_init(month, 1, 12, 1);
+  ui_numbuf_init(day, 1, 31, 1);
+  ui_numbuf_init(hour, 0, 23, 1);
+  ui_numbuf_init(minute, 0, 59, 1);
+}
+
+void cs_logs_ui_clear(cs_logs_ui *ui) {
+  if (!ui) return;
+
+  i64 from[5], to[5];
+  _datetime_default(from, 0);
+  _datetime_default(to, 1);
+
+  ui->from_enabled = false;
+  _set_datetime(
+    &ui->from_year,
+    &ui->from_month,
+    &ui->from_day,
+    &ui->from_hour,
+    &ui->from_minute,
+    from
+  );
+
+  ui->to_enabled = false;
+  _set_datetime(
+    &ui->to_year,
+    &ui->to_month,
+    &ui->to_day,
+    &ui->to_hour,
+    &ui->to_minute,
+    to
+  );
+
+  for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++)
+    ui->types[type] = true;
+
+  if (ui->username.buf) {
+    ui->username.buf[0] = '\0';
+    ui->username.len = 0;
+    ui->username.cur = 0;
+  }
+
+  cs_logs_ui_update_bounds(ui);
+}
+
+static void _init_logs_ui(cs_logs_ui *ui) {
+  if (ui->username.buf) free(ui->username.buf);
+  memset(ui, 0, sizeof(cs_logs_ui));
+
+  _init_datetime_numbufs(
+    &ui->from_year,
+    &ui->from_month,
+    &ui->from_day,
+    &ui->from_hour,
+    &ui->from_minute
+  );
+  _init_datetime_numbufs(
+    &ui->to_year,
+    &ui->to_month,
+    &ui->to_day,
+    &ui->to_hour,
+    &ui->to_minute
+  );
+  ui_textbuf_init(&ui->username, AUTH_MAX_CREDENTIAL_LENGTH);
+  ui->ti = ui_tabindex_create(LOGS_UI_ITEMS);
+  cs_logs_ui_clear(ui);
+}
+
+static void _destroy_logs_ui(cs_logs_ui *ui) {
+  if (ui->username.buf) free(ui->username.buf);
+}
+
+void cs_logs_ui_build_filter(
+  const cs_logs_ui *ui,
+  cs_log_filter *out
+) {
+  if (!ui || !out) return;
+  memset(out, 0, sizeof *out);
+
+  if (ui->from_enabled) {
+    i64 from[5] = {
+      ui->from_year.val,
+      ui->from_month.val,
+      ui->from_day.val,
+      ui->from_hour.val,
+      ui->from_minute.val,
+    };
+    out->from_ms = _datetime_to_ms(from);
+  }
+
+  if (ui->to_enabled) {
+    i64 to[5] = {
+      ui->to_year.val,
+      ui->to_month.val,
+      ui->to_day.val,
+      ui->to_hour.val,
+      ui->to_minute.val,
+    };
+    out->before_ms = _datetime_to_ms(to);
+  }
+
+  u8 mask = 0;
+  for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++) {
+    if (ui->types[type]) mask |= (u8) (1u << type);
+  }
+  out->type_mask = mask;
+
+  if (ui->username.buf) {
+    strlcpy(out->username, ui->username.buf, sizeof out->username);
+  }
+}
+
+void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter) {
+  if (!cs || !filter) return;
+
+  cs_logs *logs = &cs->logs;
+  logs->n_records = 0;
+  logs->cursor = 0;
+  logs->reached_end = false;
+  logs->loaded = false;
+  logs->fill_mode = CS_LOGS_FILL_REPLACE;
+  logs->filter = *filter;
 }
 
 void cs_logs_start_live(
@@ -197,6 +413,7 @@ void cs_destroy(cs_client *cs) {
   _destroy_login(&cs->login);
   _destroy_stats(&cs->stats);
   _destroy_logs(&cs->logs);
+  _destroy_logs_ui(&cs->logs_ui);
   _destroy_config(&cs->config);
 
   _destroy_users(&cs->users);
@@ -226,6 +443,22 @@ static void _sessions_enter(client *cli, cs_client *cs) {
   i16 available = avail_h - 1;
   if (available < 1) available = 1;
   req_sessions(cli, (u8) min(SESSIONS_MAX, available), 0);
+}
+
+static void _logs_enter(client *cli, cs_client *cs) {
+  (void) cli;
+  cs_logs *logs = &cs->logs;
+  logs->n_records = 0;
+  logs->cursor = 0;
+  logs->reached_end = false;
+  logs->loaded = false;
+  logs->poll_pending = false;
+  logs->fill_mode = CS_LOGS_FILL_REPLACE;
+}
+
+static void _logs_leave(client *cli, cs_client *cs) {
+  (void) cli;
+  (void) cs;
 }
 
 static void _sessions_leave(client *cli, cs_client *cs) {
@@ -258,6 +491,9 @@ static void _panel_leave(client *cli, cs_client *cs) {
   case P_DASHBOARD:
     _dashboard_leave(cli, cs);
     break;
+  case P_LOGS:
+    _logs_leave(cli, cs);
+    break;
   case P_SESSIONS:
     _sessions_leave(cli, cs);
     break;
@@ -274,6 +510,9 @@ static void _panel_enter(client *cli, cs_client *cs) {
   switch (cs->active_panel) {
   case P_DASHBOARD:
     _dashboard_enter(cli, cs);
+    break;
+  case P_LOGS:
+    _logs_enter(cli, cs);
     break;
   case P_SESSIONS:
     _sessions_enter(cli, cs);
@@ -292,6 +531,7 @@ void cs_reset(cs_client *cs, client *cli) {
   _init_stats(&cs->stats);
   _init_sessions(&cs->sessions);
   _init_logs(&cs->logs);
+  _init_logs_ui(&cs->logs_ui);
   _init_config(&cs->config);
 
   cs->active_panel = P_DASHBOARD;

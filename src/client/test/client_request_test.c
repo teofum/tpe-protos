@@ -756,6 +756,68 @@ START_TEST(test_logs_live_reset_and_toggle) {
 }
 END_TEST
 
+START_TEST(test_logs_ui_filter_conversion) {
+  cs_logs_ui ui = {0};
+  ui_textbuf_init(&ui.username, AUTH_MAX_CREDENTIAL_LENGTH);
+  cs_logs_ui_clear(&ui);
+
+  ck_assert(!ui.from_enabled);
+  ck_assert(!ui.to_enabled);
+  ck_assert_uint_eq(ui.username.len, 0);
+  for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++) {
+    ck_assert(ui.types[type]);
+  }
+
+  // Leap years allow Feb 29; non-leap years clamp the day.
+  ui.from_year.val = 2024;
+  ui.from_month.val = 2;
+  ui.from_day.val = 29;
+  cs_logs_ui_update_bounds(&ui);
+  ck_assert_uint_eq(ui.from_day.max, 29);
+  ck_assert_uint_eq(ui.from_day.val, 29);
+
+  ui.from_year.val = 2023;
+  cs_logs_ui_update_bounds(&ui);
+  ck_assert_uint_eq(ui.from_day.max, 28);
+  ck_assert_uint_eq(ui.from_day.val, 28);
+
+  ui.from_enabled = true;
+  ui.from_year.val = 2024;
+  ui.from_month.val = 2;
+  ui.from_day.val = 29;
+  ui.from_hour.val = 12;
+  ui.from_minute.val = 34;
+
+  ui.to_enabled = true;
+  ui.to_year.val = 2024;
+  ui.to_month.val = 3;
+  ui.to_day.val = 1;
+  ui.to_hour.val = 0;
+  ui.to_minute.val = 0;
+
+  for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++) {
+    ui.types[type] = false;
+  }
+  ui.types[LOG_TYPE_AUTH] = true;
+  ui.types[LOG_TYPE_CLOSE] = true;
+
+  strlcpy(ui.username.buf, "alice", ui.username.cap + 1);
+  ui.username.len = strlen("alice");
+
+  cs_log_filter filter;
+  cs_logs_ui_build_filter(&ui, &filter);
+  ck_assert(filter.from_ms != 0);
+  ck_assert(filter.before_ms > filter.from_ms);
+  ck_assert_uint_eq(
+    filter.type_mask,
+    (1u << LOG_TYPE_AUTH) | (1u << LOG_TYPE_CLOSE)
+  );
+  ck_assert_str_eq(filter.username, "alice");
+
+  free(ui.username.buf);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 static Suite *client_request_suite() {
@@ -780,6 +842,7 @@ static Suite *client_request_suite() {
   tcase_add_test(tc, test_req_logs_rejects_invalid_requests);
   tcase_add_test(tc, test_logs_live_poll_pattern);
   tcase_add_test(tc, test_logs_live_reset_and_toggle);
+  tcase_add_test(tc, test_logs_ui_filter_conversion);
 
   suite_add_tcase(s, tc);
   return s;

@@ -179,6 +179,20 @@ typedef struct {
   bool poll_pending;
 } cs_logs;
 
+/** Logs query filter controls */
+typedef struct {
+  bool from_enabled;
+  ui_numbuf from_year, from_month, from_day, from_hour, from_minute;
+
+  bool to_enabled;
+  ui_numbuf to_year, to_month, to_day, to_hour, to_minute;
+
+  bool types[LOG_TYPE_POP3_CRED + 1];
+  ui_textbuf username;
+
+  ui_tabindex ti;
+} cs_logs_ui;
+
 /** Users */
 typedef struct {
   char username[AUTH_MAX_CREDENTIAL_LENGTH + 1];
@@ -212,6 +226,7 @@ typedef struct {
 
 typedef enum {
   P_DASHBOARD,
+  P_LOGS,
   P_SESSIONS,
   P_USERS,
   P_CONFIG,
@@ -226,6 +241,7 @@ typedef struct cs_client {
   cs_stats stats;
   cs_sessions sessions;
   cs_logs logs;
+  cs_logs_ui logs_ui;
   cs_users users;
   cs_config config;
 
@@ -259,5 +275,17 @@ void cs_logs_reset_live(cs_client *cs);
 void cs_logs_toggle_live(cs_client *cs);
 /** Maximum number of log rows currently visible in the dashboard. */
 u16 cs_logs_pmax(void);
+
+/** Reset the logs filter controls to their defaults. */
+void cs_logs_ui_clear(cs_logs_ui *ui);
+/** Refresh the valid day range for the current year/month. */
+void cs_logs_ui_update_bounds(cs_logs_ui *ui);
+/** Convert the logs filter controls into a request filter. */
+void cs_logs_ui_build_filter(
+  const cs_logs_ui *ui,
+  cs_log_filter *out
+);
+/** Replace the active log query filter and clear fetched records. */
+void cs_logs_start_query(cs_client *cs, const cs_log_filter *filter);
 
 #endif
