@@ -260,14 +260,14 @@ static void _panel_enter(client *cli, cs_client *cs) {
 }
 
 void cs_reset(cs_client *cs, client *cli) {
-  cs->active_panel = P_DASHBOARD;
-  _panel_enter(cli, cs);
-
   _init_login(&cs->login);
   _init_stats(&cs->stats);
   _init_sessions(&cs->sessions);
   _init_logs(&cs->logs);
   _init_config(&cs->config);
+
+  cs->active_panel = P_DASHBOARD;
+  _panel_enter(cli, cs);
 }
 
 void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel) {
