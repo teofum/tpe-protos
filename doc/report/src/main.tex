@@ -35,6 +35,29 @@ Cada estado cuenta con sus propias estructuras privadas de estado interno, almac
   \item[\texttt{DONE}] todo
 \end{description}
 
+\subsection{Registro de accesos}
+
+El servidor mantiene un registro binario \textit{append-only} de los eventos de cada sesión. Todos los registros ocupan 1024 bytes, de modo que el registro $i$ se ubica con una cuenta y la búsqueda por fecha se resuelve con búsqueda binaria sobre los \textit{timestamps}. Cada registro lleva un encabezado común (tipo, corrida del servidor, sesión y hora) y un cuerpo según el tipo:
+
+\begin{description}
+  \item[\texttt{AUTH}] resultado de la autenticación, cliente y usuario.
+  \item[\texttt{CONNECT}] estado SOCKS, destino pedido (FQDN o IP antes de resolver) y dirección a la que se conectó.
+  \item[\texttt{CLOSE}] uno por sesión: motivo de cierre, último estado, bytes en cada sentido y duración.
+  \item[\texttt{POP3\_CRED}] usuario y contraseña capturados, uno por intento de login.
+\end{description}
+
+Con estos registros un administrador puede responder quién se conectó a qué sitio y cuándo. Una sesión se identifica por el par (corrida, número de sesión), que se mantiene único entre reinicios.
+
+Para no bloquear el hilo principal, los registros se acumulan en memoria y se escriben en lote cuando el \textit{buffer} se llena o una vez por vuelta del selector. Si la escritura falla, el lote se conserva y se reintenta. \texttt{SIGINT} y \texttt{SIGTERM} vuelcan los registros pendientes antes de terminar.
+
+La consulta se hace con el método \texttt{LOGS} del protocolo de monitoreo, que filtra por rango de tiempo, tipo, usuario, corrida y sesión, y pagina con un cursor. La lectura corre fuera del hilo principal con un descriptor propio de solo lectura, sobre una foto de la cantidad de registros completos, por lo que no interfiere con la escritura. Cada registro viaja con su longitud, así un cliente puede saltear los tipos que no conoce.
+
+\subsection{Monitoreo de credenciales POP3}
+
+Cuando el destino pedido es el puerto 110 y los disectores están habilitados, el estado \texttt{RELAY} pasa los bytes que van del cliente al destino por un analizador de líneas que reconoce \texttt{USER} y \texttt{PASS}. El analizador conserva su estado entre lecturas, por lo que un comando partido en varios segmentos TCP se reconstruye igual. Cada par completo genera un registro \texttt{POP3\_CRED} y el analizador se reinicia, de modo que los reintentos en una misma conexión también quedan registrados. Un segundo \texttt{USER} antes del \texttt{PASS} reemplaza al anterior.
+
+El tráfico se retransmite sin modificar. Los registros \texttt{POP3\_CRED} solo se entregan por \texttt{LOGS} a usuarios con rol \texttt{ADMIN}; un usuario \texttt{MONITOR} recibe el resto de los registros.
+
 \subsection{Servidor de monitoreo (Admin)}
 
 \subsection{Cliente de monitoreo (Admin)}
@@ -42,6 +65,15 @@ Cada estado cuenta con sus propias estructuras privadas de estado interno, almac
 \section{Problemas encontrados}
 
 \section{Limitaciones de la aplicación}
+
+\begin{itemize}
+  \item El monitoreo de credenciales solo analiza conexiones al puerto 110; un servidor POP3 en otro puerto no se detecta.
+  \item Solo se reconocen \texttt{USER} y \texttt{PASS}. No se capturan \texttt{APOP}, \texttt{AUTH} ni sesiones sobre TLS.
+  \item No se leen las respuestas del servidor POP3, por lo que se registra cada intento sin saber si el login fue aceptado.
+  \item Usuario y contraseña se truncan a 255 bytes, y las líneas de más de 511 bytes se descartan.
+  \item Las contraseñas capturadas se guardan en texto plano en el archivo de registro; su protección depende de los permisos del archivo.
+  \item El archivo de registro no rota ni se compacta: crece 1024 bytes por evento.
+\end{itemize}
 
 \section{Posibles extensiones}
 
