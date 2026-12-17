@@ -1,6 +1,7 @@
 #ifndef ADMIN_TYPES_HEADER
 #define ADMIN_TYPES_HEADER
 
+#include <shared/socks_types.h>
 #include <shared/types.h>
 
 #define ADMIN_MAGIC_LEN 4
@@ -36,5 +37,21 @@ typedef enum {
   AR_BAD_REQUEST = 0x05,   // Request is ill-formed or contains invalid data
 } admin_status;
 extern const char *admin_status_name[];
+
+/** Network-order u64 fields in the STATS response DATA. */
+typedef enum {
+  ADMIN_STATS_TOTAL_SESSIONS = 0,
+  ADMIN_STATS_CURRENT_SESSIONS,
+  ADMIN_STATS_MAX_SESSIONS,
+  ADMIN_STATS_RELAYED_BYTES_C2R,
+  ADMIN_STATS_RELAYED_BYTES_R2C,
+  ADMIN_STATS_REPLIES,
+  ADMIN_STATS_ABORTED_SESSIONS = ADMIN_STATS_REPLIES + N_SOCKS_STATUSES,
+  ADMIN_STATS_NO_METHOD_SESSIONS,
+  ADMIN_STATS_AUTH_FAIL_SESSIONS,
+  ADMIN_STATS_FIELD_COUNT,
+} admin_stats_field;
+
+#define ADMIN_STATS_WIRE_SIZE (ADMIN_STATS_FIELD_COUNT * sizeof(u64))
 
 #endif

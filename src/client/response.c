@@ -95,24 +95,30 @@ typedef bool (*response_handler)(client_response *, client *, cs_client *);
 /* -- Response handlers ----------------------------------------------------- */
 
 static bool _handle_stats(client_response *res, client *cli, cs_client *cs) {
-  bool dlen_valid = res->dlen == (5 + N_SOCKS_STATUSES + 3) * sizeof(u64);
+  bool dlen_valid = res->dlen == ADMIN_STATS_WIRE_SIZE;
   if (!dlen_valid) return false; // TODO maybe handle error
 
   cs_stats_data new_data = {0};
   u64 *res_u64 = (u64 *) res->data;
 
   // Deserialize
-  new_data.total_sessions = ntohll(res_u64[0]);
-  new_data.current_sessions = ntohll(res_u64[1]);
-  new_data.max_sessions = ntohll(res_u64[2]);
-  new_data.relayed_bytes_c2r = ntohll(res_u64[3]);
-  new_data.relayed_bytes_r2c = ntohll(res_u64[4]);
+  new_data.total_sessions = ntohll(res_u64[ADMIN_STATS_TOTAL_SESSIONS]);
+  new_data.current_sessions = ntohll(res_u64[ADMIN_STATS_CURRENT_SESSIONS]);
+  new_data.max_sessions = ntohll(res_u64[ADMIN_STATS_MAX_SESSIONS]);
+  new_data.relayed_bytes_c2r =
+    ntohll(res_u64[ADMIN_STATS_RELAYED_BYTES_C2R]);
+  new_data.relayed_bytes_r2c =
+    ntohll(res_u64[ADMIN_STATS_RELAYED_BYTES_R2C]);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    new_data.replies_by_status[i] = ntohll(res_u64[5 + i]);
+    new_data.replies_by_status[i] =
+      ntohll(res_u64[ADMIN_STATS_REPLIES + i]);
   }
-  new_data.aborted_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 0]);
-  new_data.no_method_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 1]);
-  new_data.auth_fail_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 2]);
+  new_data.aborted_sessions =
+    ntohll(res_u64[ADMIN_STATS_ABORTED_SESSIONS]);
+  new_data.no_method_sessions =
+    ntohll(res_u64[ADMIN_STATS_NO_METHOD_SESSIONS]);
+  new_data.auth_fail_sessions =
+    ntohll(res_u64[ADMIN_STATS_AUTH_FAIL_SESSIONS]);
 
   // Calculate deltas for history
   cs_stats_data *prev_data = &cs->stats.data;

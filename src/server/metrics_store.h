@@ -2,6 +2,7 @@
 #define METRICS_STORE_HEADER
 
 #include <server/socks.h>
+#include <shared/admin_types.h>
 #include <shared/types.h>
 
 // TODO: timing metrics, we already have the relevant timestamps in session
@@ -19,6 +20,11 @@ typedef struct {
   u64 no_method_sessions;
   u64 auth_fail_sessions;
 } metrics_snapshot;
+
+_Static_assert(
+  sizeof(metrics_snapshot) == ADMIN_STATS_WIRE_SIZE,
+  "metrics snapshot must match STATS wire layout"
+);
 
 /* -- Store lifecycle ------------------------------------------------------- */
 
