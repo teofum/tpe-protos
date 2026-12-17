@@ -117,7 +117,7 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \begin{itemize}
   \item La contraseña viaja en texto plano, porque así lo define el RFC 1929. Cualquiera que capture el tráfico entre el cliente y el proxy puede verla.
-  \item Las contraseñas se guardan en texto plano en memoria
+  \item Las contraseñas se guardan en texto plano en memoria.
   \item No hay límite de intentos. Como se cierra la conexión tras cada falla, un atacante puede reconectarse y volver a intentar.
   \item El monitoreo de credenciales solo analiza conexiones al puerto 110; un servidor POP3 en otro puerto no se detecta.
   \item Solo se reconocen \texttt{USER} y \texttt{PASS}. No se capturan \texttt{APOP}, \texttt{AUTH} ni sesiones sobre TLS.
@@ -234,7 +234,7 @@ proceso escuchando. El \texttt{connect()} no bloqueante falla con
 
 \subsection{Pruebas de rendimiento}
 
-Para probar el rendimiento del servidor se desarrolló una tercera aplicación \textit{tester}, con la función de correr diferentes cargas contra el servidor y utilizar el mismo protocolo de monitoreo para obtener las métricas que el seridor registra. Esta aplicación guarda sus resultados en archivos CSV. Los datos fueron procesados con asistencia de LLMs para generar scripts sencillos en \textit{python} que grafiquen los datos obtenidos con tal de exponer varios puntos clave sobre el rendimiento del servidor.
+Para probar el rendimiento del servidor se desarrolló una tercera aplicación \textit{tester}, con la función de correr diferentes cargas contra el servidor y utilizar el mismo protocolo de monitoreo para obtener las métricas que el servidor registra. Esta aplicación guarda sus resultados en archivos CSV. Los datos fueron procesados con asistencia de LLMs para generar scripts sencillos en \textit{Python} que grafiquen los datos obtenidos con tal de exponer varios puntos clave sobre el rendimiento del servidor.
 
 \subsubsection{Implementación de la aplicación \textit{tester}}\label{subsub:tester-impl}
 
@@ -253,31 +253,31 @@ La aplicación de pruebas cuenta con cinco pruebas o \textit{workloads}, cada un
 
 \begin{description}
   \item[Control (\texttt{short})] prueba simple de control, intenta mantener un número fijo (configurable) de sesiones concurrentes durante tiempo indefinido. Abre conexiones con distintos usuarios, sesiones cortas que transmiten 1-16KiB y cierran. También abre algunas conexiones inválidas de varias formas para probar esos caminos del servidor. Útil para probar que el protocolo de monitoreo reporte correctamente.
-	\item[Carga por número de sesiones (\texttt{ramp})] al igual que \texttt{short} abre sesiones cortas que transmiten un par de KiB y cierran, pero sólo abre sesiones válidas (no produce errores deliberadamente). Arranca con un número razonable de sesiones simultáneas a mantener (100) y escala linealmente sumando 50 por segundo hasta un máximo configurable (por defecto 10000). Utilizado para probar el comportamiento del servidor ante un constante bombardeo de nuevas conexiones.
-	\item[Carga por cantidad de datos (\texttt{persistent})] abre sesiones de largo plazo que permanecen abiertas indefinidamente, y transmiten el mayor volumen de datos que puedan generar. Arranca con una y suma una por segundo hasta un máximo configurable (por defecto 100). Utilizado para probar el máximo \textit{throughput} del servidor y cómo se degrada a medida aumenta el número de conexiones (en un peor caso donde cada conexión transmite un gran volumen de datos).
+	\item[Carga por número de sesiones (\texttt{ramp})] al igual que \texttt{short} abre sesiones cortas que transmiten un par de KiB y cierran, pero sólo abre sesiones válidas (no produce errores deliberadamente). Arranca con un número razonable de sesiones simultáneas a mantener (100) y escala linealmente sumando 50 por segundo hasta un máximo configurable (por defecto 10000). Utilizado para probar el comportamiento del servidor ante un bombardeo constante de nuevas conexiones.
+	\item[Carga por cantidad de datos (\texttt{persistent})] abre sesiones de largo plazo que permanecen abiertas indefinidamente, y transmiten el mayor volumen de datos que puedan generar. Arranca con una y suma una por segundo hasta un máximo configurable (por defecto 100). Utilizado para probar el máximo \textit{throughput} del servidor y cómo se degrada a medida que aumenta el número de conexiones (en un peor caso donde cada conexión transmite un gran volumen de datos).
 	\item[Carga combinada (\texttt{combined})] corre \texttt{persistent} y \texttt{ramp} a la vez. Utilizado para probar cómo responde el servidor ante un gran volumen de nuevas conexiones cuando ya tiene conexiones existentes moviendo un gran volumen de datos.
-	\item[Mundo real (\texttt{real-world})] abre sesiones que se conectan a servicios reales: HTTP (www.google.com:80) y DNS (1.1.1.1:53), y envía tráfico mínimo pero real validando mínimamente que las respuestas sean efectivamente HTTP y DNS. No manda muchos requests para evitar pegarle a servicios públicos y a un rate limit, es más un \textit{smoke test} que prueba de rendimiento.
+	\item[Mundo real (\texttt{real-world})] abre sesiones que se conectan a servicios reales: HTTP (www.google.com:80) y DNS (1.1.1.1:53), y envía tráfico mínimo pero real validando mínimamente que las respuestas sean efectivamente HTTP y DNS. No manda muchos requests para evitar sobrecargar los servicios públicos o alcanzar un límite de solicitudes; es más un \textit{smoke test} que una prueba de rendimiento.
 \end{description}
 
-El programa \textit{tester} alcanzó a probar 15000 intentos de conexión simultáneos con la carga \texttt{ramp}, y la prueba completa con las cargas \texttt{persistent} y \texttt{combined} a 100 conexiones persistentes. Para demostrar que el límite de \textit{throughput} es efectivamente el servidor y no el programa de prueba, probamos correr múltiples instancias simultáneas (en una PC multi core) y obtuvimos la misma degradación (\autoref{fig:persistent-multi-tester-comparison}).
+El programa \textit{tester} alcanzó a probar 15000 intentos de conexión simultáneos con la carga \texttt{ramp}, y la prueba completa con las cargas \texttt{persistent} y \texttt{combined} a 100 conexiones persistentes. Para demostrar que el límite de \textit{throughput} es efectivamente el servidor y no el programa de prueba, ejecutamos múltiples instancias simultáneas (en una PC con varios núcleos) y obtuvimos la misma degradación (\autoref{fig:persistent-multi-tester-comparison}).
 
 \subsubsection{Resultados}
 
-Los resultados clave:
+Los resultados clave son:
 \begin{enumerate}
 	\item El servidor soporta unos \textbf{4500 a 5000} intentos de conexión simultáneos sin ver degradación del servicio.
-	\item A lor \textbf{6000} intentos de conexión simultáneos se comienza a ver degradación de \textit{throughput} y aceptación de sesiones.
+	\item A los \textbf{6000} intentos de conexión simultáneos se comienza a ver degradación de \textit{throughput} y aceptación de sesiones.
 	\item Con \textbf{8000 a 10000} intentos simultáneos, el rendimiento colapsa al punto de volverse inutilizable.
 	\item Bajo la prueba de sesiones persistentes, se mantuvieron \textbf{100 sesiones activas} sin errores, pero con \textit{throughput} muy reducido.
 	\item Bajo la prueba de carga combinada, se alcanzaron \textbf{65} sesiones de largo plazo activas y se mantuvieron una vez que el servidor comenzó a rechazar nuevas por el alto volumen de conexiones entrantes.
-	\item El servidor \textbf{sobrevivió todas las pruebas, sin abortar ni desconectar al cliente de monitoreo}. Una vez finalizada la prueba y cerradas las conexiones, \textbf{continuó aceptando conexiones normalmente}.
+	\item El servidor \textbf{sobrevivió a todas las pruebas, sin abortar ni desconectar al cliente de monitoreo}. Una vez finalizada la prueba y cerradas las conexiones, \textbf{continuó aceptando conexiones normalmente}.
 \end{enumerate}
 
-Para la prueba por número de sesiones, se intentó alcanzar un número muy elevado de intentos simultáneos de conexión (64000), que no fue alcanzado ya que el mismo programa de prueba sólo tuvo capacidad para alrededor de 15000. Esto resultó suficiente ya que el servidor colapsa entre los 8000 a 10000 intentos de conexión simultáneos.
+Para la prueba por número de sesiones, se intentó alcanzar un número muy elevado de intentos simultáneos de conexión (64000), que no fue alcanzado ya que el mismo programa de prueba sólo tuvo capacidad para alrededor de 15000. Esto resultó suficiente ya que el servidor colapsa entre los 8000 y 10000 intentos de conexión simultáneos.
 
-En (\autoref{fig:ramp-active-attempts-vs-sessions}), se observa que la cantidad de conexiones simultáneas se mantuvo muy bajo y relativamente constante hasta los 6000 intentos activos de conexión. Este es el comportamiento esperado ya que las sesiones son muy cortas y sólo viven unos milisegundos. El crecimiento rápido y ruidoso a partir de 6000 intentos activos indica inestabilidad y coincide con la degradación del servidor.
+En (\autoref{fig:ramp-active-attempts-vs-sessions}), se observa que la cantidad de conexiones simultáneas se mantuvo muy baja y relativamente constante hasta los 6000 intentos activos de conexión. Este es el comportamiento esperado ya que las sesiones son muy cortas y sólo viven unos milisegundos. El crecimiento rápido y ruidoso a partir de 6000 intentos activos indica inestabilidad y coincide con la degradación del servidor.
 
-En (\autoref{fig:ramp-status-deltas-vs-time}) se observa que aproximadamente al mismo tiempo (180-200 segundos, que corresponde a 6000-7000 intentos activos) el ritmo de aceptación de sesiones cae dramáticamente y el servidor comienza a abortar cerca el 50\% de las sesiones que acepta.
+En (\autoref{fig:ramp-status-deltas-vs-time}) se observa que aproximadamente al mismo tiempo (180-200 segundos, que corresponde a 6000-7000 intentos activos) el ritmo de aceptación de sesiones cae dramáticamente y el servidor comienza a abortar cerca del 50\% de las sesiones que acepta.
 
 \begin{figure}[H]
   \centering
@@ -317,7 +317,7 @@ El gráfico en (\autoref{fig:ramp-session-throughput-vs-active-attempts}) muestr
   \end{minipage}%
 \end{figure}
 
-Pasando a los resultados de la carga por cantidad de datos, en (\autoref{fig:persistent-throughput-vs-sessions}) y (\autoref{fig:persistent-per-session-throughput-vs-sessions}) vemos claramente una degradación severa de \textit{throughput} total a medida aumenta la cantidad de conexiones simultáneas, y una reducción dramática en el \textit{throughput} de cada conexión individual.
+Pasando a los resultados de la carga por cantidad de datos, en (\autoref{fig:persistent-throughput-vs-sessions}) y (\autoref{fig:persistent-per-session-throughput-vs-sessions}) vemos claramente una degradación severa de \textit{throughput} total a medida que aumenta la cantidad de conexiones simultáneas, y una reducción dramática en el \textit{throughput} de cada conexión individual.
 
 \begin{figure}[H]
   \centering
@@ -355,7 +355,7 @@ Pasando a los resultados de la carga por cantidad de datos, en (\autoref{fig:per
   \end{minipage}%
 \end{figure}
 
-Finalmente, la carga combinada nos muestra que una vez alcanzada una masa crítica de intentos simultáneos de conexión con el servidor ya bajo carga de transmisión de datos, las aceptaciones de conexiones nuevas colapsan (\autoref{fig:combined-status-deltas-vs-time}). Sin embargo, las sesiones de largo plazo existentes sobreviven incluso cuando se mantiene, y aumenta, el bombardeo de intentos de conexión (\autoref{fig:combined-server-sessions-vs-persistent-target}), mostrando un comportamiento robusto del servidor bajo condiciones extremas.
+Finalmente, la carga combinada nos muestra que una vez alcanzada una masa crítica de intentos simultáneos de conexión con el servidor ya bajo carga de transmisión de datos, las aceptaciones de conexiones nuevas colapsan (\autoref{fig:combined-status-deltas-vs-time}). Sin embargo, las sesiones de largo plazo existentes sobreviven incluso cuando se mantiene y aumenta el bombardeo de intentos de conexión (\autoref{fig:combined-server-sessions-vs-persistent-target}), mostrando un comportamiento robusto del servidor bajo condiciones extremas.
 
 \begin{figure}[H]
   \centering
@@ -374,7 +374,7 @@ Finalmente, la carga combinada nos muestra que una vez alcanzada una masa críti
   \end{minipage}%
 \end{figure}
 
-Concluímos de estos resultados que el rendimiento obtenido del servidor es más que aceptable: si bien se degrada y colapsa bajo gran demanda de nuevas conexiones, el comportamiento es estable (mantiene conexiones existentes), robusto (no crashea ni corrompe datos, y al terminar el pico de demanda vuelve a funcionar normalmente) y consistente.
+Concluimos de estos resultados que el rendimiento obtenido del servidor es más que aceptable: si bien se degrada y colapsa bajo gran demanda de nuevas conexiones, el comportamiento es estable (mantiene conexiones existentes), robusto (no se cae ni corrompe datos, y al terminar el pico de demanda vuelve a funcionar normalmente) y consistente.
 
 \section{Guía de instalación}
 
