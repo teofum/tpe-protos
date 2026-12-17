@@ -302,8 +302,6 @@ static socks_session *session_new(
   const struct sockaddr *client_addr
 ) {
   fd_selector s = srv->selector;
-  // Set the client socket to nonblocking
-  if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
   // Create session. The HELLO phase deadline starts now, HELLO's on_arrival
   // only runs with the first event, which may never come

@@ -44,8 +44,8 @@ int main(int argc, char **argv) {
     prev_state = state;
 
     const char *cli_error = cl_error(cli);
-    if (!cs->error && cli_error) {
-      cs->error = strdup(cli_error);
+    if (cli_error) {
+      if (!cs->error) cs->error = strdup(cli_error);
       cl_clear_error(cli);
     }
 

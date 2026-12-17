@@ -449,6 +449,7 @@ void cs_destroy(cs_client *cs) {
   _destroy_users(&cs->users);
   _destroy_users_ui(&cs->users_ui);
 
+  if (cs->error) free(cs->error);
   free(cs);
 }
 
