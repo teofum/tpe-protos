@@ -573,6 +573,18 @@ static void _logs_date_row(
   );
 }
 
+static void _logs_fetch_from_start(
+  client *cli,
+  cs_client *cs,
+  cs_logs_ui *ui,
+  u16 pmax
+) {
+  cs_log_filter filter;
+  cs_logs_ui_build_filter(ui, &filter);
+  cs_logs_start_query(cs, &filter);
+  req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
+}
+
 void cui_logs(client *cli, cs_client *cs, bool active) {
   cs_logs *l = &cs->logs;
   cs_logs_ui *ui = &cs->logs_ui;
@@ -679,8 +691,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   ui_frame_end();
 
   if (active && ui_take_char('b')) {
-    cs_logs_rewind_query(cs);
-    req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
+    _logs_fetch_from_start(cli, cs, ui, pmax);
   } else if (active && ui_take_char('m')) {
     req_logs_page(cli, cs, CS_LOGS_FILL_PREPEND, pmax);
   } else if (active && ui_take_char('r')) {
@@ -688,10 +699,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   }
 
   if (apply) {
-    cs_log_filter filter;
-    cs_logs_ui_build_filter(ui, &filter);
-    cs_logs_start_query(cs, &filter);
-    req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
+    _logs_fetch_from_start(cli, cs, ui, pmax);
   } else if (reset) {
     cs_logs_ui_clear(ui);
   }
