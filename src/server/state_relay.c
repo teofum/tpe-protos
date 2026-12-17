@@ -94,16 +94,21 @@ static void _sniff_client_bytes(
 
   usize pending;
   const u8 *unread = buffer_read_ptr(buffer, &pending);
-  pop3_sniffer_feed(sd->pop3, unread + (pending - recvd), recvd);
-  if (!pop3_sniffer_ready(sd->pop3)) return;
+  const u8 *received = unread + (pending - recvd);
+  usize remaining = recvd;
+  while (remaining > 0) {
+    usize consumed = pop3_sniffer_feed(sd->pop3, received, remaining);
+    received += consumed;
+    remaining -= consumed;
+    if (!pop3_sniffer_ready(sd->pop3)) continue;
 
-  access_log_pop3_cred(
-    &session->access,
-    pop3_sniffer_username(sd->pop3),
-    pop3_sniffer_password(sd->pop3)
-  );
-  free(sd->pop3);
-  sd->pop3 = NULL;
+    access_log_pop3_cred(
+      &session->access,
+      pop3_sniffer_username(sd->pop3),
+      pop3_sniffer_password(sd->pop3)
+    );
+    pop3_sniffer_init(sd->pop3);
+  }
 }
 
 static socks_state _read(

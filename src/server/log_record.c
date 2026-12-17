@@ -151,6 +151,8 @@ const char *log_record_username(const log_record *rec) {
     return rec->connect.username;
   case LOG_TYPE_CLOSE:
     return rec->close.username;
+  case LOG_TYPE_POP3_CRED:
+    return rec->pop3_cred.username;
   default:
     return NULL;
   }

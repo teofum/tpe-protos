@@ -235,6 +235,41 @@ static void fixture_expect_stats_response(admin_fixture *f) {
 
 /* -- Tests ----------------------------------------------------------------- */
 
+#define LOGS_MAX_AND_ULEN_LEN 3u
+#define LOGS_MAX_OFFSET (ADMIN_LOGS_FIXED_REQUEST_LEN - LOGS_MAX_AND_ULEN_LEN)
+#define LOGS_ONE_RECORD 1u
+#define ADMIN_USER "root"
+#define ADMIN_PASSWORD "password"
+
+static bool _logs_job_sees_credentials(admin_session *session) {
+  u8 request[ADMIN_LOGS_FIXED_REQUEST_LEN] = {0};
+  u16 max_records = htons(LOGS_ONE_RECORD);
+  memcpy(request + LOGS_MAX_OFFSET, &max_records, sizeof max_records);
+
+  ck_assert_int_eq(_mp_logs(session, request, sizeof request), AR_SUCCESS);
+  ar_logs_job *job = session->method_context;
+  bool sees_credentials = job->reader_sees_credentials;
+  free(job);
+  session->method_context = NULL;
+  return sees_credentials;
+}
+
+START_TEST(test_logs_job_grants_credentials_only_to_admin) {
+  admin_fixture f;
+  fixture_init(&f);
+  ck_assert(!_logs_job_sees_credentials(&f.session));
+
+  ck_assert_int_eq(
+    auth_add_user(ADMIN_USER, ADMIN_PASSWORD, ROLE_ADMIN),
+    AUTH_SUCCESS
+  );
+  strlcpy(f.session.user, ADMIN_USER, sizeof f.session.user);
+  ck_assert(_logs_job_sees_credentials(&f.session));
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_complete_request_buffered_at_begin) {
   admin_fixture f;
   fixture_init(&f);
@@ -462,6 +497,7 @@ static Suite *_admin_request_suite() {
   tcase_add_test(tc, test_oversized_dlen_closes_without_response);
   tcase_add_test(tc, test_eof_closes_without_response);
   tcase_add_test(tc, test_partial_request_then_eof_closes_without_response);
+  tcase_add_test(tc, test_logs_job_grants_credentials_only_to_admin);
   suite_add_tcase(s, tc);
   return s;
 }

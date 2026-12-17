@@ -212,7 +212,7 @@ esta sección. Cada registro:
 | 1    | 2    | 4   | 8       | 8    | [RLEN] |
 +------+------+-----+---------+------+--------+
 
-- TYPE: 0x01 AUTH, 0x02 CONNECT, 0x03 CLOSE.
+- TYPE: 0x01 AUTH, 0x02 CONNECT, 0x03 CLOSE, 0x05 POP3_CRED.
 - RLEN: largo de BODY. El cliente DEBE saltear tipos desconocidos e ignorar
   bytes extra al final de BODY.
 - TIME: ms desde epoch, nunca menor que el del registro anterior.
@@ -223,11 +223,13 @@ Campos dentro de BODY:
 - TARGET: igual a ENDPOINT, admite además 0x03 FQDN, con largo de 1 byte y
   nombre.
 - USER: largo de 1 byte y nombre. Largo 0 si la sesión no usó autenticación.
+- PASS: largo de 1 byte y contraseña.
 
 AUTH:    RESULT 1 | CLIENT ENDPOINT | USER
 CONNECT: STATUS 1 | CLIENT ENDPOINT | USER | TARGET | CONNECTED ENDPOINT
 CLOSE:   REASON 1 | LAST_STATE 1 | CLIENT ENDPOINT | USER | TARGET |
          SENT_C2R 8 | SENT_R2C 8 | DURATION 8
+POP3_CRED: CLIENT ENDPOINT | TARGET | USER | PASS
 
 - RESULT:
   - 0x00  OK
@@ -254,7 +256,16 @@ CLOSE:   REASON 1 | LAST_STATE 1 | CLIENT ENDPOINT | USER | TARGET |
 - SENT_C2R, SENT_R2C: bytes transmitidos en RELAY en cada sentido.
 - DURATION: ms desde que se aceptó la conexión.
 
-Un registro ocupa como máximo 583 bytes, por lo que DATA no supera 149259
+POP3_CRED registra un intento de login POP3 observado en el tráfico de una
+sesión: USER y PASS son las credenciales enviadas al servidor POP3 en TARGET, no
+las del proxy. Hay un registro por intento y no indica si el login fue aceptado.
+El usuario del proxy se obtiene de los registros con el mismo RUN y SESSION. El
+filtro UNAME del request compara contra el USER capturado.
+
+El servidor DEBE enviar registros POP3_CRED solo a usuarios con rol ADMIN. A un
+usuario MONITOR se le omiten, incluso si los pide con TYPES.
+
+Un registro ocupa como máximo 813 bytes, por lo que DATA no supera 208139
 bytes.
 
 |- 0x03 GET CONFIG / 0x04 SET CONFIG ------------------------------------------|
