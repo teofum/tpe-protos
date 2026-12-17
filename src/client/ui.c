@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <curses.h>
+#include <limits.h>
 #include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -432,9 +433,14 @@ u16 _vtext(rect r, bool wrap, i32 attr, const char *fmt, va_list args) {
       p += advance;
     }
   } else {
-    if (len > r.w) {
-      usize offset = min(r.w - 3, 0);
-      strlcpy(str + offset, "...", len - offset);
+    if (len > r.w && r.w > 0) {
+      if (r.w >= 3) {
+        memcpy(str + r.w - 3, "...", 3);
+        str[r.w] = '\0';
+      } else {
+        memset(str, '.', (usize) r.w);
+        str[r.w] = '\0';
+      }
     }
     mvaddnstr(r.y, r.x, str, len);
     lines = 1;
@@ -577,7 +583,9 @@ static bool _ui_textinput_impl(
         buf->cur--;
         buf->len--;
       }
-    } else if (isprint(_char)) {
+    } else if (
+      _char >= 0 && _char <= UCHAR_MAX && isprint((unsigned char) _char)
+    ) {
       i32 key = _char;
       if (ui_take_char(key) && buf->len < buf->cap) {
         if (buf->cur < buf->len) {
