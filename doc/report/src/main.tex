@@ -32,7 +32,7 @@ Los estados que necesitan información propia la guardan en una estructura dentr
 
 \subsection{Registro de accesos}
 
-El servidor mantiene un registro binario \textit{append-only} de los eventos de cada sesión. Todos los registros ocupan 1024 bytes, de modo que el registro $i$ se ubica con una cuenta y la búsqueda por fecha se resuelve con búsqueda binaria sobre los \textit{timestamps}. Cada registro lleva un encabezado común (tipo, corrida del servidor, sesión y hora) y un cuerpo según el tipo:
+Con el registro habilitado, el servidor agrega a un archivo binario los eventos de cada sesión. Todos los registros ocupan 1024 bytes, de modo que el registro $i$ se ubica con una cuenta y la búsqueda por fecha se resuelve con búsqueda binaria sobre los \textit{timestamps}. Cada registro lleva un encabezado común (tipo, corrida del servidor, sesión y hora) y un cuerpo según el tipo:
 
 \begin{description}
   \item[\texttt{AUTH}] resultado de la autenticación, cliente y usuario.
@@ -41,15 +41,15 @@ El servidor mantiene un registro binario \textit{append-only} de los eventos de 
   \item[\texttt{POP3\_CRED}] usuario y contraseña capturados, uno por intento de login.
 \end{description}
 
-Con estos registros un administrador puede responder quién se conectó a qué sitio y cuándo. Una sesión se identifica por el par (corrida, número de sesión), que se mantiene único entre reinicios.
+Con estos registros un administrador puede responder quién se conectó a qué sitio y cuándo. El par (corrida, número de sesión) distingue las sesiones registradas en un mismo archivo, incluso entre reinicios.
 
-Para no bloquear el hilo principal, los registros se acumulan en memoria y se escriben en lote cuando el \textit{buffer} se llena o una vez por vuelta del selector. Si la escritura falla, el lote se conserva y se reintenta. \texttt{SIGINT} y \texttt{SIGTERM} vuelcan los registros pendientes antes de terminar.
+Los registros se acumulan en memoria y se escriben en lote cuando el \textit{buffer} se llena o al terminar una vuelta del selector. La escritura se hace en el hilo principal. Si falla, el lote se conserva para reintentarlo; al recibir \texttt{SIGINT} o \texttt{SIGTERM}, el servidor intenta volcar lo pendiente antes de terminar.
 
 La consulta se hace con el método \texttt{LOGS} del protocolo de monitoreo, que filtra por rango de tiempo, tipo, usuario, corrida y sesión, y pagina con un cursor. La lectura corre fuera del hilo principal con un descriptor propio de solo lectura, sobre una foto de la cantidad de registros completos, por lo que no interfiere con la escritura. Cada registro viaja con su longitud, así un cliente puede saltear los tipos que no conoce.
 
 \subsection{Monitoreo de credenciales POP3}
 
-Cuando el destino pedido es el puerto 110 y los disectores están habilitados, el estado \texttt{RELAY} pasa los bytes que van del cliente al destino por un analizador de líneas que reconoce \texttt{USER} y \texttt{PASS}. El analizador conserva su estado entre lecturas, por lo que un comando partido en varios segmentos TCP se reconstruye igual. Cada par completo genera un registro \texttt{POP3\_CRED} y el analizador se reinicia, de modo que los reintentos en una misma conexión también quedan registrados. Un segundo \texttt{USER} antes del \texttt{PASS} reemplaza al anterior.
+Cuando el destino pedido es el puerto 110 y los disectores están habilitados, el estado \texttt{RELAY} pasa los bytes que van del cliente al destino por un analizador de líneas que reconoce \texttt{USER} y \texttt{PASS}. El analizador conserva su estado entre lecturas, por lo que un comando partido en varios segmentos TCP se reconstruye igual. Cada par completo genera un registro \texttt{POP3\_CRED} si el registro está habilitado; el analizador se reinicia, de modo que también detecta reintentos en una misma conexión. Un segundo \texttt{USER} antes del \texttt{PASS} reemplaza al anterior.
 
 El tráfico se retransmite sin modificar. Los registros \texttt{POP3\_CRED} solo se entregan por \texttt{LOGS} a usuarios con rol \texttt{ADMIN}; un usuario \texttt{MONITOR} recibe el resto de los registros.
 
@@ -213,9 +213,79 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \section{Guía de instalación}
 
+El servidor utiliza \texttt{epoll}, por lo que se compila y ejecuta en Linux. Desde la raíz del proyecto, en Ubuntu o Debian se necesitan un compilador de C, \texttt{make}, \texttt{pkg-config} y las cabeceras de \texttt{ncursesw} para el cliente. Se instalan y se compila con:
+
+\begin{verbatim}
+sudo apt update
+sudo apt install build-essential pkg-config libncurses-dev
+make all
+\end{verbatim}
+
+La compilación genera \texttt{out/server} y \texttt{out/client}; no requiere una instalación posterior. También se puede ejecutar \texttt{make} desde la raíz para compilar dentro del contenedor de desarrollo con Docker Compose. Los comandos siguientes suponen que se ejecutan los binarios en Linux, desde la raíz del proyecto.
+
+El servidor necesita al menos un usuario configurado para poder autenticar conexiones. Por ejemplo, se lo puede iniciar sin archivo de configuración con \texttt{out/server -u admin:clave:ADMIN}. Por defecto escucha SOCKS5 en \texttt{127.0.0.1:1080} y monitoreo en \texttt{127.0.0.1:1081}. En otra terminal, \texttt{out/client} abre el cliente de monitoreo y pide las credenciales; \texttt{out/client -a 127.0.0.1 -p 1081} permite indicar el extremo explícitamente. Para detener el servidor se puede enviar \texttt{SIGINT} con \texttt{Ctrl+C}.
+
 \section{Instrucciones de configuración}
 
+Al arrancar, el servidor aplica los valores por defecto, luego el archivo indicado con \texttt{-f} o \texttt{--config} y, por último, las opciones de línea de comandos. No busca un archivo automáticamente. Si se indica uno inexistente, vacío o inválido, el arranque falla. Los usuarios definidos en el archivo y con \texttt{-u} se agregan; un nombre repetido es un error, aunque las contraseñas coincidan.
+
+El archivo contiene una asignación \texttt{clave=valor} por línea. Las claves distinguen mayúsculas de minúsculas; se ignoran las líneas vacías y aquellas cuyo primer carácter no blanco es \texttt{\#}. Los comentarios deben ocupar una línea completa. Se quitan espacios y tabulaciones alrededor de claves y valores. Los valores no llevan comillas; \texttt{true} y \texttt{false} son los únicos booleanos válidos. Una clave desconocida, una clave simple repetida o un valor fuera de rango invalida todo el archivo.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}p{53mm}p{26mm}p{68mm}@{}}
+    \toprule
+    Clave & Defecto & Valores admitidos \\
+    \midrule
+    \texttt{socks\_address} & \texttt{127.0.0.1} & Dirección IPv4 o IPv6 numérica del proxy. \\
+    \texttt{socks\_port} & \texttt{1080} & Puerto de 1 a 65535. \\
+    \texttt{admin\_address} & \texttt{127.0.0.1} & Dirección numérica IPv4 o IPv6 del monitoreo. \\
+    \texttt{admin\_port} & \texttt{1081} & Puerto de 1 a 65535. \\
+    \texttt{handshake\_buffer\_size} & \texttt{512} & Bytes, de 512 a 65536. \\
+    \texttt{relay\_buffer\_size} & \texttt{8192} & Bytes por sentido, de 512 a 65536. \\
+    \texttt{handshake\_timeout\_seconds} & \texttt{30} & Segundos, de 1 a 3600. \\
+    \texttt{connect\_timeout\_seconds} & \texttt{30} & Segundos para DNS y cada intento de conexión, de 1 a 3600. \\
+    \texttt{relay\_timeout\_seconds} & \texttt{120} & Segundos de inactividad, de 1 a 3600. \\
+    \texttt{log\_enabled} & \texttt{true} & \texttt{true} o \texttt{false}. \\
+    \texttt{log\_path} & \texttt{access.log} & Ruta no vacía de hasta 255 bytes. \\
+    \texttt{user} & ninguno & Repetible: \texttt{usuario:clave[:ROL]}. \\
+    \bottomrule
+  \end{tabular}
+  \caption{Claves del archivo de configuración.}
+\end{table}
+
+Cada usuario y contraseña tiene entre 1 y 255 bytes. El rol puede ser \texttt{USER}, \texttt{MONITOR} o \texttt{ADMIN}; si se omite, se usa \texttt{USER}. Un usuario \texttt{USER} solo accede al proxy, \texttt{MONITOR} puede consultar el servicio de monitoreo y \texttt{ADMIN} también puede modificar la configuración y administrar usuarios y sesiones. Los dos puntos dentro del usuario o la contraseña se escriben como \verb|\:| y una barra invertida literal como \verb|\\|. También se admiten \verb|\n|, \verb|\r|, \verb|\t| y \verb|\xHH| para un byte no nulo. Estas reglas de escape se aplican también a \texttt{log\_path} y a los usuarios indicados con \texttt{-u}. Las rutas relativas, incluida la del registro, se interpretan desde el directorio de trabajo del proceso.
+
+Las opciones \texttt{-l} y \texttt{-p} reemplazan la dirección y el puerto de SOCKS5; \texttt{-L} y \texttt{-P} hacen lo mismo para el servicio de monitoreo. \texttt{-u} agrega usuarios. \texttt{-N} desactiva la inspección POP3 y solo existe como opción de línea de comandos. \texttt{-h} muestra todas las opciones del servidor, incluidos sus nombres largos.
+
+Un administrador puede cambiar en ejecución los tamaños de buffers, los tiempos de espera y las opciones de registro desde el cliente de monitoreo. Las direcciones y puertos de escucha solo se cambian reiniciando el servidor. Los cambios hechos en ejecución quedan en memoria: no se escriben automáticamente en el archivo, y editar el archivo tampoco recarga su contenido.
+
 \section{Ejemplos de configuración}
+
+El siguiente archivo \texttt{servidor.conf} inicia el proxy en el puerto 1095 y el servicio de monitoreo en el 1096. El usuario \texttt{cliente} puede usar SOCKS5; \texttt{admin} también puede entrar al cliente de monitoreo. Las claves omitidas conservan los valores de la tabla anterior.
+
+\begin{verbatim}
+socks_address=127.0.0.1
+socks_port=1095
+admin_address=127.0.0.1
+admin_port=1096
+log_enabled=true
+log_path=access.log
+user=cliente:clave-cliente:USER
+user=admin:clave-admin:ADMIN
+\end{verbatim}
+
+Desde la raíz del proyecto, se inicia el servidor y se abren las otras dos conexiones en terminales separadas:
+
+\begin{verbatim}
+out/server -f servidor.conf
+out/client -a 127.0.0.1 -p 1096
+curl --socks5-hostname 127.0.0.1:1095 \
+     --proxy-user cliente:clave-cliente http://example.com
+\end{verbatim}
+
+El cliente de monitoreo pide \texttt{admin} y \texttt{clave-admin}. El pedido \texttt{curl} usa \texttt{cliente} y \texttt{clave-cliente} para autenticarse en SOCKS5. Se puede reemplazar el destino por cualquier servicio HTTP accesible desde el servidor.
 
 \section{Documento de diseño}
 
