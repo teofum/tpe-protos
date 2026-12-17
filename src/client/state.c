@@ -177,12 +177,11 @@ void cs_destroy(cs_client *cs) {
 }
 
 static void _dashboard_enter(client *cli, cs_client *cs) {
-  (void) cli;
-
   cs_log_filter live_log_filter = {
     .from_ms = timespec_to_ms(get_wall_time()),
   };
   cs_logs_start_live(cs, &live_log_filter, LOGS_LIVE_TIMER_DEFAULT);
+  if (cl_state(cli) == CS_READY) req_logs_live_poll(cli, cs);
 }
 
 static void _dashboard_leave(client *cli, cs_client *cs) {
