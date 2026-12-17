@@ -449,7 +449,16 @@ static void _draw_logs_body(cs_logs *l, vec2i avail) {
       break;
     }
     case LOG_TYPE_POP3_CRED: {
-      // Currently unused; reserved.
+      lines = ui_text_wrap(
+        trect,
+        "pop3 credentials %s:%s for %s:%d from %s:%d",
+        r->pop3_cred.uname,
+        r->pop3_cred.password,
+        r->pop3_cred.target.addr,
+        r->pop3_cred.target.port,
+        r->pop3_cred.client.addr,
+        r->pop3_cred.client.port
+      );
       break;
     }
     }
@@ -518,13 +527,8 @@ void cui_live_logs(client *cli, cs_client *cs) {
   }
 }
 
-static void _logs_date_row(
-  cs_logs_ui *ui,
-  bool from,
-  i16 y,
-  u16 tab_base,
-  bool active
-) {
+static void
+_logs_date_row(cs_logs_ui *ui, bool from, i16 y, u16 tab_base, bool active) {
   ui_numbuf *year = from ? &ui->from_year : &ui->to_year;
   ui_numbuf *month = from ? &ui->from_month : &ui->to_month;
   ui_numbuf *day = from ? &ui->from_day : &ui->to_day;
@@ -532,53 +536,24 @@ static void _logs_date_row(
   ui_numbuf *minute = from ? &ui->from_minute : &ui->to_minute;
 
   rect r = {0, y, LOGS_YEAR_WIDTH, 0};
-  ui_numinput(
-    r,
-    "year",
-    year,
-    active && ui_tabitem(&ui->ti, tab_base)
-  );
+  ui_numinput(r, "year", year, active && ui_tabitem(&ui->ti, tab_base));
 
   r.x += LOGS_YEAR_WIDTH;
   r.w = LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "mon",
-    month,
-    active && ui_tabitem(&ui->ti, tab_base + 1)
-  );
+  ui_numinput(r, "mon", month, active && ui_tabitem(&ui->ti, tab_base + 1));
 
   r.x += LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "day",
-    day,
-    active && ui_tabitem(&ui->ti, tab_base + 2)
-  );
+  ui_numinput(r, "day", day, active && ui_tabitem(&ui->ti, tab_base + 2));
 
   r.x += LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "hour",
-    hour,
-    active && ui_tabitem(&ui->ti, tab_base + 3)
-  );
+  ui_numinput(r, "hour", hour, active && ui_tabitem(&ui->ti, tab_base + 3));
 
   r.x += LOGS_NUM_WIDTH;
-  ui_numinput(
-    r,
-    "min",
-    minute,
-    active && ui_tabitem(&ui->ti, tab_base + 4)
-  );
+  ui_numinput(r, "min", minute, active && ui_tabitem(&ui->ti, tab_base + 4));
 }
 
-static void _logs_fetch_from_start(
-  client *cli,
-  cs_client *cs,
-  cs_logs_ui *ui,
-  u16 pmax
-) {
+static void
+_logs_fetch_from_start(client *cli, cs_client *cs, cs_logs_ui *ui, u16 pmax) {
   if (cs_logs_busy(cs)) return;
 
   cs_log_filter filter;
@@ -587,12 +562,8 @@ static void _logs_fetch_from_start(
   req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
 }
 
-static void _logs_type_checkbox(
-  cs_logs_ui *ui,
-  log_type type,
-  i16 y,
-  bool active
-) {
+static void
+_logs_type_checkbox(cs_logs_ui *ui, log_type type, i16 y, bool active) {
   usize checked_count = 0;
   for (i32 t = LOG_TYPE_AUTH; t <= LOG_TYPE_POP3_CRED; t++) {
     if (ui->types[t]) checked_count++;
@@ -600,12 +571,7 @@ static void _logs_type_checkbox(
 
   bool checked = ui->types[type];
   if (
-    ui_checkbox(
-      (rect){0, y},
-      _log_type_checkbox_label[type],
-      &checked,
-      active
-    )
+    ui_checkbox((rect){0, y}, _log_type_checkbox_label[type], &checked, active)
   ) {
     if (!checked && checked_count <= 1) return;
     ui->types[type] = checked;
@@ -619,11 +585,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   bool apply = false;
   bool reset = false;
 
-  ui_window(
-    (rect){0, 0, LOGS_FILTER_WIDTH, 0},
-    "filters",
-    (vec2i){1, 0}
-  );
+  ui_window((rect){0, 0, LOGS_FILTER_WIDTH, 0}, "filters", (vec2i){1, 0});
   {
     ui_tabindex_update(ti);
     cs_logs_ui_update_bounds(ui);
@@ -656,17 +618,20 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
       );
     }
 
-    if (ui_textinput(
-          (rect){0, y},
-          "username",
-          &ui->username,
-          active && ui_tabitem(ti, 17)
-        ))
+    if (
+      ui_textinput(
+        (rect){0, y},
+        "username",
+        &ui->username,
+        active && ui_tabitem(ti, 17)
+      )
+    )
       ui_tabindex_next(ti);
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_END, UI_END);
-    apply = ui_button((rect){-1, -1, 10}, "apply", active && ui_tabitem(ti, 18));
+    apply =
+      ui_button((rect){-1, -1, 10}, "apply", active && ui_tabitem(ti, 18));
 
     ui_anchor_next(UI_CENTER, UI_END);
     ui_origin_next(UI_START, UI_END);
@@ -675,11 +640,7 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
   ui_frame_end();
 
   u16 pmax = 1;
-  ui_window(
-    (rect){LOGS_FILTER_WIDTH, 0, 0, 0},
-    "server log",
-    (vec2i){1, 0}
-  );
+  ui_window((rect){LOGS_FILTER_WIDTH, 0, 0, 0}, "server log", (vec2i){1, 0});
   {
     ui_anchor(UI_END, UI_START);
     ui_color_next(COLOR_WIN_BORDER);

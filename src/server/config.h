@@ -17,6 +17,7 @@
 #define CONFIG_DEFAULT_RELAY_TIMEOUT_SECONDS 120u
 #define CONFIG_DEFAULT_LOG_ENABLED true
 #define CONFIG_DEFAULT_LOG_PATH "access.log"
+#define CONFIG_DEFAULT_DISSECTORS_ENABLED true
 
 #define CONFIG_ADDRESS_CAPACITY INET6_ADDRSTRLEN
 #define CONFIG_LOG_PATH_CAPACITY 256u
@@ -48,6 +49,9 @@ typedef struct {
   // The future logger reads these settings for subsequent log entries.
   bool log_enabled;
   char log_path[CONFIG_LOG_PATH_CAPACITY];
+
+  // Startup only. Credential dissectors (e.g. POP3) sniff relayed traffic.
+  bool dissectors_enabled;
 } server_config;
 
 typedef enum {
