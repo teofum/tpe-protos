@@ -35,15 +35,6 @@ def plot_attempts_vs_sessions(rows, out_path):
         alpha=0.75,
         edgecolors="none",
     )
-    limit = max(max(attempts), max(sessions), 1)
-    ax.plot(
-        [0, limit],
-        [0, limit],
-        linestyle="--",
-        linewidth=1,
-        color="gray",
-        label="ideal 1:1",
-    )
     peak_idx = max(range(len(rows)), key=lambda i: sessions[i])
     ax.annotate(
         f"peak server sessions: {sessions[peak_idx]:,} "
@@ -57,7 +48,6 @@ def plot_attempts_vs_sessions(rows, out_path):
     ax.set_ylabel("Server concurrent sessions (current_sessions)")
     ax.set_title("Ramp: active attempts vs actual server concurrent sessions")
     ax.grid(True, alpha=0.3)
-    ax.legend(loc="upper left")
     fig.colorbar(sc, ax=ax, label="Elapsed time (s)")
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
