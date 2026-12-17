@@ -78,22 +78,17 @@ def status_columns(rows):
     return used
 
 
-def plot_status_deltas(rows, out_path, x_axis):
-    if x_axis == "attempts":
-        x = [int(r["tester_active"]) for r in rows]
-        x_label = "Active attempts (tester_active)"
-    else:
-        x = [int(r["current_sessions"]) for r in rows]
-        x_label = "Server concurrent sessions (current_sessions)"
+def plot_status_deltas(rows, out_path):
+    rows = [r for r in rows if int(r["interval_ms"]) > 0]
+    rows.sort(key=lambda r: int(r["elapsed_ms"]))
+    t = [int(r["elapsed_ms"]) / 1000.0 for r in rows]
 
     columns = status_columns(rows)
     if not columns:
         raise SystemExit("no nonzero status delta columns")
 
-    order = sorted(range(len(rows)), key=lambda i: (x[i], int(rows[i]["elapsed_ms"])))
-    x_sorted = [x[i] for i in order]
     series = [
-        [int(rows[i][col]) for i in order]
+        [int(r[col]) for r in rows]
         for _, col in columns
     ]
     labels = [label for label, _ in columns]
@@ -109,13 +104,10 @@ def plot_status_deltas(rows, out_path, x_axis):
             colors.append(palette(i % 10))
 
     fig, ax = plt.subplots(figsize=(11, 6), constrained_layout=True)
-    ax.stackplot(x_sorted, *series, labels=labels, colors=colors, alpha=0.85)
-    ax.set_xlabel(x_label)
+    ax.stackplot(t, *series, labels=labels, colors=colors, alpha=0.85)
+    ax.set_xlabel("Elapsed time (s)")
     ax.set_ylabel("Session outcome delta since previous sample")
-    ax.set_title(
-        "Ramp: session status deltas vs offered load "
-        f"({x_axis} on x axis)"
-    )
+    ax.set_title("Ramp: session status deltas vs time")
     ax.grid(True, alpha=0.3)
     ax.legend(loc="upper left")
     fig.savefig(out_path, dpi=150)
@@ -218,12 +210,6 @@ def main():
         default=None,
         help="output directory (default: alongside csv)",
     )
-    parser.add_argument(
-        "--x-axis",
-        choices=("attempts", "sessions"),
-        default="attempts",
-        help="load metric for the status breakdown chart (default: attempts)",
-    )
     args = parser.parse_args()
 
     rows = load_rows(args.csv_path)
@@ -231,11 +217,11 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
 
     p1 = os.path.join(out_dir, "active_attempts_vs_server_sessions.png")
-    p2 = os.path.join(out_dir, "status_deltas_vs_load.png")
+    p2 = os.path.join(out_dir, "status_deltas_vs_time.png")
     p3 = os.path.join(out_dir, "throughput_vs_load.png")
     p4 = os.path.join(out_dir, "session_throughput_vs_active_attempts.png")
     plot_attempts_vs_sessions(rows, p1)
-    plot_status_deltas(rows, p2, args.x_axis)
+    plot_status_deltas(rows, p2)
     plot_throughput(rows, p3)
     plot_session_throughput(rows, p4)
     print(p1)
