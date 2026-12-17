@@ -203,6 +203,7 @@ void ui_textbuf_init(ui_textbuf *buf, usize cap) {
   buf->buf = safe_calloc(1, cap + 1);
   buf->cap = cap;
   buf->len = 0;
+  buf->cur = 0;
 }
 
 void ui_textbuf_clear(ui_textbuf *buf) {
