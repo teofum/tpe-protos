@@ -468,7 +468,16 @@ void cui_live_logs(client *cli, cs_client *cs) {
         break;
       }
       case LOG_TYPE_POP3_CRED: {
-        // Currently unused; reserved.
+        lines = ui_text_wrap(
+          trect,
+          "pop3 credentials %s:%s for %s:%d from %s:%d",
+          r->pop3_cred.uname,
+          r->pop3_cred.password,
+          r->pop3_cred.target.addr,
+          r->pop3_cred.target.port,
+          r->pop3_cred.client.addr,
+          r->pop3_cred.client.port
+        );
         break;
       }
       }
