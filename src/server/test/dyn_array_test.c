@@ -108,6 +108,24 @@ START_TEST(test_remove_preserves_order) {
 }
 END_TEST
 
+START_TEST(test_pop_peek_and_idempotent_free) {
+  dyn_array(int) array;
+  da_init(&array);
+  int values[] = {1, 2, 3};
+  for (usize i = 0; i < N(values); i++) { da_push(&array, &values[i]); }
+
+  ck_assert_int_eq(*da_peek(&array), 3);
+  da_pop(&array);
+  ck_assert_uint_eq(da_size(&array), 2);
+  ck_assert_int_eq(*da_peek(&array), 2);
+
+  da_free(&array);
+  da_free(&array);
+  ck_assert_uint_eq(da_size(&array), 0);
+  ck_assert_ptr_null(da_get(&array, 0));
+}
+END_TEST
+
 static Suite *_dyn_array_suite() {
   Suite *s = suite_create("dyn_array");
   TCase *tc = tcase_create("bsearch");
@@ -116,6 +134,7 @@ static Suite *_dyn_array_suite() {
   tcase_add_test(tc, test_bsearch_returns_first_duplicate);
   tcase_add_test(tc, test_bsearch_pointer_elements);
   tcase_add_test(tc, test_remove_preserves_order);
+  tcase_add_test(tc, test_pop_peek_and_idempotent_free);
   suite_add_tcase(s, tc);
   return s;
 }
