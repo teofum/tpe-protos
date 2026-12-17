@@ -71,6 +71,9 @@ tester-ramp:
 tester-persistent:
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh persistent'
 
+demo:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && WITH_CLIENT=1 .script/tester.sh persistent'
+
 tester-combined:
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh combined'
 
@@ -217,4 +220,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test report watch_report remote tester-short tester-ramp tester-persistent tester-combined tester-real-world
+.PHONY: clean serve connect test report watch_report remote tester-short tester-ramp tester-persistent tester-combined tester-real-world demo
