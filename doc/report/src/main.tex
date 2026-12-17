@@ -171,6 +171,10 @@ Los resultados clave:
 
 Para la prueba por número de sesiones, se intentó alcanzar un número muy elevado de intentos simultáneos de conexión (64000), que no fue alcanzado ya que el mismo programa de prueba sólo tuvo capacidad para alrededor de 15000. Esto resultó suficiente ya que el servidor colapsa entre los 8000 a 10000 intentos de conexión simultáneos.
 
+En (\autoref{fig:ramp-active-attempts-vs-sessions}), se observa que la cantidad de conexiones simultáneas se mantuvo muy bajo y relativamente constante hasta los 6000 intentos activos de conexión. Este es el comportamiento esperado ya que las sesiones son muy cortas y sólo viven unos milisegundos. El crecimiento rápido y ruidoso a partir de 6000 intentos activos indica inestabilidad y coincide con la degradación del servidor.
+
+En (\autoref{fig:ramp-status-deltas-vs-time}) se observa que aproximadamente al mismo tiempo (180-200 segundos, que corresponde a 6000-7000 intentos activos) el ritmo de aceptación de sesiones cae dramáticamente y el servidor comienza a abortar cerca el 50\% de las sesiones que acepta.
+
 \begin{figure}[H]
   \centering
   \begin{minipage}[t]{0.48\textwidth}
@@ -187,6 +191,10 @@ Para la prueba por número de sesiones, se intentó alcanzar un número muy elev
     \label{fig:ramp-status-deltas-vs-time}
   \end{minipage}%
 \end{figure}
+
+El gráfico de \textit{throughput} contra ritmo de aceptación de sesiones (\autoref{fig:ramp-throughput-vs-session-rate}) muestra una diagonal concentrada alrededor de 4000-5000 conexiones, correspondiendo al período de estabilidad rápidamente alcanzado, y una zona ruidosa, caótica y generalmente de \textit{throughput} reducido que corresponde al período de inestabilidad posterior.
+
+El gráfico en (\autoref{fig:ramp-session-throughput-vs-active-attempts}) muestra otra perspectiva de lo mismo: la tasa de admisión de sesiones es relativamente estable en 4000-4500 hasta que los intentos simultáneos de conexión pasan 6000, donde se entra en inestabilidad y la tasa de aceptación baja y se vuelve inestable.
 
 \begin{figure}[H]
   \centering
