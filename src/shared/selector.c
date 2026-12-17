@@ -535,9 +535,11 @@ handle_events(fd_selector s, const struct epoll_event *events, int n) {
       }
     }
 
-    // handle_read puede haber cerrado el fd, por lo que hay que volver a
-    // chequear si sigue en uso
+    // handle_read puede haber cerrado el fd o registrado nuevos fds, lo que
+    // puede reallocar s->fds. Volver a buscar el item antes de usarlo.
+    item = s->fds + fd;
     if (!ITEM_USED(item)) { continue; }
+    key.data = item->data;
 
     if ((revents & write_events) && (OP_WRITE & item->interest)) {
       if (item->handler->handle_write == 0) {
