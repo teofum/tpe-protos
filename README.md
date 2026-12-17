@@ -48,6 +48,18 @@ out/server -p 1095 -u user1:pass -u user2:password
 curl --socks5 user1:pass@127.0.0.1:1095 http://example.com
 ```
 
+## Ejecución del cliente de administración
+
+```
+out/client [OPCIONES]
+```
+
+| Opción | Descripción | Default |
+|---|---|---|
+| `-a`, `--address <addr>` | Dirección del servicio de administración (IPv4 o IPv6). | `127.0.0.1` |
+| `-p`, `--port <port>` | Puerto del servicio de administración. | `1081` |
+| `-h`, `--help` | Imprime la ayuda y termina. | |
+
 ## Configuración
 
 Cada valor se toma, en orden de prioridad creciente, de:

@@ -53,6 +53,9 @@ struct client {
   buffer in, out;
   usize hs_recvd;
 
+  char address[64];
+  u16 port;
+
   char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
   char passwd[AUTH_MAX_CREDENTIAL_LENGTH + 1];
   auth_role role;
@@ -402,8 +405,10 @@ client *cl_init() {
   client *cli = new(client);
   *cli = (client){
     .fd = -1,
+    .port = 1081,
     .state = CS_DISCONNECTED,
   };
+  strlcpy(cli->address, "127.0.0.1", sizeof cli->address);
 
   cli->s = selector_new(FD_SETSIZE);
   if (!cli->s) {
@@ -433,6 +438,11 @@ bool cl_select(client *cli) {
   return selector_select(cli->s) == SELECTOR_SUCCESS;
 }
 
+void cl_set_server(client *cli, const char *address, u16 port) {
+  strlcpy(cli->address, address, sizeof cli->address);
+  cli->port = port;
+}
+
 bool cl_connect(client *cli, const char *uname, const char *passwd) {
   if (cli->state != CS_DISCONNECTED) return true;
 
@@ -446,7 +456,10 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
 
   struct sockaddr_storage sa;
   socklen_t len;
-  build_sockaddr("127.0.0.1", 1081, &sa, &len);
+  if (!build_sockaddr(cli->address, cli->port, &sa, &len)) {
+    cli->error = safe_strdup("invalid server address");
+    return false;
+  }
 
   cli->fd = socket(sa.ss_family, SOCK_STREAM, IPPROTO_TCP);
   if (cli->fd == -1) return false;

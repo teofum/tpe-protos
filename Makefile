@@ -126,6 +126,9 @@ $(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args
 	$(SRC_DIR)/server/config_file.c $(SRC_DIR)/server/config_file.h $(CONFIG_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $(filter %.c,$^) $(CHECK_LIBS) -o $@
 
+$(TEST_DIR)/client_args_test: $(SRC_DIR)/client/test/client_args_test.c $(SRC_DIR)/client/args.c $(SRC_DIR)/client/args.h $(SRC_DIR)/shared/netutils.c $(SRC_DIR)/shared/buffer.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/args.c $(SRC_DIR)/shared/netutils.c $(SRC_DIR)/shared/buffer.c $(SRC_DIR)/shared/mem.c $(CHECK_LIBS) -o $@
+
 # Client request-path tests exercise the public client API. The transport setup
 # is replaced with a socketpair and send() is wrapped to control partial
 # writes, so the test binary links the production client implementation.

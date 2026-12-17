@@ -35,6 +35,8 @@ client *cl_init();
 void cl_shutdown(client *cli);
 bool cl_select(client *cli);
 
+void cl_set_server(client *cli, const char *address, u16 port);
+
 bool cl_connect(client *cli, const char *uname, const char *passwd);
 void cl_disconnect(client *cli);
 

@@ -6,6 +6,7 @@
 
 #include <curses.h>
 
+#include <client/args.h>
 #include <client/client.h>
 #include <client/client_ui.h>
 #include <client/request.h>
@@ -18,8 +19,15 @@
 #include <shared/timer.h>
 #include <shared/types.h>
 
-int main(int argc, char *const *argv) {
+int main(int argc, char **argv) {
+  const char *address = NULL;
+  u16 port = 0;
+  client_parse_args(argc, argv, &address, &port);
+
   client *cli = cl_init();
+  if (!cli) return 1;
+  cl_set_server(cli, address, port);
+
   cs_client *cs = cs_init(cli);
   ui_init();
 
