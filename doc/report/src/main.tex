@@ -67,6 +67,9 @@ El tráfico se retransmite sin modificar. Los registros \texttt{POP3\_CRED} solo
 \section{Limitaciones de la aplicación}
 
 \begin{itemize}
+  \item La contraseña viaja en texto plano, porque así lo define el RFC 1929. Cualquiera que capture el tráfico entre el cliente y el proxy puede verla.
+  \item Las contraseñas se guardan en texto plano en memoria
+  \item No hay límite de intentos. Como se cierra la conexión tras cada falla, un atacante puede reconectarse y volver a intentar.
   \item El monitoreo de credenciales solo analiza conexiones al puerto 110; un servidor POP3 en otro puerto no se detecta.
   \item Solo se reconocen \texttt{USER} y \texttt{PASS}. No se capturan \texttt{APOP}, \texttt{AUTH} ni sesiones sobre TLS.
   \item No se leen las respuestas del servidor POP3, por lo que se registra cada intento sin saber si el login fue aceptado.
