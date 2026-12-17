@@ -1,0 +1,19 @@
+# Valgrind suppressions for the automated test drivers.
+
+# ncurses/libtinfo keep terminal database and screen state alive until process
+# exit; this is normal library behavior for a curses application.
+{
+   ncurses_libtinfo_leaks
+   Memcheck:Leak
+   match-leak-kinds: possible,reachable
+   ...
+   obj:*libtinfo.so*
+}
+
+{
+   ncurses_libncursesw_leaks
+   Memcheck:Leak
+   match-leak-kinds: possible,reachable
+   ...
+   obj:*libncursesw.so*
+}

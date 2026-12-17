@@ -227,6 +227,8 @@ def run(server_bin, client_bin, report_path):
         )
 
     valgrind_log = os.path.join(tmp, "valgrind.log")
+    suppressions = os.path.join(tmp, "valgrind.supp")
+    shutil.copy2(".script/valgrind.supp", suppressions)
     valgrind_client = os.path.join(tmp, "client")
     shutil.copy2(client_bin, valgrind_client)
     vg_cmd = [
@@ -238,6 +240,7 @@ def run(server_bin, client_bin, report_path):
         "--track-fds=yes",
         "--num-callers=30",
         "--error-exitcode=99",
+        f"--suppressions={suppressions}",
         f"--log-file={valgrind_log}",
         valgrind_client,
         "-a",
