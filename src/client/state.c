@@ -238,11 +238,7 @@ void cs_logs_ui_clear(cs_logs_ui *ui) {
   for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++)
     ui->types[type] = true;
 
-  if (ui->username.buf) {
-    ui->username.buf[0] = '\0';
-    ui->username.len = 0;
-    ui->username.cur = 0;
-  }
+  ui_textbuf_clear(&ui->username);
 
   cs_logs_ui_update_bounds(ui);
 }

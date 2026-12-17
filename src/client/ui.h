@@ -82,6 +82,7 @@ i32 ui_char();
 bool ui_take_char(i32 key); // If input is key return true and consume it
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap);
+void ui_textbuf_clear(ui_textbuf *buf);
 void ui_numbuf_init(ui_numbuf *buf, i64 min, i64 max, i64 step);
 
 ui_tabindex ui_tabindex_create(u16 n_items);

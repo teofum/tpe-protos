@@ -745,13 +745,6 @@ void cui_sessions(client *cli, cs_sessions *s) {
 
 /* -- Users ----------------------------------------------------------------- */
 
-static void _users_textbuf_clear(ui_textbuf *buf) {
-  if (!buf->buf) return;
-  buf->buf[0] = '\0';
-  buf->len = 0;
-  buf->cur = 0;
-}
-
 static void _users_open_dialog(
   cs_client *cs,
   cs_user_dialog dialog,
@@ -764,13 +757,13 @@ static void _users_open_dialog(
 
   switch (dialog) {
   case CS_USER_DIALOG_NEW:
-    _users_textbuf_clear(&ui->username);
-    _users_textbuf_clear(&ui->password);
+    ui_textbuf_clear(&ui->username);
+    ui_textbuf_clear(&ui->password);
     ui->role = ROLE_USER;
     ui->dialog_ti = ui_tabindex_create(7);
     break;
   case CS_USER_DIALOG_PASSWD:
-    _users_textbuf_clear(&ui->password);
+    ui_textbuf_clear(&ui->password);
     ui->dialog_ti = ui_tabindex_create(3);
     break;
   case CS_USER_DIALOG_ROLE:

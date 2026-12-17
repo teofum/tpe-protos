@@ -205,6 +205,13 @@ void ui_textbuf_init(ui_textbuf *buf, usize cap) {
   buf->len = 0;
 }
 
+void ui_textbuf_clear(ui_textbuf *buf) {
+  if (!buf || !buf->buf) return;
+  buf->buf[0] = '\0';
+  buf->len = 0;
+  buf->cur = 0;
+}
+
 void ui_numbuf_init(ui_numbuf *buf, i64 min, i64 max, i64 step) {
   assert(min <= max);
   *buf = (ui_numbuf){
