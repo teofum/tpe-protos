@@ -78,20 +78,30 @@ def status_columns(rows):
     return used
 
 
-def plot_status_deltas(rows, out_path):
+def plot_status_deltas(rows, out_path, bin_ms=5000):
     rows = [r for r in rows if int(r["interval_ms"]) > 0]
-    rows.sort(key=lambda r: int(r["elapsed_ms"]))
-    t = [int(r["elapsed_ms"]) / 1000.0 for r in rows]
+    if not rows:
+        raise SystemExit("no samples with positive interval")
 
     columns = status_columns(rows)
     if not columns:
         raise SystemExit("no nonzero status delta columns")
 
-    series = [
-        [int(r[col]) for r in rows]
-        for _, col in columns
-    ]
+    bins = {}
+    for r in rows:
+        elapsed_ms = int(r["elapsed_ms"])
+        idx = elapsed_ms // bin_ms
+        if idx not in bins:
+            bins[idx] = [0] * len(columns)
+        for j, (_, col) in enumerate(columns):
+            bins[idx][j] += int(r[col])
+
+    xs = [(idx + 0.5) * bin_ms / 1000.0 for idx in sorted(bins)]
     labels = [label for label, _ in columns]
+    series = [
+        [bins[idx][j] for idx in sorted(bins)]
+        for j in range(len(columns))
+    ]
 
     colors = []
     palette = plt.get_cmap("tab10")
@@ -104,10 +114,12 @@ def plot_status_deltas(rows, out_path):
             colors.append(palette(i % 10))
 
     fig, ax = plt.subplots(figsize=(11, 6), constrained_layout=True)
-    ax.stackplot(t, *series, labels=labels, colors=colors, alpha=0.85)
+    ax.stackplot(xs, *series, labels=labels, colors=colors, alpha=0.85)
     ax.set_xlabel("Elapsed time (s)")
-    ax.set_ylabel("Session outcome delta since previous sample")
-    ax.set_title("Ramp: session status deltas vs time")
+    ax.set_ylabel(f"Session outcome delta per {bin_ms // 1000}s bin")
+    ax.set_title(
+        f"Ramp: session status deltas vs time ({bin_ms // 1000}s bins)"
+    )
     ax.grid(True, alpha=0.3)
     ax.legend(loc="upper left")
     fig.savefig(out_path, dpi=150)
