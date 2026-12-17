@@ -7,6 +7,7 @@
 #include <server/config.h>
 #include <server/metrics_store.h>
 #include <server/pop3_sniffer.h>
+#include <server/session_buffers.h>
 #include <server/socks.h>
 #include <shared/bparse.h>
 #include <shared/buffer.h>
@@ -17,8 +18,6 @@
 #include <sys/socket.h>
 
 #include "state_relay.h"
-
-#define BUF_SIZE 16 * 1024 // 16KB
 
 /* -- Internal state -------------------------------------------------------- */
 
@@ -220,8 +219,7 @@ void sh_relay_begin(u32 state, selector_key *key) {
   }
 
   // Initialize relay buffers
-  buffer_inita(&session->c2r, BUF_SIZE);
-  buffer_inita(&session->r2c, BUF_SIZE);
+  socks_session_init_relay_buffers(session);
 
   // Notify read interests
   selector_set_interest(key->s, session->client_fd, OP_READ);
