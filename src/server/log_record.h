@@ -68,11 +68,19 @@ typedef struct {
 } log_close;
 
 typedef struct {
+  log_endpoint client;
+  log_target target;
+  char username[LOG_USERNAME_CAPACITY];
+  char password[LOG_USERNAME_CAPACITY];
+} log_pop3_cred;
+
+typedef struct {
   log_header header;
   union {
     log_auth auth;
     log_connect connect;
     log_close close;
+    log_pop3_cred pop3_cred;
     u8 payload[LOG_RECORD_SIZE - sizeof(log_header)];
   };
 } log_record;
@@ -114,6 +122,16 @@ void log_record_build_close(
   socks_state last_state,
   log_close_reason reason,
   const log_transfer *transfer
+);
+
+void log_record_build_pop3_cred(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const log_target *target,
+  const char *username,
+  const char *password
 );
 
 #endif

@@ -21,4 +21,10 @@ log_store_status access_log_close(
   u64 duration_ms
 );
 
+log_store_status access_log_pop3_cred(
+  const socks_access_info *access,
+  const char *username,
+  const char *password
+);
+
 #endif
