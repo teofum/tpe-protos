@@ -44,7 +44,7 @@ void cui_main(client *cli, cs_client *cs) {
     ui_frame_begin((rect){0, 0, 0, -1}, UI_FRAME_NONE, (vec2i){0, 0});
     switch (cs->active_panel) {
     case P_DASHBOARD:
-      cui_dashboard(cs);
+      cui_dashboard(cli, cs);
       break;
     case P_SESSIONS:
       cui_sessions(cli, &cs->sessions);
@@ -146,7 +146,7 @@ void cui_statusline(client *cli, cs_client *cs) {
 
 /* -- Dashboard ------------------------------------------------------------- */
 
-void cui_dashboard(cs_client *cs) {
+void cui_dashboard(client *cli, cs_client *cs) {
   vec2i avail = ui_avail((vec2i){0, 0});
   i16 h = avail.y >= 32 ? 15 : 0;
   i16 w = avail.x >= 80 ? 30 : 0;
@@ -162,7 +162,7 @@ void cui_dashboard(cs_client *cs) {
       ui_frame_end();
     }
     ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-    cui_live_logs(&cs->logs);
+    cui_live_logs(cli, cs);
     ui_frame_end();
   }
 }
@@ -332,15 +332,40 @@ static i32 _log_type_color[] = {
   [LOG_TYPE_POP3_CRED] = RGB(5, 4, 2),
 };
 
-void cui_live_logs(cs_logs *l) {
+void cui_live_logs(client *cli, cs_client *cs) {
+  cs_logs *l = &cs->logs;
   ui_window((rect){0, 0}, "server log", (vec2i){1, 0});
+  {
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-18, -1}, "┐    ┌");
+    ui_text((rect){-17, -1}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-17, -1}, A_BOLD, "m");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-11, -1}, "┐   ┌");
+    ui_text((rect){-10, -1}, "top");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-10, -1}, A_BOLD, "t");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-5, -1}, "┐    ┌");
+    ui_text((rect){-4, -1}, "live");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-4, -1}, A_BOLD, "v");
+    ui_anchor(UI_START, UI_START);
+  }
+
+  vec2i avail = ui_avail((vec2i){0, 0});
+  u16 pmax = (u16) min(LOGS_MAX, max(1, avail.y - 1));
+
   if (!l->loaded) {
     ui_anchor_next(UI_CENTER, UI_CENTER);
     ui_origin_next(UI_CENTER, UI_CENTER);
     ui_text((rect){0, 0, 0, 1}, "Fetching logs...");
   } else {
-    vec2i avail = ui_avail((vec2i){0, 0});
-    usize max_records = min(l->n_records, avail.y - 1);
+    usize max_records = min(l->n_records, (usize) pmax);
     for_range(i, 0, max_records) {
       cs_log_record *r = &l->records[i];
 
@@ -433,8 +458,26 @@ void cui_live_logs(cs_logs *l) {
       }
       }
     }
+
+    if (!l->reached_end && avail.y > 1) {
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_text_a(
+        (rect){0, avail.y - 1},
+        A_BOLD,
+        "▼ newer logs remaining (m)"
+      );
+    }
   }
   ui_frame_end();
+
+  if (ui_take_char('m')) {
+    req_logs_live_poll(cli, cs, pmax);
+  } else if (ui_take_char('t')) {
+    cs_logs_reset_live(cs);
+    req_logs_live_poll(cli, cs, pmax);
+  } else if (ui_take_char('v')) {
+    cs_logs_toggle_live(cs);
+  }
 }
 
 /* -- Sessions -------------------------------------------------------------- */
