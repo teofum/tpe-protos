@@ -54,7 +54,7 @@ void cui_main(client *cli, cs_client *cs) {
       cui_logs(cli, cs, !cs->error);
       break;
     case P_SESSIONS:
-      cui_sessions(cli, &cs->sessions);
+      cui_sessions(cli, cs, !cs->error);
       break;
     case P_USERS:
       cui_users(cli, cs, !cs->error);
@@ -705,30 +705,71 @@ static u8 _sessions_pmax(i16 avail_h) {
   return (u8) min(SESSIONS_MAX, available);
 }
 
-void cui_sessions(client *cli, cs_sessions *s) {
+void cui_sessions(client *cli, cs_client *cs, bool active) {
+  cs_sessions *s = &cs->sessions;
+  cs_sessions_ui *ui = &cs->sessions_ui;
+  bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
+
+  usize count = s->n_records;
+  if ((usize) ui->ti.n_items != count) {
+    ui->ti.n_items = (u16) count;
+    if (ui->ti.idx >= ui->ti.n_items)
+      ui->ti.idx = count ? (u16) (count - 1) : 0;
+  }
+
+  if (active && ui->ti.n_items > 0) {
+    ui_tabindex_update(&ui->ti);
+    if (ui_take_char(KEY_DOWN)) {
+      ui_tabindex_next(&ui->ti);
+    } else if (ui_take_char(KEY_UP)) {
+      ui_tabindex_prev(&ui->ti);
+    }
+  }
+
+  if (ui->ti.n_items == 0) {
+    ui->ti.idx = 0;
+  } else if (ui->ti.idx >= ui->ti.n_items) {
+    ui->ti.idx = ui->ti.n_items - 1;
+  }
+
+  cs_session_record *selected =
+    ui->ti.n_items > 0 ? &s->records[ui->ti.idx] : NULL;
+
   vec2i avail;
   ui_window((rect){0, 0}, "sessions", (vec2i){2, 1});
   {
     avail = ui_avail((vec2i){0, 0});
 
     ui_anchor(UI_END, UI_START);
-    ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-23, -2}, "┐       ┌");
-    ui_text((rect){-22, -2}, "refresh");
-    ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-22, -2}, A_BOLD, "r");
+    i16 x = is_admin ? -30 : -23;
+    if (is_admin) {
+      ui_color_next(COLOR_WIN_BORDER);
+      ui_text((rect){x, -2}, "┐    ┌");
+      ui_text((rect){x + 1, -2}, "kill");
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_text_a((rect){x + 1, -2}, A_BOLD, "k");
+      x += 7;
+    }
 
     ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-13, -2}, "┐    ┌");
-    ui_text((rect){-12, -2}, "more");
+    ui_text((rect){x, -2}, "┐       ┌");
+    ui_text((rect){x + 1, -2}, "refresh");
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-12, -2}, A_BOLD, "m");
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "r");
+    x += 10;
 
     ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-6, -2}, "┐     ┌");
-    ui_text((rect){-5, -2}, "begin");
+    ui_text((rect){x, -2}, "┐    ┌");
+    ui_text((rect){x + 1, -2}, "more");
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-5, -2}, A_BOLD, "b");
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "m");
+    x += 7;
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){x, -2}, "┐     ┌");
+    ui_text((rect){x + 1, -2}, "begin");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){x + 1, -2}, A_BOLD, "b");
     ui_anchor(UI_START, UI_START);
 
     i16 y = 0;
@@ -746,27 +787,52 @@ void cui_sessions(client *cli, cs_sessions *s) {
       "port"
     );
 
-    for_range(i, 0, min(s->n_records, avail.y - 1)) {
+    i16 rows = avail.y > 0 ? avail.y - 1 : 0;
+    for_range(i, 0, min(s->n_records, (usize) rows)) {
       cs_session_record *sr = &s->records[i];
-      ui_text(
-        (rect){0, y},
-        "%8lu %-10d %-20s %-40s %-5u %-40s %-5u",
-        sr->session_id,
-        sr->state,
-        sr->uname,
-        sr->client_addr,
-        sr->client_port,
-        sr->remote_addr,
-        sr->remote_port
-      );
-      ui_color_next(cs_session_state_color[sr->state]);
-      ui_text((rect){9, y++}, "%-10s", cs_session_state_name[sr->state]);
+      i16 row_y = y++;
+      if (i == ui->ti.idx) {
+        char line[1024];
+        snprintf(
+          line,
+          sizeof line,
+          "%8lu %-10s %-20s %-40s %-5u %-40s %-5u",
+          sr->session_id,
+          cs_session_state_name[sr->state],
+          sr->uname,
+          sr->client_addr,
+          sr->client_port,
+          sr->remote_addr,
+          sr->remote_port
+        );
+        i32 max_w = avail.x > 0 ? avail.x : 0;
+        if ((usize) max_w < sizeof line && strlen(line) > (usize) max_w)
+          line[max_w] = '\0';
+        ui_color_next(BG(COLOR_HIGHLIGHT));
+        ui_text((rect){0, row_y, avail.x}, "%-*s", max_w, line);
+      } else {
+        ui_text(
+          (rect){0, row_y},
+          "%8lu %-10d %-20s %-40s %-5u %-40s %-5u",
+          sr->session_id,
+          sr->state,
+          sr->uname,
+          sr->client_addr,
+          sr->client_port,
+          sr->remote_addr,
+          sr->remote_port
+        );
+        ui_color_next(cs_session_state_color[sr->state]);
+        ui_text((rect){9, row_y}, "%-10s", cs_session_state_name[sr->state]);
+      }
     }
   }
   ui_frame_end();
 
   u8 pmax = _sessions_pmax(avail.y);
-  if (ui_take_char('r'))
+  if (active && is_admin && selected && ui_take_char('k')) {
+    req_kill_session(cli, selected->session_id);
+  } else if (ui_take_char('r'))
     req_sessions(cli, pmax, s->n_records > 0 ? s->records[0].session_id : 0);
   else if (ui_take_char('b'))
     req_sessions(cli, pmax, 0);
@@ -1063,7 +1129,7 @@ void cui_users(client *cli, cs_client *cs, bool active) {
         const char *role = auth_role_name(user->role);
         if (!role) role = "?";
 
-        char line[512];
+        char line[1024];
         snprintf(line, sizeof line, "%-10s %s", role, user->username);
         i32 max_w = avail.x > 0 ? avail.x : 0;
         if ((usize) max_w < sizeof line && strlen(line) > (usize) max_w)

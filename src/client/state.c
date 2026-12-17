@@ -559,6 +559,7 @@ void cs_reset(cs_client *cs, client *cli) {
   _init_login(&cs->login);
   _init_stats(&cs->stats);
   _init_sessions(&cs->sessions);
+  cs->sessions_ui.ti = ui_tabindex_create(0);
   _init_logs(&cs->live_logs);
   _init_logs(&cs->query_logs);
   _init_logs_ui(&cs->logs_ui);

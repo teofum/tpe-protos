@@ -39,6 +39,10 @@ typedef struct {
 extern const char *cs_session_state_name[];
 extern i32 cs_session_state_color[];
 
+typedef struct {
+  ui_tabindex ti;
+} cs_sessions_ui;
+
 /** Logs query filter controls */
 typedef struct {
   bool from_enabled;
@@ -106,6 +110,7 @@ typedef struct cs_client {
   cs_login login;
   cs_stats stats;
   cs_sessions sessions;
+  cs_sessions_ui sessions_ui;
   cs_logs live_logs;
   cs_logs query_logs;
   cs_logs_ui logs_ui;
