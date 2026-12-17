@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -105,9 +106,9 @@ static bool _is_leap_year(i64 year) {
 }
 
 static i64 _days_in_month(i64 year, i64 month) {
+  assert(month >= 1 && month <= 12);
   static const i64 days[] = {31, 28, 31, 30, 31, 30,
                              31, 31, 30, 31, 30, 31};
-  if (month < 1 || month > 12) return 31;
   if (month == 2 && _is_leap_year(year)) return 29;
   return days[month - 1];
 }
@@ -453,13 +454,8 @@ static void _sessions_enter(client *cli, cs_client *cs) {
 
 static void _logs_enter(client *cli, cs_client *cs) {
   (void) cli;
-  cs_logs *logs = &cs->logs;
-  logs->n_records = 0;
-  logs->cursor = 0;
-  logs->reached_end = false;
-  logs->loaded = false;
-  logs->poll_pending = false;
-  logs->fill_mode = CS_LOGS_FILL_REPLACE;
+  cs_logs_rewind_query(cs);
+  cs->logs.poll_pending = false;
 }
 
 static void _logs_leave(client *cli, cs_client *cs) {
