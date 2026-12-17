@@ -111,6 +111,10 @@ En \texttt{RESPONSE}, el servidor envía la respuesta y vuelve a \texttt{REQUEST
 
 \section{Problemas encontrados}
 
+El selector original usaba \texttt{pselect} y tenía un límite de 1024 descriptores. Como cada conexión SOCKS5 usa un socket para el cliente y otro para el destino, el servidor quedaba cerca de las 500 sesiones simultáneas. Lo reemplazamos por \texttt{epoll} para superar ese límite.
+
+La resolución DNS planteó otro problema: un hilo podía terminar después de que la sesión se cerrara por timeout o porque el cliente se desconectó. Para entonces, el mismo descriptor podía pertenecer a otra conexión. El trabajador ahora guarda el resultado aparte y solo despierta al selector; el hilo principal lo toma si la sesión todavía espera esa resolución.
+
 \section{Limitaciones de la aplicación}
 
 \begin{itemize}
