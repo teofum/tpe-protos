@@ -295,6 +295,8 @@ typedef struct cs_client {
 cs_client *cs_init(client *cli);
 void cs_destroy(cs_client *cs);
 void cs_reset(cs_client *cs, client *cli);
+/** Start dashboard live logs once the admin connection becomes ready. */
+void cs_on_ready(client *cli, cs_client *cs);
 
 /* -- Panel state ----------------------------------------------------------- */
 
