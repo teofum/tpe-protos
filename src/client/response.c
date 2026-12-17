@@ -648,6 +648,15 @@ static bool _parse_log_record(
     *include = true;
     return true;
   }
+  case LOG_TYPE_POP3_CRED: {
+    rec->type = LOG_TYPE_POP3_CRED;
+    if (!_parse_log_endpoint(&br, &rec->pop3_cred.client)) return false;
+    if (!_parse_log_target(&br, &rec->pop3_cred.target)) return false;
+    if (!_parse_log_username(&br, rec->pop3_cred.uname)) return false;
+    if (!_parse_log_username(&br, rec->pop3_cred.password)) return false;
+    *include = true;
+    return true;
+  }
   default:
     // Skip unknown record types.
     return true;
