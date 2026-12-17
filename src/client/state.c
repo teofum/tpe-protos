@@ -63,6 +63,8 @@ i32 cs_session_state_color[] = {
 };
 
 static void _init_login(cs_login *login) {
+  if (login->uname.buf) free(login->uname.buf);
+  if (login->passwd.buf) free(login->passwd.buf);
   ui_textbuf_init(&login->uname, AUTH_MAX_CREDENTIAL_LENGTH);
   ui_textbuf_init(&login->passwd, AUTH_MAX_CREDENTIAL_LENGTH);
   login->ti = ui_tabindex_create(LOGIN_UI_ITEMS);
@@ -74,6 +76,7 @@ static void _destroy_login(cs_login *login) {
 }
 
 static void _init_stats(cs_stats *stats) {
+  cb_free(&stats->history);
   timer_init(&stats->timer, STATS_TIMER_DEFAULT, TIMER_ENABLED);
   cb_init(&stats->history, STATS_HISTORY_SIZE);
 }
@@ -386,6 +389,7 @@ u16 cs_logs_pmax(void) {
 }
 
 static void _init_config(cs_config *config) {
+  if (config->log_path.buf) free(config->log_path.buf);
   memset(config, 0, sizeof(cs_config));
   ui_numbuf_init(
     &config->handshake_buffer_size,
@@ -555,6 +559,7 @@ void cs_reset(cs_client *cs, client *cli) {
   _init_logs(&cs->live_logs);
   _init_logs(&cs->query_logs);
   _init_logs_ui(&cs->logs_ui);
+  _destroy_users(&cs->users);
   _init_users_ui(&cs->users_ui);
   _init_config(&cs->config);
   cs->logs_pending = CS_LOGS_CTX_NONE;
@@ -563,6 +568,11 @@ void cs_reset(cs_client *cs, client *cli) {
 
   cs->active_panel = P_DASHBOARD;
   _panel_enter(cli, cs);
+}
+
+void cs_on_ready(client *cli, cs_client *cs) {
+  if (!cli || !cs) return;
+  if (cs->active_panel == P_DASHBOARD) _dashboard_enter(cli, cs);
 }
 
 void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel) {

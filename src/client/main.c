@@ -31,15 +31,17 @@ int main(int argc, char **argv) {
   cs_client *cs = cs_init(cli);
   ui_init();
 
-  bool connected = false;
+  client_state prev_state = cl_state(cli);
   while (!cs->exit_requested) {
     cl_select(cli);
 
-    // On successful connection, reset the client state
-    if (!connected && cl_state(cli) == CS_READY) {
+    client_state state = cl_state(cli);
+    if (prev_state == CS_READY && state != CS_READY) {
       cs_reset(cs, cli);
-      connected = true;
+    } else if (prev_state != CS_READY && state == CS_READY) {
+      cs_on_ready(cli, cs);
     }
+    prev_state = state;
 
     const char *cli_error = cl_error(cli);
     if (!cs->error && cli_error) {
