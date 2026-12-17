@@ -50,6 +50,18 @@ typedef enum {
 } socks_session_outcome;
 
 typedef enum {
+  SES_END_UNKNOWN,
+  SES_END_CLIENT_CLOSED,
+  SES_END_REMOTE_CLOSED,
+  SES_END_PROTOCOL_ERROR,
+  SES_END_IO_ERROR,
+  SES_END_HANDSHAKE_TIMEOUT,
+  SES_END_CONNECT_TIMEOUT,
+  SES_END_RELAY_TIMEOUT,
+  SES_END_KILLED,
+} socks_end_cause;
+
+typedef enum {
   ST_HELLO,
   ST_HELLO_REPLY,
   ST_AUTH,
@@ -93,6 +105,8 @@ typedef struct {
   socks_address connected_addr;
   u64 bytes_client_to_remote;
   u64 bytes_remote_to_client;
+  socks_end_cause end_cause;
+  socks_state last_state;
 } socks_access_info;
 
 /* -- Session --------------------------------------------------------------- */
@@ -148,8 +162,38 @@ struct socks_session {
   } state_data;
 };
 
+// Kept static inline in the header because state unit tests include their
+// implementation .c files directly and link only shared sources, not socks.c.
 static inline bool session_is_authenticated(const socks_session *session) {
   return session->access.auth_result == AUTH_SUCCESS;
+}
+
+static inline void
+session_mark_end(socks_session *session, socks_end_cause cause) {
+  if (session->access.end_cause == SES_END_UNKNOWN)
+    session->access.end_cause = cause;
+}
+
+// Overrides any earlier cause: the server itself ended the session
+static inline void
+session_force_end(socks_session *session, socks_end_cause cause) {
+  session->access.end_cause = cause;
+}
+
+static inline socks_state
+session_flag_protocol_error(socks_session *session, socks_state next) {
+  if (next == ST_ERROR) session_mark_end(session, SES_END_PROTOCOL_ERROR);
+  return next;
+}
+
+static inline socks_state
+session_fail_receive(socks_session *session, isize received) {
+  bool closed_by_client = received == 0;
+  session_mark_end(
+    session,
+    closed_by_client ? SES_END_CLIENT_CLOSED : SES_END_IO_ERROR
+  );
+  return ST_ERROR;
 }
 
 /* -- Session API ----------------------------------------------------------- */
@@ -183,6 +227,13 @@ usize socks_session_lower_bound(socks_server *srv, u64 session_id);
 /** Session at the given list index, or NULL if out of range. Sessions are
  * sorted by ascending session ID and shift as sessions are added or removed. */
 socks_session *socks_session_at(socks_server *srv, usize index);
+
+/** Terminate a session by ID. Returns true if it existed and was killed. */
+bool socks_session_kill(socks_server *srv, u64 session_id);
+
+/** Apply completed DNS resolutions to sessions in ST_RESOLVE. Call once per
+ * main loop iteration, after selector_select(). NULL is harmless. */
+void socks_check_resolves(socks_server *srv);
 
 /** Run the timeout transition of every session whose deadline expired. Call
  * once per main loop iteration, after selector_select(). NULL is harmless. */

@@ -116,14 +116,16 @@ i32 main(i32 argc, char **argv) {
       ret = 1;
       break;
     }
+    socks_check_resolves(srv);
     socks_check_timeouts(srv);
+    admin_check_timeouts(asrv);
   }
 
   // Shutdown
   admin_shutdown(asrv);
   socks_shutdown(srv);
-  access_log_shutdown();
   selector_destroy(s);
+  access_log_shutdown();
   selector_close();
   auth_shutdown();
   return ret;

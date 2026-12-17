@@ -1,6 +1,6 @@
 LD					=	gcc
 GCC					=	gcc
-GCCFLAGS		=	-std=gnu11 -Wall -Wno-missing-braces -Werror
+GCCFLAGS		=	-D_GNU_SOURCE -std=gnu11 -Wall -Wno-missing-braces -Werror
 CHECK_LIBS 	= -lcheck -lsubunit -lpthread -lm
 DOCKER_USER	= $(shell id -u):$(shell id -g)
 
@@ -56,6 +56,11 @@ test:
 e2e:
 	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
 
+admin-config-e2e:
+	docker compose run -q --rm dev bash -c 'make $(SERVER) && python3 .script/admin_config_e2e.py $(SERVER)'
+
+admin-users-e2e:
+	docker compose run -q --rm dev bash -c 'make BUILD_DIR=/tmp/admin-users-build OUT_DIR=/tmp/admin-users-out /tmp/admin-users-out/server && python3 .script/admin_users_e2e.py /tmp/admin-users-out/server'
 # Run server, admin client and random SOCKS traffic in the docker container
 # Locally: make all && .script/stats_demo.sh
 stats:
@@ -124,8 +129,8 @@ $(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args
 # Client request-path tests exercise the public client API. The transport setup
 # is replaced with a socketpair and send() is wrapped to control partial
 # writes, so the test binary links the production client implementation.
-$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SRC_DIR)/client/state.c $(SRC_DIR)/client/ui.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) $(shell pkg-config --cflags ncursesw) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SRC_DIR)/client/state.c $(SRC_DIR)/client/ui.c $(SHARED_SOURCES) $(CHECK_LIBS) $(CLIENT_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=send -o $@
 
 $(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/response.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)

@@ -38,6 +38,27 @@ A session is identified by `(run_id, session_id)`.
 | `AUTH` | result, client endpoint, username |
 | `CONNECT` | SOCKS status, client endpoint, username, target as requested (FQDN or IP, before resolution), connected address |
 | `CLOSE` | reason, last state, client endpoint, username, target, bytes each way, duration |
+| `POP3_CRED` | client endpoint, target POP3 server, sniffed username and password; one per login attempt |
+
+## Close reason
+
+One `CLOSE` per session, written when it is destroyed. First match wins:
+
+| Case | Reason |
+|------|--------|
+| Server shutting down | `SERVER_SHUTDOWN` 12 |
+| Killed from the admin protocol | `KILLED_BY_ADMIN` 11 |
+| Deadline expired in handshake states | `HANDSHAKE_TIMEOUT` 4 |
+| Deadline expired resolving or connecting | `CONNECT_TIMEOUT` 5 |
+| Deadline expired in relay | `RELAY_IDLE_TIMEOUT` 6 |
+| No acceptable auth method | `NO_ACCEPTABLE_AUTH_METHOD` 8 |
+| Auth failed | `AUTH_FAILED` 9 |
+| SOCKS reply with error status | `REQUEST_FAILED` 10 |
+| Successful reply, then error | `IO_ERROR` 3 |
+| Otherwise, first end cause seen | `CLIENT_CLOSED` 1, `REMOTE_CLOSED` 2, `PROTOCOL_ERROR` 7 |
+| No end cause | `IO_ERROR` 3 |
+
+`last state` is the state that was running when the session ended.
 
 Enum values are stored on disk and never reordered. New types are added as new
 union members without changing the record size.

@@ -16,7 +16,8 @@ typedef enum {
   CONFIG_OVERRIDE_RELAY_TIMEOUT_SECONDS = 1u << 8,
   CONFIG_OVERRIDE_LOG_ENABLED = 1u << 9,
   CONFIG_OVERRIDE_LOG_PATH = 1u << 10,
-  CONFIG_OVERRIDE_ALL = (1u << 11) - 1u,
+  CONFIG_OVERRIDE_DISSECTORS = 1u << 11,
+  CONFIG_OVERRIDE_ALL = (1u << 12) - 1u,
 } config_override_field;
 
 /** Adapter input for the CLI parser: mark only explicitly supplied options.

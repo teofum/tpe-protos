@@ -486,6 +486,21 @@ START_TEST(test_connect_records_address_that_connected) {
 }
 END_TEST
 
+START_TEST(test_connect_end_without_remote_fd_is_safe) {
+  connect_fixture f;
+  fixture_init(&f, 1);
+  f.session.request_status = S5R_SUCCESS;
+  f.session.remote_fd = -1;
+
+  sh_connect_begin(0, &f.client_key);
+  ck_assert_ptr_nonnull(f.session.state_data.connect);
+
+  // Closing/killing while waiting for the client write event must not abort.
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 /* -- Suite ----------------------------------------------------------------- */
 
 Suite *suite(void) {
@@ -500,6 +515,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_connect_records_address_that_connected);
   tcase_add_test(tc, test_connect_timeout_tries_next_address);
   tcase_add_test(tc, test_connect_timeout_last_address_replies_ttl_expired);
+  tcase_add_test(tc, test_connect_end_without_remote_fd_is_safe);
   suite_add_tcase(s, tc);
 
   return s;

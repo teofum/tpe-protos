@@ -50,6 +50,8 @@ static void _apply_overrides(
   if (fields & CONFIG_OVERRIDE_LOG_PATH) {
     memcpy(settings->log_path, values->log_path, sizeof(settings->log_path));
   }
+  if (fields & CONFIG_OVERRIDE_DISSECTORS)
+    settings->dissectors_enabled = values->dissectors_enabled;
 }
 
 typedef struct {

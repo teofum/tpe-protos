@@ -484,8 +484,12 @@ START_TEST(test_snapshots_are_independent) {
   auth_users_snapshot first = auth_get_users();
   auth_users_snapshot second = auth_get_users();
   ck_assert_ptr_ne(first.users, second.users);
-  strcpy(first.users[0].username, "changed");
-  strcpy(first.users[0].data.password, "changed");
+  strlcpy(first.users[0].username, "changed", sizeof first.users[0].username);
+  strlcpy(
+    first.users[0].data.password,
+    "changed",
+    sizeof first.users[0].data.password
+  );
   first.users[0].data.role = ROLE_USER;
   auth_free_users_snapshot(&first);
 

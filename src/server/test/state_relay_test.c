@@ -10,6 +10,7 @@
 
 // Include the implementation so the generic server test rule can build it on
 // its own (server state tests only link the shared sources).
+#include "../pop3_sniffer.c"
 #include "../state_relay.c"
 
 // Test doubles for the metrics functions called by the relay state. They let
@@ -22,6 +23,34 @@ void met_data_relayed_c2r(usize bytes) {
 
 void met_data_relayed_r2c(usize bytes) {
   relayed_r2c += bytes;
+}
+
+// Test double for the access log: captures the sniffed POP3 credentials instead
+// of writing a record, so the relay wiring can be asserted in isolation.
+static u32 logged_pop3_creds;
+static char logged_pop3_user[POP3_SNIFFER_FIELD_CAPACITY];
+static char logged_pop3_pass[POP3_SNIFFER_FIELD_CAPACITY];
+
+log_store_status access_log_pop3_cred(
+  const socks_access_info *access,
+  const char *username,
+  const char *password
+) {
+  (void) access;
+  logged_pop3_creds++;
+  strlcpy(logged_pop3_user, username, sizeof logged_pop3_user);
+  strlcpy(logged_pop3_pass, password, sizeof logged_pop3_pass);
+  return LOG_STORE_OK;
+}
+
+// Test double for the config store: lets a test choose whether dissectors run
+// without pulling in the real config store.
+static bool dissectors_on = true;
+
+server_config config_get(void) {
+  server_config cfg = {0};
+  cfg.dissectors_enabled = dissectors_on;
+  return cfg;
 }
 
 /* -- Test doubles ---------------------------------------------------------- */
@@ -43,6 +72,10 @@ typedef struct {
 static void fixture_init(relay_fixture *f) {
   relayed_c2r = 0;
   relayed_r2c = 0;
+  logged_pop3_creds = 0;
+  logged_pop3_user[0] = '\0';
+  logged_pop3_pass[0] = '\0';
+  dissectors_on = true;
 
   i32 client[2], remote[2];
   assert(socketpair(AF_UNIX, SOCK_STREAM, 0, client) == 0);
@@ -231,6 +264,84 @@ START_TEST(test_relay_remote_to_client) {
 
   expect_bytes(f.client_peer, "world", 5);
   expect_no_data(f.remote_peer);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_sniffs_pop3_credentials) {
+  relay_fixture f;
+  fixture_init(&f);
+  f.session.access.requested_port = POP3_PORT;
+  fixture_begin(&f);
+
+  const char *login = "USER bob\r\nPASS hunter2\r\n";
+  fixture_send(f.client_peer, login, strlen(login));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(logged_pop3_creds, 1);
+  ck_assert_str_eq(logged_pop3_user, "bob");
+  ck_assert_str_eq(logged_pop3_pass, "hunter2");
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+#define POP3_USER "bob"
+#define POP3_RIGHT_PASS "hunter2"
+#define FAILED_LOGIN "USER " POP3_USER "\r\nPASS wrong\r\n"
+#define RETRIED_LOGIN "USER " POP3_USER "\r\nPASS " POP3_RIGHT_PASS "\r\n"
+#define TWO_LOGIN_ATTEMPTS 2u
+
+START_TEST(test_relay_logs_every_pop3_login_attempt) {
+  relay_fixture f;
+  fixture_init(&f);
+  f.session.access.requested_port = POP3_PORT;
+  fixture_begin(&f);
+
+  const char *attempts = FAILED_LOGIN RETRIED_LOGIN;
+  fixture_send(f.client_peer, attempts, strlen(attempts));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(logged_pop3_creds, TWO_LOGIN_ATTEMPTS);
+  ck_assert_str_eq(logged_pop3_user, POP3_USER);
+  ck_assert_str_eq(logged_pop3_pass, POP3_RIGHT_PASS);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_does_not_sniff_non_pop3_sessions) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  const char *login = "USER bob\r\nPASS hunter2\r\n";
+  fixture_send(f.client_peer, login, strlen(login));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(logged_pop3_creds, 0);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_does_not_sniff_when_dissectors_disabled) {
+  relay_fixture f;
+  fixture_init(&f);
+  dissectors_on = false;
+  f.session.access.requested_port = POP3_PORT;
+  fixture_begin(&f);
+
+  const char *login = "USER bob\r\nPASS hunter2\r\n";
+  fixture_send(f.client_peer, login, strlen(login));
+  ck_assert_int_eq(sh_relay_read(&f.client_key), ST_RELAY);
+
+  ck_assert_uint_eq(logged_pop3_creds, 0);
 
   fixture_end(&f);
   fixture_destroy(&f);
@@ -517,13 +628,60 @@ START_TEST(test_relay_does_not_count_bytes_not_yet_delivered) {
 }
 END_TEST
 
+static void
+_close_both_sides(relay_fixture *f, i32 first_peer, i32 second_peer) {
+  selector_key *first_key =
+    first_peer == f->client_peer ? &f->client_key : &f->remote_key;
+  selector_key *second_key =
+    second_peer == f->client_peer ? &f->client_key : &f->remote_key;
+
+  assert(shutdown(first_peer, SHUT_WR) == 0);
+  ck_assert_int_eq(sh_relay_read(first_key), ST_RELAY);
+  assert(shutdown(second_peer, SHUT_WR) == 0);
+  ck_assert_int_eq(sh_relay_read(second_key), ST_DONE);
+}
+
+START_TEST(test_relay_marks_remote_as_end_cause_when_it_closes_first) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  _close_both_sides(&f, f.remote_peer, f.client_peer);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_REMOTE_CLOSED);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
+START_TEST(test_relay_marks_client_as_end_cause_when_it_closes_first) {
+  relay_fixture f;
+  fixture_init(&f);
+  fixture_begin(&f);
+
+  _close_both_sides(&f, f.client_peer, f.remote_peer);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_CLIENT_CLOSED);
+
+  fixture_end(&f);
+  fixture_destroy(&f);
+}
+END_TEST
+
 Suite *suite(void) {
   Suite *s = suite_create("server_state_relay");
   TCase *tc = tcase_create("state_relay");
 
   tcase_add_test(tc, test_relay_client_to_remote);
+  tcase_add_test(tc, test_relay_marks_remote_as_end_cause_when_it_closes_first);
+  tcase_add_test(tc, test_relay_marks_client_as_end_cause_when_it_closes_first);
   tcase_add_test(tc, test_relay_remote_to_client);
   tcase_add_test(tc, test_relay_directions_stay_independent);
+  tcase_add_test(tc, test_relay_sniffs_pop3_credentials);
+  tcase_add_test(tc, test_relay_logs_every_pop3_login_attempt);
+  tcase_add_test(tc, test_relay_does_not_sniff_non_pop3_sessions);
+  tcase_add_test(tc, test_relay_does_not_sniff_when_dissectors_disabled);
   tcase_add_test(tc, test_relay_counts_bytes_client_to_remote);
   tcase_add_test(tc, test_relay_counts_bytes_remote_to_client);
   tcase_add_test(tc, test_relay_counts_accumulate_across_chunks);

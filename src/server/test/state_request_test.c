@@ -725,6 +725,19 @@ START_TEST(test_read_eof) {
 }
 END_TEST
 
+START_TEST(test_read_eof_marks_client_closed) {
+  request_fixture f;
+  fixture_init(&f);
+
+  assert(shutdown(f.peer_fd, SHUT_WR) == 0);
+  sh_request_read(&f.key);
+
+  ck_assert_int_eq(f.session.access.end_cause, SES_END_CLIENT_CLOSED);
+
+  fixture_destroy(&f);
+}
+END_TEST
+
 START_TEST(test_read_eof_runs_departure) {
   request_fixture f;
   fixture_init(&f);
@@ -865,6 +878,7 @@ Suite *suite(void) {
   tcase_add_test(tc, test_read_nonzero_rsv_replies);
   tcase_add_test(tc, test_read_zero_domain_len_replies);
   tcase_add_test(tc, test_read_eof);
+  tcase_add_test(tc, test_read_eof_marks_client_closed);
   tcase_add_test(tc, test_read_eof_runs_departure);
   suite_add_tcase(s, tc);
 

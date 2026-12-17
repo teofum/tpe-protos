@@ -22,7 +22,7 @@ SIM_USER="${SIM_USER:-username}"
 SIM_PASS="${SIM_PASS:-password}"
 ADMIN_USER="${ADMIN_USER:-foo}"
 ADMIN_PASS="${ADMIN_PASS:-foo}"
-SIM_WORKERS="${SIM_WORKERS:-500}"
+SIM_WORKERS="${SIM_WORKERS:-100}"
 
 for file in "$SERVER_BIN" "$CLIENT_BIN" "$SIMULATOR"; do
   if [[ ! -e "$file" ]]; then
@@ -64,7 +64,7 @@ trap 'exit 130' INT TERM
   -l "$SOCKS_HOST" -p "$SOCKS_PORT" \
   -L "$ADMIN_HOST" -P "$ADMIN_PORT" \
   -u "$SIM_USER:$SIM_PASS" \
-  -u "$ADMIN_USER:$ADMIN_PASS:MONITOR" \
+  -u "$ADMIN_USER:$ADMIN_PASS:ADMIN" \
   >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 

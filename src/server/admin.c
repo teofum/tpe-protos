@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <errno.h>
 
 #include <server/admin_handshake.h>
@@ -6,8 +7,11 @@
 #include <server/admin_response.h>
 #include <server/config.h>
 #include <server/init.h>
+#include <shared/dyn_array.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
+#include <shared/time_utils.h>
+
 
 #include "admin.h"
 
@@ -17,7 +21,43 @@ struct admin_server {
   i32 passive_fd;
   fd_selector selector;
   socks_server *socks;
+  dyn_array(admin_session *) sessions;
 };
+
+/* -- Timeout policy -------------------------------------------------------- */
+
+typedef enum {
+  TP_NONE,      // No timeout in this state
+  TP_KEEP,      // Keep the previous state's deadline (same phase)
+  TP_HANDSHAKE, // New deadline: handshake_timeout_seconds
+} timeout_policy;
+
+static const timeout_policy state_timeouts[N_ADMIN_STATES] = {
+  [AS_HANDSHAKE] = TP_KEEP, // Armed in session_new
+  [AS_HANDSHAKE_REPLY] = TP_KEEP,
+  // Once authenticated, a client may stay connected without sending anything
+  [AS_REQUEST] = TP_NONE,
+  [AS_RESPONSE] = TP_NONE,
+  [AS_ERROR] = TP_NONE,
+  [AS_DONE] = TP_NONE,
+};
+
+static void session_apply_timeout(admin_session *ses, admin_state st) {
+  server_config cfg = config_get();
+  struct timespec now = get_monotonic_time();
+
+  switch (state_timeouts[st]) {
+  case TP_NONE:
+    ses->deadline = DEADLINE_NONE;
+    break;
+  case TP_KEEP:
+    break;
+  case TP_HANDSHAKE:
+    ses->deadline = deadline_after(now, cfg.handshake_timeout_seconds);
+    break;
+  }
+}
+
 
 /* -- Session handlers ------------------------------------------------------ */
 
@@ -30,22 +70,39 @@ static void session_finish(selector_key *key) {
   if (client_fd != -1) { selector_unregister_fd(key->s, client_fd); }
 }
 
+/** Common tail of every selector event: close the session if it finished,
+ * otherwise arm the new state's deadline when the state changed */
+static void
+session_after_event(selector_key *key, admin_state prev, admin_state st) {
+  if (st == AS_ERROR || st == AS_DONE) {
+    session_finish(key); // Frees ses
+    return;
+  }
+  if (st != prev) session_apply_timeout(get_admin_session(key), st);
+}
+
 static void session_read_handler(selector_key *key) {
   state_machine *stm = &get_admin_session(key)->stm;
+  admin_state prev = stm_state(stm);
   admin_state st = stm_handler_read(stm, key);
-  if (st == AS_ERROR || st == AS_DONE) session_finish(key);
+  session_after_event(key, prev, st);
 }
 
 static void session_write_handler(selector_key *key) {
   state_machine *stm = &get_admin_session(key)->stm;
+  admin_state prev = stm_state(stm);
   admin_state st = stm_handler_write(stm, key);
-  if (st == AS_ERROR || st == AS_DONE) session_finish(key);
+  session_after_event(key, prev, st);
 }
 
 static void session_block_handler(selector_key *key) {
   state_machine *stm = &get_admin_session(key)->stm;
+  admin_state prev = stm_state(stm);
+  // Block notifications carry only a fd. One meant for a session
+  // can reach a new session that reused the fd. Only REQUEST handles them.
+  if (prev != AS_REQUEST) return;
   admin_state st = stm_handler_block(stm, key);
-  if (st == AS_ERROR || st == AS_DONE) session_finish(key);
+  session_after_event(key, prev, st);
 }
 
 static void session_close_handler(selector_key *key) {
@@ -105,7 +162,27 @@ static const state_def session_states[N_ADMIN_STATES] = {
 
 /* -- Session lifecycle ----------------------------------------------------- */
 
+static void session_list_add(admin_server *srv, admin_session *session) {
+  da_push(&srv->sessions, &session);
+}
+
+static void session_list_remove(admin_server *srv, admin_session *session) {
+  // Admin sessions are few and their order does not matter: linear search and
+  // move the last element into the hole.
+  for (usize i = 0; i < da_size(&srv->sessions); i++) {
+    admin_session **slot = da_get(&srv->sessions, i);
+    if (*slot == session) {
+      da_remove_unordered(&srv->sessions, i);
+      return;
+    }
+  }
+  assert(false); // Every session is added in session_new
+}
+
+
 static void session_destroy(admin_session *ses) {
+  assert(ses->server != NULL);
+  session_list_remove(ses->server, ses);
   if (ses->client_fd != -1) close(ses->client_fd);
 
   if (ses->in.data) free(ses->in.data);
@@ -121,12 +198,17 @@ session_new(i32 client_fd, fd_selector s, admin_server *srv) {
   // Set the client socket to nonblocking
   if (selector_fd_set_nio(client_fd) == -1) return NULL;
 
-  // Create session
+  // Create session. Here starts the handshake deadline.
+  // HANDSHAKE's on_arrival only runs with the first event, which may never
+  // come.
+  struct timespec now = get_monotonic_time();
   admin_session *session = new(admin_session);
   *session = (admin_session){
+    .server = srv,
     .client_fd = client_fd,
-    .socks = srv ? srv->socks : NULL,
+    .socks = srv->socks,
     .request_status = AR_SUCCESS,
+    .deadline = deadline_after(now, config_get().handshake_timeout_seconds),
     .stm = {
       .max_state = N_ADMIN_STATES - 1,
       .initial = AS_HANDSHAKE,
@@ -138,6 +220,7 @@ session_new(i32 client_fd, fd_selector s, admin_server *srv) {
   usize buf_size = config_get().handshake_buffer_size;
   buffer_inita(&session->in, buf_size);
   buffer_inita(&session->out, buf_size);
+  session_list_add(srv, session);
 
   // Register session with the selector
   selector_status ss =
@@ -192,12 +275,16 @@ admin_server *admin_init(fd_selector s) {
     .passive_fd = -1,
     .selector = s,
   };
+  da_init(&srv->sessions);
 
   // Initialize passive socket to accept connections
   i32 passive =
     init_passive(cfg.admin_address, cfg.admin_port, s, &passive_handler, srv);
   if (passive == -1) {
+    i32 err = errno;
+    da_free(&srv->sessions);
     free(srv);
+    errno = err;
     return NULL;
   }
   srv->passive_fd = passive;
@@ -212,5 +299,31 @@ void admin_shutdown(admin_server *srv) {
   if (!srv) return;
   selector_unregister_fd(srv->selector, srv->passive_fd);
   close(srv->passive_fd);
+  while (da_size(&srv->sessions) > 0) {
+    admin_session **slot = da_get(&srv->sessions, da_size(&srv->sessions) - 1);
+    assert(slot != NULL && *slot != NULL);
+    selector_key key = {.s = srv->selector, .data = *slot};
+    session_finish(&key);
+  }
+  da_free(&srv->sessions);
   free(srv);
+}
+
+/* -- Timeouts -------------------------------------------------------------- */
+
+void admin_check_timeouts(admin_server *srv) {
+  if (!srv) return;
+
+  struct timespec now = get_monotonic_time();
+  // Iterate backwards: removing index i-1 moves the last element (already
+  // checked) into the hole, so no unchecked session is skipped.
+  for (usize i = da_size(&srv->sessions); i > 0; i--) {
+    admin_session **slot = da_get(&srv->sessions, i - 1);
+    admin_session *ses = slot ? *slot : NULL;
+    if (ses != NULL && deadline_expired(ses->deadline, now)) {
+      // No admin state answers a timeout: close without a reply
+      selector_key key = {.s = srv->selector, .data = ses};
+      session_finish(&key);
+    }
+  }
 }

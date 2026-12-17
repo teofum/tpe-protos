@@ -192,8 +192,6 @@ void sh_connect_end(u32 state, selector_key *key) {
   socks_session *session = get_session(key);
   sd_connect *sd = session->state_data.connect;
 
-  assert(session->request_status != S5R_SUCCESS || session->remote_fd != -1);
-
   _sd_destroy(sd);
   session->state_data.connect = NULL;
 }
@@ -202,13 +200,20 @@ socks_state sh_connect_write(selector_key *key) {
   socks_session *session = get_session(key);
 
   selector_set_interest_key(key, OP_NOOP);
+  socks_state next;
   if (key->fd == session->client_fd) {
-    return _connect(session, key);
+    next = _connect(session, key);
   } else if (key->fd == session->remote_fd) {
-    return _confirm(session, key);
+    next = _confirm(session, key);
   } else {
     assert(false); // Unreachable
+    return ST_ERROR;
   }
+
+  if (next == ST_SOCKS_REPLY && session->request_status == S5R_SUCCESS) {
+    assert(session->remote_fd != -1);
+  }
+  return next;
 }
 
 socks_state sh_connect_timeout(selector_key *key) {

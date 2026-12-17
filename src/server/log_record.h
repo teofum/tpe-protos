@@ -2,43 +2,13 @@
 #define LOG_RECORD_HEADER
 
 #include <server/socks.h>
+#include <shared/log_types.h>
 #include <shared/types.h>
 
 #define LOG_RECORD_SIZE 1024u
 #define LOG_FORMAT_VERSION 1u
 #define LOG_USERNAME_CAPACITY 256u
 #define LOG_FQDN_CAPACITY 256u
-
-// Enum values are stored on disk: never reorder them.
-typedef enum {
-  LOG_TYPE_AUTH = 1,
-  LOG_TYPE_CONNECT = 2,
-  LOG_TYPE_CLOSE = 3,
-  LOG_TYPE_ADMIN = 4,
-  LOG_TYPE_POP3_CRED = 5,
-} log_type;
-
-typedef enum {
-  LOG_AUTH_OK = 0,
-  LOG_AUTH_UNKNOWN_USER = 1,
-  LOG_AUTH_BAD_PASSWORD = 2,
-  LOG_AUTH_INVALID_CREDENTIAL = 3,
-} log_auth_result;
-
-typedef enum {
-  LOG_CLOSE_CLIENT_CLOSED = 1,
-  LOG_CLOSE_REMOTE_CLOSED = 2,
-  LOG_CLOSE_IO_ERROR = 3,
-  LOG_CLOSE_HANDSHAKE_TIMEOUT = 4,
-  LOG_CLOSE_CONNECT_TIMEOUT = 5,
-  LOG_CLOSE_RELAY_IDLE_TIMEOUT = 6,
-  LOG_CLOSE_PROTOCOL_ERROR = 7,
-  LOG_CLOSE_NO_ACCEPTABLE_AUTH_METHOD = 8,
-  LOG_CLOSE_AUTH_FAILED = 9,
-  LOG_CLOSE_REQUEST_FAILED = 10,
-  LOG_CLOSE_KILLED_BY_ADMIN = 11,
-  LOG_CLOSE_SERVER_SHUTDOWN = 12,
-} log_close_reason;
 
 typedef struct {
   u8 type;
@@ -98,11 +68,19 @@ typedef struct {
 } log_close;
 
 typedef struct {
+  log_endpoint client;
+  log_target target;
+  char username[LOG_USERNAME_CAPACITY];
+  char password[LOG_USERNAME_CAPACITY];
+} log_pop3_cred;
+
+typedef struct {
   log_header header;
   union {
     log_auth auth;
     log_connect connect;
     log_close close;
+    log_pop3_cred pop3_cred;
     u8 payload[LOG_RECORD_SIZE - sizeof(log_header)];
   };
 } log_record;
@@ -144,6 +122,16 @@ void log_record_build_close(
   socks_state last_state,
   log_close_reason reason,
   const log_transfer *transfer
+);
+
+void log_record_build_pop3_cred(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const log_target *target,
+  const char *username,
+  const char *password
 );
 
 #endif

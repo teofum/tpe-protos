@@ -70,8 +70,8 @@ START_TEST(test_all_settings_and_sorted_users) {
   ck_assert_int_eq(actual_status, CONFIG_FILE_SUCCESS);
 
   server_config expected = before;
-  strcpy(expected.socks_address, "::1");
-  strcpy(expected.admin_address, "0.0.0.0");
+  strlcpy(expected.socks_address, "::1", sizeof expected.socks_address);
+  strlcpy(expected.admin_address, "0.0.0.0", sizeof expected.admin_address);
   expected.socks_port = 1081;
   expected.admin_port = 8081;
   expected.handshake_buffer_size = 1024;
@@ -80,7 +80,7 @@ START_TEST(test_all_settings_and_sorted_users) {
   expected.connect_timeout_seconds = 15;
   expected.relay_timeout_seconds = 300;
   expected.log_enabled = false;
-  strcpy(expected.log_path, "logs/custom.log");
+  strlcpy(expected.log_path, "logs/custom.log", sizeof expected.log_path);
   _assert_config_eq(&expected, &out.settings);
   ck_assert_uint_eq(out.users.count, 2);
   ck_assert_str_eq(out.users.users[0].username, "alice");
@@ -112,7 +112,7 @@ START_TEST(test_empty_files_preserve_base) {
   server_config base = config_get();
   base.socks_port = 1085;
   base.relay_timeout_seconds = 200;
-  strcpy(base.log_path, "base.log");
+  strlcpy(base.log_path, "base.log", sizeof base.log_path);
   ck_assert_int_eq(auth_add_user("live", "secret", ROLE_USER), AUTH_SUCCESS);
   _write_text(files[_i]);
   config_file_data out = {0};
@@ -445,7 +445,7 @@ START_TEST(test_physical_line_limits) {
   memset(text, 'a', n);
   text[0] = '#';
   const char *endings[] = {"\n", "\r\n", ""};
-  strcpy(text + n, endings[_i % 3]);
+  strlcpy(text + n, endings[_i % 3], sizeof text - n);
   config_file_data out = {0};
   config_file_error error;
   config_file_status expected =
@@ -462,7 +462,7 @@ END_TEST
 START_TEST(test_unknown_key_is_bounded_in_diagnostics) {
   char text[150];
   memset(text, 'k', 100);
-  strcpy(text + 100, "=secret");
+  strlcpy(text + 100, "=secret", sizeof text - 100);
   config_file_data out = {0};
   config_file_error error;
   ck_assert_int_eq(_load_text(text, &out, &error), CONFIG_FILE_UNKNOWN_KEY);
@@ -482,7 +482,7 @@ START_TEST(test_missing_file_and_read_errors) {
   ck_assert_uint_eq(error.line, 0);
   ck_assert_int_eq(error.system_errno, ENOENT);
   char directory[sizeof(test_path)];
-  strcpy(directory, test_path);
+  strlcpy(directory, test_path, sizeof directory);
   *strrchr(directory, '/') = '\0';
   actual_status = config_load_file(directory, &base, &out, &error);
   ck_assert_int_eq(actual_status, CONFIG_FILE_IO_ERROR);

@@ -5,9 +5,13 @@
 #include <string.h>
 
 #include <server/admin.h>
+#include <server/admin_logs.h>
+#include <server/admin_session_state.h>
 #include <server/auth_store.h>
+#include <server/config.h>
 #include <server/metrics_store.h>
 #include <server/socks.h>
+#include <shared/admin_config.h>
 #include <shared/admin_types.h>
 #include <shared/auth.h>
 #include <shared/bparse.h>
@@ -28,8 +32,17 @@ typedef enum {
 
 typedef admin_status (*ar_method_handler_fn)(admin_session *);
 
+// Runs on the selector thread before the handler: validates request data and
+// copies anything a threaded handler must not read itself
+typedef admin_status (*ar_method_prepare_fn)(
+  admin_session *,
+  const u8 *data,
+  u32 data_len
+);
+
 typedef struct {
   ar_method_handler_type type;
+  ar_method_prepare_fn prepare;
   ar_method_handler_fn fn;
   auth_role min_role;
 } ar_method_handler;
@@ -86,26 +99,7 @@ static void _sd_destroy(asd_request *sd) {
 #define LIST_SESSION_RECORD_SIZE 800u
 
 static u8 _session_state_code(socks_session *session) {
-  switch (stm_state(&session->stm)) {
-  case ST_HELLO:
-  case ST_HELLO_REPLY:
-    return 0x00; // HANDSHAKE
-  case ST_AUTH:
-  case ST_AUTH_REPLY:
-    return 0x01; // AUTH
-  case ST_REQUEST:
-    return 0x02; // REQUEST
-  case ST_RESOLVE:
-    return 0x03; // RESOLVING
-  case ST_CONNECT:
-    return 0x04; // CONNECTING
-  case ST_SOCKS_REPLY:
-    return 0x05; // REPLY
-  case ST_RELAY:
-    return 0x06; // RELAY
-  default:
-    return 0xFF; // CLOSING
-  }
+  return admin_session_state_code(stm_state(&session->stm));
 }
 
 static u8 *_write_ipv4_address(u8 *out, const struct sockaddr_in *addr) {
@@ -184,13 +178,16 @@ static void _serialize_session_record(u8 *out, socks_session *session) {
 /* -- Method handlers ------------------------------------------------------- */
 
 static admin_status _mh_stats(admin_session *session) {
-  session->response_dlen = sizeof(metrics_snapshot);
-  session->response_data = safe_calloc(1, sizeof(metrics_snapshot));
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  u8 *response = calloc(1, sizeof(metrics_snapshot));
+  if (response == NULL) return AR_SERVFAIL;
 
   metrics_snapshot met = met_get();
 
   // Stats response is just a sequence of u64 fields with no padding
-  u64 *data_u64 = (u64 *) session->response_data;
+  u64 *data_u64 = (u64 *) response;
   data_u64[0] = htonll(met.total_sessions);
   data_u64[1] = htonll(met.current_sessions);
   data_u64[2] = htonll(met.max_sessions);
@@ -203,6 +200,8 @@ static admin_status _mh_stats(admin_session *session) {
   data_u64[5 + N_SOCKS_STATUSES + 1] = htonll(met.no_method_sessions);
   data_u64[5 + N_SOCKS_STATUSES + 2] = htonll(met.auth_fail_sessions);
 
+  session->response_data = response;
+  session->response_dlen = sizeof(metrics_snapshot);
   return AR_SUCCESS;
 }
 
@@ -241,7 +240,8 @@ static admin_status _mh_list_session(admin_session *session) {
 
   usize response_len =
     LIST_SESSION_RESPONSE_HEADER_SIZE + count * LIST_SESSION_RECORD_SIZE;
-  u8 *response = safe_calloc(1, response_len);
+  u8 *response = calloc(1, response_len);
+  if (response == NULL) return AR_SERVFAIL;
   response[0] = (u8) count;
   u64 next_net = htonll(next_cursor);
   memcpy(response + 1, &next_net, sizeof next_net);
@@ -264,11 +264,452 @@ static admin_status _mh_list_session(admin_session *session) {
   return AR_SUCCESS;
 }
 
+#define KILL_SESSION_REQUEST_SIZE sizeof(u64)
+
+static admin_status _mh_kill_session(admin_session *session) {
+  session->response_data = NULL;
+  session->response_dlen = 0;
+
+  asd_request *request = session->state_data.request;
+  if (
+    request == NULL || request->data == NULL ||
+    request->data_len != KILL_SESSION_REQUEST_SIZE
+  ) {
+    return AR_BAD_REQUEST;
+  }
+
+  u64 id_net;
+  memcpy(&id_net, request->data, sizeof id_net);
+  u64 session_id = ntohll(id_net);
+  if (session_id == 0) return AR_BAD_REQUEST;
+
+  if (session->socks == NULL) return AR_SERVFAIL;
+
+  u8 *response = calloc(1, sizeof(u64));
+  if (response == NULL) return AR_SERVFAIL;
+
+  socks_session_kill(session->socks, session_id);
+  u64 echoed = htonll(session_id);
+  memcpy(response, &echoed, sizeof echoed);
+  session->response_data = response;
+  session->response_dlen = sizeof(u64);
+  return AR_SUCCESS;
+}
+
+typedef struct {
+  admin_logs_request request;
+  admin_logs_source source;
+  bool reader_sees_credentials;
+} ar_logs_job;
+
+static admin_status
+_mp_logs(admin_session *session, const u8 *data, u32 data_len) {
+  admin_logs_request request;
+  admin_status status = admin_logs_parse_request(data, data_len, &request);
+  if (status != AR_SUCCESS) return status;
+
+  auth_role role;
+  if (auth_get_role(session->user, &role) != AUTH_SUCCESS) return AR_SERVFAIL;
+
+  ar_logs_job *job = calloc(1, sizeof *job);
+  if (!job) return AR_SERVFAIL;
+  server_config cfg = config_get();
+  job->request = request;
+  job->reader_sees_credentials = role >= ROLE_ADMIN;
+  job->source.enabled = cfg.log_enabled;
+  strlcpy(job->source.path, cfg.log_path, sizeof job->source.path);
+  session->method_context = job;
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_logs(admin_session *session) {
+  ar_logs_job *job = session->method_context;
+  session->method_context = NULL;
+
+  admin_logs_response response;
+  admin_status status = admin_logs_respond(
+    &job->request,
+    &job->source,
+    job->reader_sees_credentials,
+    &response
+  );
+  free(job);
+  session->response_data = response.data;
+  session->response_dlen = response.len;
+  return status;
+}
+
+static bool _get_config_value(
+  const server_config *cfg,
+  admin_config_key key,
+  admin_config_value *out
+) {
+  admin_config_value value = {.key = key};
+  if (!admin_config_key_type(key, &value.type)) return false;
+
+  switch (key) {
+  case AC_HANDSHAKE_BUFFER_SIZE:
+    value.value.number = (u32) cfg->handshake_buffer_size;
+    break;
+  case AC_RELAY_BUFFER_SIZE:
+    value.value.number = (u32) cfg->relay_buffer_size;
+    break;
+  case AC_HANDSHAKE_TIMEOUT_SECONDS:
+    value.value.number = cfg->handshake_timeout_seconds;
+    break;
+  case AC_CONNECT_TIMEOUT_SECONDS:
+    value.value.number = cfg->connect_timeout_seconds;
+    break;
+  case AC_RELAY_TIMEOUT_SECONDS:
+    value.value.number = cfg->relay_timeout_seconds;
+    break;
+  case AC_LOG_ENABLED:
+    value.value.boolean = cfg->log_enabled;
+    break;
+  case AC_LOG_PATH:
+    strlcpy(value.value.string, cfg->log_path, sizeof value.value.string);
+    break;
+  default:
+    return false;
+  }
+  *out = value;
+  return true;
+}
+
+static admin_status _mh_get_config(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  if (request->data_len != 1) return AR_BAD_REQUEST;
+
+  server_config cfg = config_get();
+  admin_config_value value;
+  if (!_get_config_value(&cfg, request->data[0], &value)) return AR_BAD_REQUEST;
+
+  u8 encoded[ADMIN_CONFIG_MAX_WIRE_SIZE];
+  usize len;
+  if (!admin_config_encode(&value, encoded, sizeof encoded, &len))
+    return AR_SERVFAIL;
+
+  u8 *response = calloc(1, len);
+  if (response == NULL) return AR_SERVFAIL;
+  memcpy(response, encoded, len);
+  session->response_data = response;
+  session->response_dlen = len;
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_get_config_batch(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  if (request->data_len != 0) return AR_BAD_REQUEST;
+
+  server_config cfg = config_get();
+  u8 encoded[ADMIN_CONFIG_BATCH_MAX_WIRE_SIZE] = {ADMIN_CONFIG_KEY_COUNT};
+  usize len = 1;
+  for (admin_config_key key = ADMIN_CONFIG_FIRST_KEY; key <= AC_LOG_PATH;
+       key++) {
+    admin_config_value value;
+    usize entry_len;
+    if (
+      !_get_config_value(&cfg, key, &value) || !admin_config_encode(
+                                                 &value,
+                                                 encoded + len,
+                                                 sizeof encoded - len,
+                                                 &entry_len
+                                               )
+    )
+      return AR_SERVFAIL;
+    len += entry_len;
+  }
+
+  u8 *response = calloc(1, len);
+  if (response == NULL) return AR_SERVFAIL;
+  memcpy(response, encoded, len);
+  session->response_data = response;
+  session->response_dlen = len;
+  return AR_SUCCESS;
+}
+
+static admin_status
+_apply_config_value(server_config *cfg, const admin_config_value *value) {
+  switch (value->key) {
+  case AC_HANDSHAKE_BUFFER_SIZE:
+    cfg->handshake_buffer_size = value->value.number;
+    break;
+  case AC_RELAY_BUFFER_SIZE:
+    cfg->relay_buffer_size = value->value.number;
+    break;
+  case AC_HANDSHAKE_TIMEOUT_SECONDS:
+    cfg->handshake_timeout_seconds = value->value.number;
+    break;
+  case AC_CONNECT_TIMEOUT_SECONDS:
+    cfg->connect_timeout_seconds = value->value.number;
+    break;
+  case AC_RELAY_TIMEOUT_SECONDS:
+    cfg->relay_timeout_seconds = value->value.number;
+    break;
+  case AC_LOG_ENABLED:
+    cfg->log_enabled = value->value.boolean;
+    break;
+  case AC_LOG_PATH:
+    strlcpy(cfg->log_path, value->value.string, sizeof cfg->log_path);
+    break;
+  default:
+    return AR_BAD_REQUEST;
+  }
+
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_set_config(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  admin_config_value value;
+  if (!admin_config_decode(request->data, request->data_len, &value))
+    return AR_BAD_REQUEST;
+
+  server_config cfg = config_get();
+  if (_apply_config_value(&cfg, &value) != AR_SUCCESS) return AR_BAD_REQUEST;
+
+  return config_update(&cfg) == CONFIG_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
+}
+
+static admin_status _mh_set_config_batch(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  if (request->data_len < 1) return AR_BAD_REQUEST;
+
+  u8 count = request->data[0];
+  if (count == 0 || count > ADMIN_CONFIG_KEY_COUNT) return AR_BAD_REQUEST;
+
+  server_config cfg = config_get();
+  u32 seen = 0;
+  usize offset = 1;
+  for (u8 i = 0; i < count; i++) {
+    admin_config_value value;
+    usize entry_len;
+    if (!admin_config_decode_prefix(
+          request->data + offset,
+          request->data_len - offset,
+          &value,
+          &entry_len
+        ))
+      return AR_BAD_REQUEST;
+
+    u32 key_bit = 1u << value.key;
+    if (seen & key_bit) return AR_BAD_REQUEST;
+    seen |= key_bit;
+
+    if (_apply_config_value(&cfg, &value) != AR_SUCCESS) return AR_BAD_REQUEST;
+    offset += entry_len;
+  }
+
+  if (offset != request->data_len) return AR_BAD_REQUEST;
+
+  return config_update(&cfg) == CONFIG_SUCCESS ? AR_SUCCESS : AR_BAD_REQUEST;
+}
+
+// User fields are length-prefixed bytes. Credentials must not contain NUL,
+// because the auth store uses C strings.
+static bool _read_user_field(
+  const asd_request *request,
+  usize *offset,
+  char out[AUTH_MAX_CREDENTIAL_LENGTH + 1]
+) {
+  if (*offset >= request->data_len) return false;
+  u8 length = request->data[(*offset)++];
+  if (length == 0 || length > request->data_len - *offset) return false;
+  if (memchr(request->data + *offset, '\0', length)) return false;
+  memcpy(out, request->data + *offset, length);
+  out[length] = '\0';
+  *offset += length;
+  return true;
+}
+
+static bool
+_read_user_role(const asd_request *request, usize *offset, auth_role *out) {
+  if (*offset >= request->data_len) return false;
+  *out = request->data[(*offset)++];
+  return auth_role_is_valid(*out);
+}
+
+// Success DATA for user changes: ULEN | UNAME, followed by ROLE when role is
+// not NULL. Built before the change is applied, so an allocation failure
+// leaves the store untouched.
+static u8 *_user_response(const char *name, const auth_role *role, usize *len) {
+  usize name_len = strlen(name);
+  *len = 1 + name_len + (role != NULL ? 1 : 0);
+  u8 *response = calloc(1, *len);
+  if (response == NULL) return NULL;
+  response[0] = (u8) name_len;
+  memcpy(response + 1, name, name_len);
+  if (role != NULL) response[1 + name_len] = *role;
+  return response;
+}
+
+// Attach the prepared response if the store change succeeded.
+static admin_status _user_change_done(
+  admin_session *session,
+  auth_result result,
+  u8 *response,
+  usize len
+) {
+  if (result != AUTH_SUCCESS) {
+    free(response);
+    return AR_BAD_REQUEST;
+  }
+  session->response_data = response;
+  session->response_dlen = len;
+  return AR_SUCCESS;
+}
+
+
+static admin_status _mh_list_users(admin_session *session) {
+  asd_request *request = session->state_data.request;
+  if (request->data_len != 0) return AR_BAD_REQUEST;
+
+  auth_users_snapshot users = auth_get_users();
+  usize length = sizeof(u32);
+  for (usize i = 0; i < users.count; i++) {
+    length += 1 + strlen(users.users[i].username) + 1;
+    if (length > ADMIN_MAX_DLEN) {
+      auth_free_users_snapshot(&users);
+      return AR_SERVFAIL;
+    }
+  }
+
+  u8 *data = calloc(1, length);
+  if (data == NULL) {
+    auth_free_users_snapshot(&users);
+    return AR_SERVFAIL;
+  }
+  u32 count = htonl((u32) users.count);
+  memcpy(data, &count, sizeof count);
+  usize offset = sizeof count;
+  for (usize i = 0; i < users.count; i++) {
+    const auth_user *user = &users.users[i];
+    usize name_len = strlen(user->username);
+    data[offset++] = (u8) name_len;
+    memcpy(data + offset, user->username, name_len);
+    offset += name_len;
+    data[offset++] = user->data.role;
+  }
+  auth_free_users_snapshot(&users);
+  session->response_data = data;
+  session->response_dlen = (u32) length;
+  return AR_SUCCESS;
+}
+
+static admin_status _mh_create_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_role role;
+  usize offset = 0;
+  if (
+    !_read_user_field(request, &offset, name) ||
+    !_read_user_field(request, &offset, password) ||
+    !_read_user_role(request, &offset, &role) || offset != request->data_len
+  )
+    return AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, &role, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(
+    session,
+    auth_add_user(name, password, role),
+    response,
+    len
+  );
+}
+
+static admin_status _mh_passwd_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  usize offset = 0;
+  if (
+    !_read_user_field(request, &offset, name) ||
+    !_read_user_field(request, &offset, password) || offset != request->data_len
+  )
+    return AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, NULL, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(
+    session,
+    auth_update_password(name, password),
+    response,
+    len
+  );
+}
+
+static admin_status _mh_grant_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  auth_role role;
+  usize offset = 0;
+  if (
+    !_read_user_field(request, &offset, name) ||
+    !_read_user_role(request, &offset, &role) || offset != request->data_len
+  )
+    return AR_BAD_REQUEST;
+  // Nobody can change its own role, so GRANT can't demote last admin.
+  if (strcmp(name, session->user) == 0) return AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, &role, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(
+    session,
+    auth_update_role(name, role),
+    response,
+    len
+  );
+}
+
+static admin_status _mh_delete_user(admin_session *session) {
+  const asd_request *request = session->state_data.request;
+  char name[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  usize offset = 0;
+  if (!_read_user_field(request, &offset, name) || offset != request->data_len)
+    return AR_BAD_REQUEST;
+  if (strcmp(name, session->user) == 0) return AR_BAD_REQUEST;
+
+  usize len;
+  u8 *response = _user_response(name, NULL, &len);
+  if (response == NULL) return AR_SERVFAIL;
+  return _user_change_done(session, auth_delete_user(name), response, len);
+}
+
 static ar_method_handler _method_dispatch[256] = {
   [AM_STATS] = {.type = MH_BLOCKING, .fn = _mh_stats, .min_role = ROLE_MONITOR},
+  [AM_LOGS] =
+    {.type = MH_THREADED,
+     .prepare = _mp_logs,
+     .fn = _mh_logs,
+     .min_role = ROLE_MONITOR},
+  [AM_GET_CONFIG] =
+    {.type = MH_BLOCKING, .fn = _mh_get_config, .min_role = ROLE_ADMIN},
+  [AM_GET_CONFIG_BATCH] =
+    {.type = MH_BLOCKING, .fn = _mh_get_config_batch, .min_role = ROLE_ADMIN},
+  [AM_SET_CONFIG] =
+    {.type = MH_BLOCKING, .fn = _mh_set_config, .min_role = ROLE_ADMIN},
+  [AM_SET_CONFIG_BATCH] =
+    {.type = MH_BLOCKING, .fn = _mh_set_config_batch, .min_role = ROLE_ADMIN},
+  [AM_LIST_USERS] =
+    {.type = MH_BLOCKING, .fn = _mh_list_users, .min_role = ROLE_MONITOR},
+  [AM_CREATE_USER] =
+    {.type = MH_BLOCKING, .fn = _mh_create_user, .min_role = ROLE_ADMIN},
+  [AM_PASSWD_USER] =
+    {.type = MH_BLOCKING, .fn = _mh_passwd_user, .min_role = ROLE_ADMIN},
+  [AM_GRANT_USER] =
+    {.type = MH_BLOCKING, .fn = _mh_grant_user, .min_role = ROLE_ADMIN},
+  [AM_DELETE_USER] =
+    {.type = MH_BLOCKING, .fn = _mh_delete_user, .min_role = ROLE_ADMIN},
   [AM_LIST_SESSION] =
     {.type = MH_BLOCKING, .fn = _mh_list_session, .min_role = ROLE_MONITOR},
-  // TODO other methods go here...
+  [AM_KILL_SESSION] =
+    {.type = MH_BLOCKING, .fn = _mh_kill_session, .min_role = ROLE_ADMIN},
+  // TODO AM_LOGS
 };
 
 static admin_status _check_method(admin_method method, admin_session *session) {
@@ -277,7 +718,7 @@ static admin_status _check_method(admin_method method, admin_session *session) {
 
   auth_role role;
   auth_result res = auth_get_role(session->user, &role);
-  if (res != AUTH_SUCCESS) return AR_SERVFAIL;
+  if (res != AUTH_SUCCESS) return AR_UNAUTHORIZED;
   if (role < handler.min_role) return AR_UNAUTHORIZED;
   return AR_SUCCESS;
 }
@@ -300,6 +741,12 @@ static admin_state _handle_method(admin_session *session, fd_selector s) {
   ar_method_handler handler = _method_dispatch[session->request_method];
   assert(handler.fn);
 
+  if (handler.prepare) {
+    asd_request *sd = session->state_data.request;
+    session->request_status = handler.prepare(session, sd->data, sd->data_len);
+    if (session->request_status != AR_SUCCESS) return AS_RESPONSE;
+  }
+
   switch (handler.type) {
   case MH_BLOCKING:
     session->request_status = handler.fn(session);
@@ -316,6 +763,8 @@ static admin_state _handle_method(admin_session *session, fd_selector s) {
     i32 res = pthread_create(&thread, NULL, _thread_handler, thread_data);
     if (res != 0) {
       free(thread_data);
+      free(session->method_context);
+      session->method_context = NULL;
       session->request_status = AR_SERVFAIL;
       return AS_RESPONSE;
     }
@@ -463,7 +912,7 @@ admin_state ash_request_write(selector_key *key) {
 
   switch (sd->state) {
   case HANDLE_METHOD:
-    if (session->request_status == AR_UNAVAILABLE) return AS_RESPONSE;
+    if (session->request_status != AR_SUCCESS) return AS_RESPONSE;
     return _handle_method(session, key->s);
   case DONE:
     return AS_RESPONSE;

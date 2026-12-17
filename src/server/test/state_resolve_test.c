@@ -242,11 +242,16 @@ static void fixture_begin(resolve_fixture *f) {
 static socks_state fixture_start(resolve_fixture *f) {
   (void) sh_resolve_write(&f->key);
 
-  // The result is produced asynchronously; keep driving the selector until
-  // the state has dispatched, bounded so a broken implementation fails the
+  // The result is produced asynchronously; keep driving the selector and
+  // polling completed jobs, bounded so a broken implementation fails the
   // behavioural assertion below instead of hanging.
   for (i32 i = 0; i < 500 && !f->done; i++) {
     assert(selector_select(f->selector) == SELECTOR_SUCCESS);
+    socks_state st = sh_resolve_block(&f->key);
+    if (st != ST_RESOLVE) {
+      f->block_state = st;
+      f->done = true;
+    }
   }
 
   return f->block_state;

@@ -7,7 +7,7 @@
 #include <shared/types.h>
 
 /** Per-user store data. Kept separate from the snapshot record so future
- * fields (e.g. suspension) only need to be added in one place.
+ * fields only need to be added in one place.
  */
 typedef struct {
   char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
