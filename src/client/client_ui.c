@@ -372,22 +372,30 @@ void cui_live_logs(client *cli, cs_client *cs) {
     ui_origin_next(UI_CENTER, UI_CENTER);
     ui_text((rect){0, 0, 0, 1}, "Fetching logs...");
   } else {
-    usize max_records = min(l->n_records, (usize) pmax);
-    for_range(i, 0, max_records) {
+    i16 log_bottom = avail.y - 1;
+    i16 text_x = 37;
+    i16 text_w = max(1, avail.x - text_x);
+    i16 y = 0;
+
+    for_range(i, 0, l->n_records) {
+      if (y >= log_bottom) break;
+
       cs_log_record *r = &l->records[i];
 
       char time_iso[TIMESTAMP_MIN_BUF_SIZE];
       format_timestamp_ms(r->timestamp_ms, time_iso);
 
-      ui_text((rect){0, i}, "%19s", time_iso);
-      ui_text((rect){20, i}, "%6lu", r->session_id);
+      ui_text((rect){0, y}, "%19s", time_iso);
+      ui_text((rect){20, y}, "%6lu", r->session_id);
       ui_color_next(_log_type_color[r->type]);
-      ui_text_a((rect){27, i}, A_BOLD, "%-10s", log_type_name[r->type]);
-      rect trect = {37, i};
+      ui_text_a((rect){27, y}, A_BOLD, "%-10s", log_type_name[r->type]);
+
+      rect trect = {text_x, y, text_w, log_bottom - y};
+      u16 lines = 1;
       switch (r->type) {
       case LOG_TYPE_AUTH: {
         if (r->auth.result == LOG_AUTH_OK) {
-          ui_text(
+          lines = ui_text_wrap(
             trect,
             "%s logged in from %s:%d",
             r->auth.uname,
@@ -396,7 +404,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
           );
         } else {
           ui_color_next(RGB(5, 2, 2));
-          ui_text(
+          lines = ui_text_wrap(
             trect,
             "failed auth attempt for %s from %s:%d (%s)",
             r->auth.uname,
@@ -424,7 +432,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
             unit_r2c
           );
         }
-        ui_text(
+        lines = ui_text_wrap(
           trect,
           "closed after %lums in state %s (%s%s)",
           r->close.duration_ms,
@@ -436,7 +444,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
       }
       case LOG_TYPE_CONNECT: {
         if (r->connect.status == S5R_SUCCESS) {
-          ui_text(
+          lines = ui_text_wrap(
             trect,
             "connected to %s:%d (%s)",
             r->connect.target.addr,
@@ -445,7 +453,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
           );
         } else {
           ui_color_next(RGB(5, 2, 2));
-          ui_text(
+          lines = ui_text_wrap(
             trect,
             "connection to %s:%d failed (%s)",
             r->connect.target.addr,
@@ -464,6 +472,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
         break;
       }
       }
+      y += (i16) lines;
     }
 
     if (!l->reached_end && avail.y > 1) {
