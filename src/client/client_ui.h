@@ -9,7 +9,7 @@
 
 #include <stdbool.h>
 
-#include <client/client.h>
+#include <client_shared/client.h>
 #include <client/state.h>
 #include <client/ui.h>
 

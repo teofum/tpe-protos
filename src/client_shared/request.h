@@ -1,0 +1,35 @@
+#ifndef CLIENT_SHARED_REQUEST_HEADER
+#define CLIENT_SHARED_REQUEST_HEADER
+
+#include <client_shared/client.h>
+#include <client_shared/types.h>
+#include <shared/admin_config.h>
+
+bool req_stats(client *cli);
+bool req_get_config(client *cli, admin_config_key key);
+bool req_get_config_batch(client *cli);
+bool req_set_config(client *cli, const admin_config_value *value);
+/** Queue one atomic update of 1..ADMIN_CONFIG_KEY_COUNT distinct keys. */
+bool req_set_config_batch(
+  client *cli,
+  const admin_config_value *values,
+  usize count
+);
+bool req_sessions(client *cli, u8 pmax, u64 cursor);
+bool req_kill_session(client *cli, u64 session_id);
+bool req_logs(
+  client *cli,
+  const cs_log_filter *filter,
+  u64 cursor,
+  u16 max_records
+);
+
+bool req_list_users(client *cli);
+bool req_create_user(
+  client *cli, const char *username, const char *password, auth_role role
+);
+bool req_passwd_user(client *cli, const char *username, const char *password);
+bool req_grant_user(client *cli, const char *username, auth_role role);
+bool req_delete_user(client *cli, const char *username);
+
+#endif

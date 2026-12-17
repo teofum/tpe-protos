@@ -1,13 +1,15 @@
 #include <assert.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 
 #include <curses.h>
 
 #include <client/args.h>
-#include <client/client.h>
+#include <client_shared/client.h>
 #include <client/client_ui.h>
 #include <client/request.h>
 #include <client/response.h>
@@ -16,6 +18,7 @@
 #include <shared/admin_types.h>
 #include <shared/auth.h>
 #include <shared/mem.h>
+#include <shared/selector.h>
 #include <shared/timer.h>
 #include <shared/types.h>
 
@@ -24,8 +27,25 @@ int main(int argc, char **argv) {
   u16 port = 0;
   client_parse_args(argc, argv, &address, &port);
 
-  client *cli = cl_init();
-  if (!cli) return 1;
+  struct selector_init init = {
+    .signal = SIGUSR2,
+    .select_timeout = {.tv_sec = 0, .tv_nsec = 20 * 1000000},
+  };
+  selector_status ss = selector_init(&init);
+  if (ss != SELECTOR_SUCCESS) return 1;
+
+  fd_selector s = selector_new(FD_SETSIZE);
+  if (!s) {
+    selector_close();
+    return 1;
+  }
+
+  client *cli = cl_init(s);
+  if (!cli) {
+    selector_destroy(s);
+    selector_close();
+    return 1;
+  }
   cl_set_server(cli, address, port);
 
   cs_client *cs = cs_init(cli);
@@ -70,6 +90,8 @@ int main(int argc, char **argv) {
   ui_shutdown();
   cs_destroy(cs);
   cl_shutdown(cli);
+  selector_destroy(s);
+  selector_close();
 
   return ret;
 }

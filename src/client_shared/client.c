@@ -404,27 +404,17 @@ static fd_handler client_handler = {
 
 /* -- Client lifecycle ------------------------------------------------------ */
 
-client *cl_init() {
-  struct selector_init init = {
-    .signal = SIGUSR2,
-    .select_timeout = {.tv_sec = 0, .tv_nsec = 20 * 1000000},
-  };
-  selector_status ss = selector_init(&init);
-  if (ss != SELECTOR_SUCCESS) return NULL;
+client *cl_init(fd_selector s) {
+  if (!s) return NULL;
 
   client *cli = new(client);
   *cli = (client){
+    .s = s,
     .fd = -1,
     .port = 1081,
     .state = CS_DISCONNECTED,
   };
   strlcpy(cli->address, "127.0.0.1", sizeof cli->address);
-
-  cli->s = selector_new(FD_SETSIZE);
-  if (!cli->s) {
-    free(cli);
-    return NULL;
-  }
 
   buffer_inita(&cli->in, CLIENT_BUF_SIZE);
   buffer_inita(&cli->out, CLIENT_BUF_SIZE);
@@ -433,15 +423,14 @@ client *cl_init() {
 }
 
 void cl_shutdown(client *cli) {
+  if (cli->fd != -1) cl_disconnect(cli);
+
   if (cli->in.data) free(cli->in.data);
   cli->in = (buffer){0};
   if (cli->out.data) free(cli->out.data);
   cli->out = (buffer){0};
   if (cli->error) free(cli->error);
   cli->error = NULL;
-
-  selector_destroy(cli->s);
-  selector_close();
 
   free(cli);
 }

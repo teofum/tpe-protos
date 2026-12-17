@@ -1,7 +1,7 @@
 #ifndef RESPONSE_HEADER
 #define RESPONSE_HEADER
 
-#include <client/client.h>
+#include <client_shared/client.h>
 #include <client/state.h>
 
 /**

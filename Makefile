@@ -9,16 +9,27 @@ OUT_DIR			= out
 BUILD_DIR		= build
 TEST_DIR		= $(BUILD_DIR)/test
 CLIENT_DIR	= $(BUILD_DIR)/client
+CLIENT_SHARED_DIR	= $(BUILD_DIR)/client_shared
+TESTER_DIR	= $(BUILD_DIR)/tester
 SERVER_DIR	= $(BUILD_DIR)/server
 SHARED_DIR	= $(BUILD_DIR)/shared
 
 SERVER			= $(OUT_DIR)/server
 CLIENT			= $(OUT_DIR)/client
+TESTER			= $(OUT_DIR)/tester
 
 CLIENT_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/client/*.c))
 CLIENT_HEADERS	= $(wildcard $(SRC_DIR)/client/*.h)
 CLIENT_OBJECTS	= $(foreach I,$(notdir $(CLIENT_SOURCES:.c=.o)),$(BUILD_DIR)/client/$I)
 CLIENT_LIBS			= $(shell pkg-config --libs ncursesw)
+
+CLIENT_SHARED_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/client_shared/*.c))
+CLIENT_SHARED_HEADERS	= $(wildcard $(SRC_DIR)/client_shared/*.h)
+CLIENT_SHARED_OBJECTS	= $(foreach I,$(notdir $(CLIENT_SHARED_SOURCES:.c=.o)),$(BUILD_DIR)/client_shared/$I)
+
+TESTER_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/tester/*.c))
+TESTER_HEADERS	= $(wildcard $(SRC_DIR)/tester/*.h)
+TESTER_OBJECTS	= $(foreach I,$(notdir $(TESTER_SOURCES:.c=.o)),$(BUILD_DIR)/tester/$I)
 
 SERVER_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/server/*.c))
 SERVER_HEADERS	= $(wildcard $(SRC_DIR)/server/*.h)
@@ -28,7 +39,7 @@ SHARED_SOURCES	= $(filter-out %_test.c,$(wildcard $(SRC_DIR)/shared/*.c))
 SHARED_HEADERS	= $(wildcard $(SRC_DIR)/shared/*.h)
 SHARED_OBJECTS	= $(foreach I,$(notdir $(SHARED_SOURCES:.c=.o)),$(BUILD_DIR)/shared/$I)
 
-TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*_test.c) $(wildcard $(SRC_DIR)/server/test/*_test.c) $(wildcard $(SRC_DIR)/client/test/*_test.c)
+TEST_SOURCES 	= $(wildcard $(SRC_DIR)/shared/test/*_test.c) $(wildcard $(SRC_DIR)/server/test/*_test.c) $(wildcard $(SRC_DIR)/client/test/*_test.c) $(wildcard $(SRC_DIR)/client_shared/test/*_test.c) $(wildcard $(SRC_DIR)/tester/test/*_test.c)
 TEST_BINARIES = $(foreach I,$(notdir $(TEST_SOURCES:_test.c=_test)),$(TEST_DIR)/$I)
 
 # Make all targets in the docker container
@@ -51,30 +62,33 @@ test:
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev make build_tests
 	docker compose run -q --rm --user "$(DOCKER_USER)" dev .script/test.sh
 
-# Run the end-to-end server smoke test in the docker container
-# Locally: make all && python3 .script/e2e.py out/server
-e2e:
-	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make $(SERVER) && cp .script/e2e.py /tmp/e2e.py && python3 /tmp/e2e.py $(SERVER)'
+tester-short:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh short'
 
-admin-config-e2e:
-	docker compose run -q --rm dev bash -c 'make $(SERVER) && python3 .script/admin_config_e2e.py $(SERVER)'
+tester-ramp:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh ramp'
 
-admin-users-e2e:
-	docker compose run -q --rm dev bash -c 'make BUILD_DIR=/tmp/admin-users-build OUT_DIR=/tmp/admin-users-out /tmp/admin-users-out/server && python3 .script/admin_users_e2e.py /tmp/admin-users-out/server'
-# Run server, admin client and random SOCKS traffic in the docker container
-# Locally: make all && .script/stats_demo.sh
-stats:
-	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
+tester-persistent:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh persistent'
+
+tester-combined:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh combined'
+
+tester-real-world:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh real-world'
 
 build_tests: $(TEST_BINARIES)
 
-all: $(SERVER) $(CLIENT)
+all: $(SERVER) $(CLIENT) $(TESTER)
 
 $(SERVER): $(SERVER_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
 	$(LD) $(LDFLAGS) -pthread -o $(SERVER) $(SERVER_OBJECTS) $(SHARED_OBJECTS)
 
-$(CLIENT): $(CLIENT_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
-	$(LD) $(LDFLAGS) -o $(CLIENT) $(CLIENT_OBJECTS) $(SHARED_OBJECTS) $(CLIENT_LIBS)
+$(CLIENT): $(CLIENT_OBJECTS) $(CLIENT_SHARED_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
+	$(LD) $(LDFLAGS) -o $(CLIENT) $(CLIENT_OBJECTS) $(CLIENT_SHARED_OBJECTS) $(SHARED_OBJECTS) $(CLIENT_LIBS)
+
+$(TESTER): $(TESTER_OBJECTS) $(CLIENT_SHARED_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
+	$(LD) $(LDFLAGS) -pthread -o $(TESTER) $(TESTER_OBJECTS) $(CLIENT_SHARED_OBJECTS) $(SHARED_OBJECTS)
 
 $(TEST_DIR)/buffer_test: $(SRC_DIR)/shared/test/buffer_test.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
@@ -123,13 +137,19 @@ $(TEST_DIR)/args_test: $(SRC_DIR)/server/test/args_test.c $(SRC_DIR)/server/args
 # Client request-path tests exercise the public client API. The transport setup
 # is replaced with a socketpair and send() is wrapped to control partial
 # writes, so the test binary links the production client implementation.
-$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SRC_DIR)/client/state.c $(SRC_DIR)/client/ui.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) $(shell pkg-config --cflags ncursesw) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/request.c $(SRC_DIR)/client/state.c $(SRC_DIR)/client/ui.c $(SHARED_SOURCES) $(CHECK_LIBS) $(CLIENT_LIBS) \
+$(TEST_DIR)/client_request_test: $(SRC_DIR)/client/test/client_request_test.c $(SRC_DIR)/client_shared/client.c $(CLIENT_SHARED_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client_shared/client.c $(SHARED_SOURCES) $(CHECK_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -Wl,--wrap=send -o $@
 
-$(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/client.c $(SRC_DIR)/client/response.c $(CLIENT_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/client.c $(SRC_DIR)/client/response.c $(SHARED_SOURCES) $(CHECK_LIBS) \
+$(TEST_DIR)/client_response_test: $(SRC_DIR)/client/test/client_response_test.c $(SRC_DIR)/client/response.c $(SRC_DIR)/client_shared/client.c $(SRC_DIR)/client_shared/response.c $(CLIENT_HEADERS) $(CLIENT_SHARED_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client/response.c $(SRC_DIR)/client_shared/client.c $(SRC_DIR)/client_shared/response.c $(SHARED_SOURCES) $(CHECK_LIBS) \
 		-Wl,--wrap=socket -Wl,--wrap=connect -o $@
+
+$(TEST_DIR)/client_decode_test: $(SRC_DIR)/client_shared/test/client_decode_test.c $(SRC_DIR)/client_shared/response.c $(CLIENT_SHARED_HEADERS) $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/client_shared/response.c $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
+
+$(TEST_DIR)/tester_args_test: $(SRC_DIR)/tester/test/tester_args_test.c $(SRC_DIR)/tester/args.c $(SRC_DIR)/tester/args.h $(SHARED_SOURCES) $(SHARED_HEADERS) | $(TEST_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SRC_DIR)/tester/args.c $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
 # Server state tests include their implementation .c file (and possibly other
 # server sources) to access internals, so they only need the shared library
@@ -149,8 +169,14 @@ $(TEST_DIR)/metrics_store_test: $(SRC_DIR)/server/test/metrics_store_test.c $(SR
 $(TEST_DIR)/%_test: $(SRC_DIR)/server/test/%_test.c $(SHARED_SOURCES) $(SERVER_TEST_DEPS) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
-$(CLIENT_DIR)/%.o: $(SRC_DIR)/client/%.c $(CLIENT_HEADERS) $(SHARED_HEADERS) | $(CLIENT_DIR)
+$(CLIENT_DIR)/%.o: $(SRC_DIR)/client/%.c $(CLIENT_HEADERS) $(CLIENT_SHARED_HEADERS) $(SHARED_HEADERS) | $(CLIENT_DIR)
 	$(GCC) $(GCCFLAGS) $(shell pkg-config --cflags ncursesw) -I$(SRC_DIR) -c $< -o $@
+
+$(CLIENT_SHARED_DIR)/%.o: $(SRC_DIR)/client_shared/%.c $(CLIENT_SHARED_HEADERS) $(SHARED_HEADERS) | $(CLIENT_SHARED_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
+
+$(TESTER_DIR)/%.o: $(SRC_DIR)/tester/%.c $(TESTER_HEADERS) $(CLIENT_SHARED_HEADERS) $(SHARED_HEADERS) | $(TESTER_DIR)
+	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
 
 $(SERVER_DIR)/%.o: $(SRC_DIR)/server/%.c $(SERVER_HEADERS) $(SHARED_HEADERS) | $(SERVER_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) -c $< -o $@
@@ -166,6 +192,12 @@ $(TEST_DIR): $(BUILD_DIR)
 
 $(CLIENT_DIR): $(BUILD_DIR)
 	mkdir -p $(CLIENT_DIR)
+
+$(CLIENT_SHARED_DIR): $(BUILD_DIR)
+	mkdir -p $(CLIENT_SHARED_DIR)
+
+$(TESTER_DIR): $(BUILD_DIR)
+	mkdir -p $(TESTER_DIR)
 
 $(SERVER_DIR): $(BUILD_DIR)
 	mkdir -p $(SERVER_DIR)
@@ -185,4 +217,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e stats report watch_report remote
+.PHONY: clean serve connect test report watch_report remote tester-short tester-ramp tester-persistent tester-combined tester-real-world
