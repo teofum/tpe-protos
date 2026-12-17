@@ -77,6 +77,21 @@ admin-users-e2e:
 stats:
 	docker compose run -q --rm --build --user "$(DOCKER_USER)" dev bash -c 'make all && .script/stats_demo.sh'
 
+tester-short:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh short'
+
+tester-ramp:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh ramp'
+
+tester-persistent:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh persistent'
+
+tester-combined:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh combined'
+
+tester-real-world:
+	docker compose run -q --rm --user "$(DOCKER_USER)" dev bash -c 'make all && .script/tester.sh real-world'
+
 build_tests: $(TEST_BINARIES)
 
 all: $(SERVER) $(CLIENT) $(TESTER)
@@ -217,4 +232,4 @@ report:
 watch_report:
 	make watch -C doc/report
 
-.PHONY: clean serve connect test e2e stats report watch_report remote
+.PHONY: clean serve connect test e2e stats report watch_report remote tester-short tester-ramp tester-persistent tester-combined tester-real-world
