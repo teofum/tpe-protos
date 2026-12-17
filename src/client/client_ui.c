@@ -338,27 +338,34 @@ void cui_live_logs(client *cli, cs_client *cs) {
   {
     ui_anchor(UI_END, UI_START);
     ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-18, -1}, "┐    ┌");
-    ui_text((rect){-17, -1}, "more");
+    ui_text((rect){-21, -1}, "┐    ┌");
+    ui_text((rect){-20, -1}, "more");
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-17, -1}, A_BOLD, "m");
+    ui_text_a((rect){-20, -1}, A_BOLD, "m");
 
     ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-11, -1}, "┐   ┌");
-    ui_text((rect){-10, -1}, "top");
+    ui_text((rect){-14, -1}, "┐   ┌");
+    ui_text((rect){-13, -1}, "top");
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-10, -1}, A_BOLD, "t");
+    ui_text_a((rect){-13, -1}, A_BOLD, "t");
 
     ui_color_next(COLOR_WIN_BORDER);
-    ui_text((rect){-5, -1}, "┐    ┌");
-    ui_text((rect){-4, -1}, "live");
+    ui_text((rect){-8, -1}, "┐      ┌");
+    ui_text((rect){-7, -1}, "live");
     ui_color_next(COLOR_HIGHLIGHT);
-    ui_text_a((rect){-4, -1}, A_BOLD, "v");
+    ui_text_a((rect){-5, -1}, A_BOLD, "v");
+    if (cs->logs.timer.mode == TIMER_ENABLED) {
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_spinner((rect){-2, -1});
+    } else {
+      ui_text((rect){-2, -1}, "X");
+    }
+
     ui_anchor(UI_START, UI_START);
   }
 
   vec2i avail = ui_avail((vec2i){0, 0});
-  u16 pmax = (u16) min(LOGS_MAX, max(1, avail.y - 1));
+  u16 pmax = (u16) min(LOGS_MAX, max(1, avail.y));
 
   if (!l->loaded) {
     ui_anchor_next(UI_CENTER, UI_CENTER);
@@ -461,11 +468,9 @@ void cui_live_logs(client *cli, cs_client *cs) {
 
     if (!l->reached_end && avail.y > 1) {
       ui_color_next(COLOR_HIGHLIGHT);
-      ui_text_a(
-        (rect){0, avail.y - 1},
-        A_BOLD,
-        "▼ newer logs remaining (m)"
-      );
+      ui_anchor_next(UI_CENTER, UI_END);
+      ui_origin_next(UI_CENTER, UI_START);
+      ui_text((rect){0, 0}, "newer logs available (m)");
     }
   }
   ui_frame_end();

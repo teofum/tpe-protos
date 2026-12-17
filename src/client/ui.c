@@ -8,6 +8,7 @@
 #include <wchar.h>
 
 #include <shared/mem.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 #include <shared/utils.h>
 
@@ -656,4 +657,26 @@ void ui_progress(rect r, u64 val, u64 max) {
     attr_set(A_BOLD, RGB(max(0, min(red, 5)), max(0, min(grn, 5)), 2), NULL);
     mvaddstr(r.y, r.x + x, blocks[lval]);
   }
+}
+
+static const u8 _spinner[] = {
+  0b00000111,
+  0b00010011,
+  0b00110001,
+  0b01110000,
+  0b11100000,
+  0b11001000,
+  0b10001100,
+  0b00001110,
+};
+
+void ui_spinner(rect r) {
+  u64 t = timespec_to_ms(get_monotonic_time());
+  t = (t / 100) % sizeof(_spinner);
+
+  r.w = r.h = 1;
+  r = _align_default(r);
+
+  attr_set(A_BOLD, _default_color(), NULL);
+  mvaddwstr(r.y, r.x, BRAILLE(_spinner[t]));
 }

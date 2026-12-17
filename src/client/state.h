@@ -17,7 +17,7 @@
 
 #define SESSIONS_MAX 64
 #define LOGS_MAX 64
-#define LOGS_LIVE_TIMER_DEFAULT 1000
+#define LOGS_LIVE_TIMER_DEFAULT 500
 
 /* -- UI state -------------------------------------------------------------- */
 

@@ -131,19 +131,15 @@ void cs_logs_toggle_live(cs_client *cs) {
   if (!cs) return;
 
   timer *t = &cs->logs.timer;
-  timer_set_mode(
-    t,
-    t->mode == TIMER_DISABLED ? TIMER_ENABLED : TIMER_DISABLED
-  );
+  timer_set_mode(t, t->mode == TIMER_DISABLED ? TIMER_ENABLED : TIMER_DISABLED);
 }
 
 u16 cs_logs_pmax(void) {
   // The dashboard shows logs only when its content area is at least 32 rows
-  // tall, below a 15-row stats pane and inside a 2-row bordered window, with
-  // one row reserved at the bottom for the "newer logs" marker.
+  // tall, below a 15-row stats pane and inside a 2-row bordered window
   i16 content_h = ui_screen_bounds().h - 1;
   if (content_h < 32) return 0;
-  i16 rows = content_h - 15 - 2 - 1;
+  i16 rows = content_h - 15 - 2;
   if (rows < 1) rows = 1;
   return (u16) min(LOGS_MAX, rows);
 }
@@ -214,8 +210,7 @@ static void _dashboard_enter(client *cli, cs_client *cs) {
   };
   cs_logs_start_live(cs, &live_log_filter, LOGS_LIVE_TIMER_DEFAULT);
   u16 pmax = cs_logs_pmax();
-  if (cl_state(cli) == CS_READY && pmax > 0)
-    req_logs_live_poll(cli, cs, pmax);
+  if (cl_state(cli) == CS_READY && pmax > 0) req_logs_live_poll(cli, cs, pmax);
 }
 
 static void _dashboard_leave(client *cli, cs_client *cs) {
