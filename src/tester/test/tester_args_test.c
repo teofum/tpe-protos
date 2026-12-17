@@ -30,7 +30,7 @@ START_TEST(test_short_defaults) {
   ck_assert_uint_eq(a.interval_ms, 250);
   ck_assert(a.log_enabled);
   ck_assert_uint_eq(a.concurrency, 500);
-  ck_assert_uint_eq(a.ramp_max, 64000);
+  ck_assert_uint_eq(a.ramp_max, 10000);
   ck_assert_uint_eq(a.persistent_max, 100);
   ck_assert_ptr_null(a.output_path);
 }
