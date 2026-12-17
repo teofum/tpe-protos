@@ -119,6 +119,9 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
   \item La contraseña viaja en texto plano, porque así lo define el RFC 1929. Cualquiera que capture el tráfico entre el cliente y el proxy puede verla.
   \item Las contraseñas se guardan en texto plano en memoria.
   \item No hay límite de intentos. Como se cierra la conexión tras cada falla, un atacante puede reconectarse y volver a intentar.
+  \item El RFC define 3 posibles operaciones en los requests del cliente: CONNECT, BIND y UDP ASSOCIATE. En el proyecto se cumplió con el mínimo solicitado de contar con CONNECT, pero ni BIND ni UDP ASSOCIATE se encuentran implementados. Su incorporación al proyecto implican añadir nuevos estados y sockets a la máquina de estados.
+  \item Se crea un hilo por resolución, sin límite. Con muchos clientes pidiendo nombres a la vez se podrían crear muchos hilos.
+  \item No hay caché de DNS: cada pedido del mismo nombre vuelve a resolverse.
   \item El monitoreo de credenciales solo analiza conexiones al puerto 110; un servidor POP3 en otro puerto no se detecta.
   \item Solo se reconocen \texttt{USER} y \texttt{PASS}. No se capturan \texttt{APOP}, \texttt{AUTH} ni sesiones sobre TLS.
   \item No se leen las respuestas del servidor POP3, por lo que se registra cada intento sin saber si el login fue aceptado.
@@ -128,6 +131,36 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 \end{itemize}
 
 \section{Posibles extensiones}
+
+Se podrían ampliar los métodos que ofrece el servidor, ya que actualmente el
+mismo solo acepta usuario y contraseña (\texttt{0x02}). La negociación ya
+está preparada para más métodos: el método se elige recorriendo una lista de
+métodos aceptables ordenada por prioridad (\texttt{acceptable\_auth\_methods}),
+por lo que agregar uno consiste en sumarlo a esa lista y definir su estado.
+Se puede incorporar, por ejemplo, GSSAPI (\texttt{0x01}, RFC 1961) para lo cual
+sería necesario agregar nuevos estados requeridos por este método, mientras que
+también se puede incluir un método mucho más sencillo como el método sin
+autenticación (\texttt{0x00}) de forma configurable, registrando esas sesiones
+como anónimas.
+
+Por el lado de la cantidad de hilos para la resolución DNS, una posible mejora sería
+un \emph{pool} fijo de hilos con una cola de trabajos. De esta forma, la cantidad de
+hilos quedaría acotada y se evitaría el costo de crearlos y destruirlos en cada pedido.
+A su vez, el mecanismo de entrega del resultado no cambiaría, porque los trabajos ya están
+desacoplados de la sesión. También podría agregarse un caché de resoluciones que
+respete el TTL de los registros, para no resolver nuevamente el mismo nombre en
+pedidos consecutivos.
+
+Finalmente, se pueden tomar medidas para mejorar la seguridad del uso del proxy, el cual
+actualmente carece de medidas de seguridad óptimas. En primer lugar, las contraseñas se 
+guardan en texto plano, por lo cual una primera medida sería almacenarlas como hashes con
+\emph{salt} (por ejemplo con \texttt{crypt(3)} y un algoritmo como yescrypt o
+bcrypt), tanto en memoria como en el archivo de configuración. Así también se podría
+limitar la cantidad de intentos fallidos por dirección de origen, demorando o
+rechazando nuevas conexiones después de varias fallas consecutivas. La
+contraseña seguiría viajando en texto plano entre el cliente y el proxy, ya que
+así lo define el RFC 1929. Para el protocolo de administración, que es propio,
+sí podría agregarse cifrado con TLS.
 
 \section{Conclusiones}
 
