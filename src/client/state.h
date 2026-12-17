@@ -253,5 +253,11 @@ void cs_logs_start_live(
   u64 interval_ms
 );
 void cs_logs_stop_live(cs_client *cs);
+/** Clear fetched logs and restart the live tail from the current time. */
+void cs_logs_reset_live(cs_client *cs);
+/** Toggle whether the live tail timer polls automatically. */
+void cs_logs_toggle_live(cs_client *cs);
+/** Maximum number of log rows currently visible in the dashboard. */
+u16 cs_logs_pmax(void);
 
 #endif
