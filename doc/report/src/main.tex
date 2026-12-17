@@ -9,30 +9,30 @@
 
 \section{Descripción del trabajo}
 
-La aplicación principal desarrollada es el servidor de proxy SOCKS5, implementando el protocolo tal como se describe en RFC 1928. El servidor es \textit{single threaded} (con excepción de la resolución DNS, detallada más adelante) y hace uso de \textit{sockets} no bloqueantes para soportar múltiples conexiones simultáneas en un único hilo de ejecución. La librería \texttt{selector} provista por la cátedra fue utilizada con este fin y extendida para soportar algunos de los requisitos específicos de la aplicación.
+La aplicación principal desarrollada es un servidor proxy SOCKS5 que implementa el protocolo descrito en RFC 1928 y la autenticación por usuario y contraseña de RFC 1929. Las conexiones se atienden con \textit{sockets} no bloqueantes en un único hilo de eventos, usando la librería \texttt{selector} provista por la cátedra y extendida para este trabajo. La resolución DNS y las consultas al archivo de registros se hacen en hilos auxiliares para no detener ese ciclo de eventos.
 
-El servidor maneja sesiones según el protocolo SOCKS5, repitiendo datos entre cliente y destino una vez establecida la conexión hasta que ambos cierren su lado de la conexión (\texttt{EOF}). Además, al mismo tiempo realiza varias tareas de \textit{logging}, registrando los accesos y sesiones junto con algunas métricas de rendimiento. Estos logs y métricas pueden ser consultadas mediante el servidor de monitoreo que forma parte de la misma aplicación, y el cliente de monitoreo desarrollado en conjunto que se conecta al servidor mediante un protocolo definido como parte del trabajo.
+Una vez establecida la conexión con el destino, el servidor reenvía datos en ambos sentidos. Al recibir \texttt{EOF} de uno de los extremos, termina de enviar los datos que quedaron en el \textit{buffer} antes de cerrar ese sentido de la comunicación. La sesión termina cuando se cerraron ambos sentidos, o antes si ocurre un error, vence un timeout o un administrador la finaliza. El servidor también registra accesos y lleva contadores de sesiones y bytes transferidos. Esos datos se pueden consultar a través del servicio de monitoreo, al que se conecta el cliente desarrollado para el trabajo mediante un protocolo propio.
 
 \subsection{Servidor SOCKS5}
 
 El servidor SOCKS5 maneja \textbf{sesiones}. Una sesión corresponde a una conexión TCP: el servidor expone un \textit{socket} pasivo para aceptar nuevas conexiones, y cada nueva conexión crea una sesión. Cada sesión tiene como coordinador central una máquina de estados o autómata finito (FSM), cuyos estados representan las distintas etapas en una conexión SOCKS5 tal como las define el RFC 1928, algunas separadas en recibir y responder.
 
-Cada estado cuenta con sus propias estructuras privadas de estado interno, almacenadas en la sesión, y un conjunto de \textit{handlers}, funciones que responden a los distintos eventos de interés para ese estado (entrada y salida, disponibilidad de lectura y escritura, notificaciones de un trabajo asincrónico). Además, la sesión tiene el estado general (\textit{sockets} de cliente y destino, \textit{buffers} de entrada, salida y relay, entre otros) así como información de monitoreo y estado que deba ser compartido entre distintas etapas, ya que no pueden compartir su estado interno.
+Los estados que necesitan información propia la guardan en una estructura dentro de la sesión. Cada uno define funciones para los eventos que le interesan, como la disponibilidad de lectura o escritura. La sesión conserva los datos que deben sobrevivir a las transiciones: los \textit{sockets} del cliente y del destino, los \textit{buffers}, el resultado del pedido y la información usada por el monitoreo.
 
 \subsubsection{Etapas del servidor}
 
 \begin{description}
-  \item[\texttt{HELLO}] Espera y parsea el handshake del cliente. Verifica la versión de protocolo SOCKS y el formato del handshake, si no es válido cierra la conexión sin responder.
-  \item[\texttt{HELLO\_REPLY}] Responde al handshake del cliente con el método de autenticación a usar, o \texttt{0xFF} si no propuso ningún método válido, en cuyo caso cierra la conexión. Actualmente sólo soporta \texttt{0x02} user/pass (RFC 1929).
-  \item[\texttt{AUTH}] Espera y parsea el pedido de autenticación del cliente. Si está mal formado cierra la conexión sin responder. Intenta autenticar con las credenciales provistas y guarda el resultado en la sesión.
-  \item[\texttt{AUTH\_REPLY}] Responde al cliente el resultado de autenticación. Si no es exitosa cierra la conexión, si lo es procede a \texttt{REQUEST}.
-  \item[\texttt{REQUEST}] Espera y parsea el pedido SOCKS5 del cliente. Ante una falla catastrófica cierra la conexión, de lo contrario prepara la sesión y avanza a uno de los tres estados siguientes según corresponda. En caso de un error (de servidor o cliente) va directo a \texttt{SOCKS_REPLY}. Si el cliente pide conectarse por nombre de dominio va a \texttt{RESOLVE}, si pide una IP va directamente a \texttt{CONNECT}.
-  \item[\texttt{RESOLVE}] Dispara un \textit{thread} para hacer la resolución de dominio de modo asincrónico sin bloquear, y suspende la sesión hasta que se haya completado, luego avanza a \textit{connect} si obtuvo una o más direcciones o directo a \texttt{SOCKS_REPLY} si hubo algún error. Para detectar cuando se completó el trabajo asincrónico el servidor hace \textit{polling} sobre las sesiones en este estado; se implementó de este modo ya que al utilizar notificaciones del selector la reutilización de FDs puede causar que un \textit{thread} de DNS iniciado por una sesión muerta (por administrador, desconexión del cliente o timeout) le llegue a otra sesión que utilize el mismo FD (incluso una sesión de monitoreo) ocasionando problemas.
-  \item[\texttt{CONNECT}] Intenta conectar, de modo no bloqueante, a cada dirección disponible en la sesión (pueden ser varias si vienen de una resolución de DNS). Si una dirección falla intenta las siguientes, si todas fallan marca un error. Siempre avanza a \texttt{SOCKS_REPLY}.
-  \item[\texttt{SOCKS\_REPLY}] todo
-  \item[\texttt{RELAY}] todo
-  \item[\texttt{ERROR}] todo
-  \item[\texttt{DONE}] todo
+  \item[\texttt{HELLO}] Lee la versión SOCKS, la cantidad de métodos y los métodos ofrecidos por el cliente. Si la versión o el mensaje son inválidos, cierra la conexión sin responder.
+  \item[\texttt{HELLO\_REPLY}] Elige el método \texttt{0x02} de usuario y contraseña, el único que admite actualmente. Si el cliente no lo ofreció, responde \texttt{0xFF} y cierra la conexión después de enviar la respuesta.
+  \item[\texttt{AUTH}] Lee las credenciales según RFC 1929 y las compara con los usuarios configurados. Un mensaje mal formado cierra la conexión sin respuesta; una autenticación fallida pasa a \texttt{AUTH\_REPLY} para informar el resultado.
+  \item[\texttt{AUTH\_REPLY}] Envía el resultado de la autenticación y registra el intento. Si fue exitoso, pasa a \texttt{REQUEST}; en caso contrario, cierra la sesión después de responder.
+  \item[\texttt{REQUEST}] Lee el comando, la dirección y el puerto solicitados. Solo se implementa \texttt{CONNECT}, con destinos IPv4, IPv6 o nombres de dominio. Si el pedido puede rechazarse con un código SOCKS5, pasa a \texttt{SOCKS\_REPLY}; los errores que impiden construir una respuesta terminan la sesión. Un dominio lleva a \texttt{RESOLVE} y una dirección IP, directamente a \texttt{CONNECT}.
+  \item[\texttt{RESOLVE}] Resuelve el dominio con \texttt{getaddrinfo} en un hilo auxiliar. El hilo deja el resultado en un trabajo asociado a la sesión y despierta al selector. El hilo principal revisa las sesiones que siguen en \texttt{RESOLVE}: si hay direcciones, pasa a \texttt{CONNECT}; si falló la resolución o venció el timeout, prepara una respuesta de error. Al no enviar una notificación dirigida a un descriptor concreto, evita entregar el resultado a otra sesión que haya reutilizado ese descriptor.
+  \item[\texttt{CONNECT}] Intenta establecer una conexión TCP no bloqueante. Si DNS devolvió varias direcciones, prueba la siguiente cuando una falla o vence su timeout. Al conectarse, o después de agotar las direcciones, pasa a \texttt{SOCKS\_REPLY} con el estado correspondiente.
+  \item[\texttt{SOCKS\_REPLY}] Envía la respuesta SOCKS5 con el resultado del pedido y registra el intento de conexión. Si la conexión fue exitosa, continúa en \texttt{RELAY}; si hubo un error, cierra la sesión después de responder.
+  \item[\texttt{RELAY}] Reenvía los datos mediante un \textit{buffer} por sentido y ajusta los intereses de lectura y escritura según el espacio disponible. Cuando un extremo envía \texttt{EOF}, primero vacía los datos pendientes hacia el otro y luego propaga el cierre de escritura. Si ambos sentidos terminaron, pasa a \texttt{DONE}; si no hay actividad durante el tiempo configurado, cierra por timeout. En este estado también se analiza el tráfico POP3 cuando corresponde.
+  \item[\texttt{ERROR}] Es un estado terminal para fallas que no permiten continuar la sesión. Cierra los descriptores y libera los recursos; al destruir la sesión se actualizan las métricas y se registra el motivo de cierre.
+  \item[\texttt{DONE}] Es un estado terminal al que se llega después de responder que no hay un método de autenticación aceptable, de rechazar credenciales o de completar el relay. También libera la sesión y registra su cierre.
 \end{description}
 
 \subsection{Registro de accesos}
@@ -57,6 +57,92 @@ La consulta se hace con el método \texttt{LOGS} del protocolo de monitoreo, que
 Cuando el destino pedido es el puerto 110 y los disectores están habilitados, el estado \texttt{RELAY} pasa los bytes que van del cliente al destino por un analizador de líneas que reconoce \texttt{USER} y \texttt{PASS}. El analizador conserva su estado entre lecturas, por lo que un comando partido en varios segmentos TCP se reconstruye igual. Cada par completo genera un registro \texttt{POP3\_CRED} y el analizador se reinicia, de modo que los reintentos en una misma conexión también quedan registrados. Un segundo \texttt{USER} antes del \texttt{PASS} reemplaza al anterior.
 
 El tráfico se retransmite sin modificar. Los registros \texttt{POP3\_CRED} solo se entregan por \texttt{LOGS} a usuarios con rol \texttt{ADMIN}; un usuario \texttt{MONITOR} recibe el resto de los registros.
+
+\subsection{Protocolo de monitoreo y configuración}
+
+El servidor de monitoreo escucha en un puerto TCP separado del proxy SOCKS5. Para comunicarse con él definimos un protocolo binario de pedidos y respuestas. El cliente inicia la conexión y envía sus credenciales antes de poder hacer cualquier consulta. TCP garantiza que los bytes lleguen en orden, pero no marca dónde termina un mensaje y empieza el siguiente: esos límites los indican los campos de longitud del protocolo.
+
+El intercambio tiene cuatro formatos de mensaje. En la tabla, los números entre corchetes indican tamaños en bytes; cuando aparece el nombre de un campo entre corchetes, su tamaño está dado por el valor de ese campo.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}p{30mm}p{117mm}@{}}
+    \toprule
+    Mensaje & Campos, en orden \\
+    \midrule
+    Autenticación & \texttt{MAGIC[4] ULEN[1] UNAME[ULEN] PLEN[1] PASSWD[PLEN]} \\
+    Respuesta de autenticación & \texttt{MAGIC[4] STATUS[1] ROLE[1]} \\
+    Pedido & \texttt{METHOD[1] DLEN[4] DATA[DLEN]} \\
+    Respuesta & \texttt{METHOD[1] STATUS[1] DLEN[4] DATA[DLEN]} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Formato general de los mensajes del protocolo de monitoreo.}
+\end{table}
+
+\texttt{MAGIC} son los cuatro bytes ASCII de \texttt{ABFR} (\texttt{0x41 0x42 0x46 0x52}); sirven para reconocer el protocolo antes de interpretar el resto del mensaje. \texttt{ULEN} y \texttt{PLEN} indican el largo del nombre y la contraseña, de 1 a 255 bytes cada uno. Esos campos no incluyen un terminador nulo y el protocolo no fija una codificación de caracteres. Hay una limitación en la implementación actual: un byte \texttt{0x00} dentro de una credencial hace que se autentique usando solo la parte anterior; si queda vacía, se rechaza. \texttt{DLEN} indica cuántos bytes ocupa \texttt{DATA}, que puede estar vacío. La implementación rechaza pedidos con \texttt{DLEN} mayor a 1 MiB. Los enteros de más de un byte se transmiten en orden de red, incluido \texttt{DLEN} y los valores numéricos dentro de \texttt{DATA}. Como el transporte es un flujo de bytes, el receptor conserva lo leído hasta completar cada campo, incluso si un mensaje llega partido entre varias lecturas.
+
+Al recibir la autenticación, el servidor responde con el mismo \texttt{MAGIC}, un \texttt{STATUS} y el rol del usuario. \texttt{0x00} indica éxito; \texttt{0x02}, credenciales inválidas; \texttt{0x03}, permisos insuficientes; \texttt{0x05}, un pedido mal formado; y \texttt{0x01}, una falla interna. Un usuario \texttt{USER} (\texttt{0x00}) puede usar el proxy SOCKS5, pero no ingresar al servicio de monitoreo. Para eso se requiere al menos \texttt{MONITOR} (\texttt{0x01}); \texttt{ADMIN} (\texttt{0x02}) habilita además las operaciones de configuración y administración. Si las credenciales o el rol son rechazados, el servidor responde con \texttt{ROLE = 0x00} y cierra la conexión. Si el \texttt{MAGIC} es inválido, cierra sin responder.
+
+Una vez autenticado, el cliente puede enviar varios pedidos por la misma conexión. \texttt{METHOD} identifica la operación y se repite en la respuesta para que el cliente pueda comprobar el tipo de pedido; como no hay un identificador de pedido, las respuestas se asocian por orden. El \texttt{STATUS} de estas respuestas distingue éxito (\texttt{0x00}), falla interna (\texttt{0x01}), falta de permisos (\texttt{0x03}), método inexistente (\texttt{0x04}) y datos inválidos (\texttt{0x05}). Salvo que se indique otra cosa, una respuesta de error lleva \texttt{DLEN = 0}. Los métodos \texttt{STATS}, \texttt{LOGS}, \texttt{LIST USERS} y \texttt{LIST SESSION} requieren al menos el rol \texttt{MONITOR}; los demás requieren \texttt{ADMIN}.
+
+\subsubsection{Datos de cada método}
+
+En los formatos siguientes, un campo seguido de \texttt{[n]} ocupa \texttt{n} bytes. Los enteros de 2, 4 y 8 bytes van en orden de red. Los cuerpos de respuesta descritos corresponden a \texttt{STATUS = 0x00}.
+
+\paragraph{STATS (\texttt{0x00}).} El pedido se envía con \texttt{DLEN = 0}. El servidor actual no comprueba ese largo y también responde si recibe datos extra. La respuesta contiene 17 contadores de 8 bytes, en este orden: sesiones aceptadas, sesiones activas, máximo simultáneo, bytes reenviados del cliente al destino, bytes en sentido inverso, nueve contadores de respuestas SOCKS5 y, finalmente, sesiones abortadas, sesiones sin método de autenticación aceptable y autenticaciones fallidas. Los nueve contadores corresponden a los códigos SOCKS5 \texttt{0x00} a \texttt{0x08}, en orden: éxito, falla general, conexión no permitida, red inalcanzable, destino inalcanzable, conexión rechazada, tiempo agotado, comando no soportado y tipo de dirección no soportado. Así, \texttt{DLEN} de una respuesta exitosa es 136.
+
+\paragraph{LOGS (\texttt{0x01}).} El pedido lleva, en orden, \texttt{FROM[8]}, \texttt{BEFORE[8]}, \texttt{TYPES[1]}, \texttt{RUN[4]}, \texttt{SESSION[8]}, \texttt{CURSOR[8]}, \texttt{MAX[2]}, \texttt{ULEN[1]} y \texttt{UNAME[ULEN]}; por eso \texttt{DLEN = 40 + ULEN}. \texttt{FROM} y \texttt{BEFORE} delimitan un intervalo de milisegundos desde la época Unix, inclusivo al comienzo y exclusivo al final; cero significa sin ese límite. Un \texttt{BEFORE} distinto de cero y menor que \texttt{FROM} es inválido. \texttt{TYPES} es una máscara cuyo bit \texttt{N} selecciona el tipo \texttt{N}; cero selecciona todos. \texttt{RUN} y \texttt{SESSION} filtran por corrida y sesión, con cero como comodín. \texttt{ULEN = 0} evita filtrar por usuario; en otro caso \texttt{UNAME} no admite bytes nulos. El filtro compara el usuario del proxy en \texttt{AUTH}, \texttt{CONNECT} y \texttt{CLOSE}, y el usuario POP3 capturado en \texttt{POP3\_CRED}. \texttt{MAX} debe estar entre 1 y 256. \texttt{CURSOR = 0} inicia la consulta y, para continuar, se envía el \texttt{NEXT} de la respuesta anterior.
+
+La respuesta comienza con \texttt{NEXT[8] END[1] COUNT[2]}. \texttt{END = 0x01} indica que no quedan registros en ese momento; \texttt{END = 0x00} indica que podría haber más. Aun con \texttt{COUNT = 0}, el cliente debe continuar con \texttt{NEXT} mientras \texttt{END} sea cero. Después vienen \texttt{COUNT} registros, cada uno con \texttt{TYPE[1] RLEN[2] RUN[4] SESSION[8] TIME[8] BODY[RLEN]}. \texttt{TIME} también está en milisegundos desde la época Unix. \texttt{RLEN} permite saltear tipos desconocidos. Si el registro está deshabilitado, se devuelve una página vacía con \texttt{END = 0x01}.
+
+Los cuerpos de registro son: \texttt{AUTH} (\texttt{TYPE = 0x01}): \texttt{RESULT[1], CLIENT, USER}; \texttt{CONNECT} (\texttt{0x02}): \texttt{STATUS[1], CLIENT, USER, TARGET, CONNECTED}; \texttt{CLOSE} (\texttt{0x03}): \texttt{REASON[1], LAST\_STATE[1], CLIENT, USER, TARGET, SENT\_C2R[8], SENT\_R2C[8], DURATION[8]}; y \texttt{POP3\_CRED} (\texttt{0x05}): \texttt{CLIENT, TARGET, USER, PASS}. \texttt{RESULT} en \texttt{AUTH} vale \texttt{0x00} si se autenticó, \texttt{0x01} para usuario inexistente, \texttt{0x02} para contraseña incorrecta y \texttt{0x03} para credenciales inválidas. \texttt{STATUS} en \texttt{CONNECT} usa los códigos SOCKS5 enumerados en \texttt{STATS}; \texttt{DURATION} está en milisegundos. \texttt{POP3\_CRED} contiene las credenciales POP3 observadas, no las del proxy, y solo se entrega a \texttt{ADMIN}.
+
+En esos cuerpos, \texttt{USER} y \texttt{PASS} se codifican como un largo de 1 byte seguido de esa cantidad de bytes; \texttt{USER} puede tener largo cero si la sesión todavía no se autenticó. \texttt{CLIENT} y \texttt{CONNECTED} usan \texttt{ATYP[1], ADDR, PORT[2]}: \texttt{ATYP = 0x01} lleva 4 bytes IPv4 y \texttt{0x04} lleva 16 bytes IPv6; \texttt{0x00} indica ausencia de dirección y omite tanto \texttt{ADDR} como \texttt{PORT}. \texttt{TARGET} admite, además, \texttt{ATYP = 0x03}, con un byte de largo, el nombre de dominio y el puerto de 2 bytes. \texttt{REASON} en \texttt{CLOSE} vale \texttt{0x01} cierre del cliente, \texttt{0x02} cierre del destino, \texttt{0x03} error de E/S, \texttt{0x04} timeout del saludo, \texttt{0x05} timeout de DNS o conexión, \texttt{0x06} inactividad en relay, \texttt{0x07} error de protocolo, \texttt{0x08} ningún método aceptable, \texttt{0x09} autenticación fallida, \texttt{0x0A} pedido rechazado, \texttt{0x0B} cierre por administrador o \texttt{0x0C} apagado del servidor. \texttt{LAST\_STATE} usa los códigos de \texttt{LIST SESSION} descritos más abajo.
+
+\paragraph{Configuración (\texttt{0x03} a \texttt{0x06}).} \texttt{GET CONFIG} (\texttt{0x03}) pide \texttt{KEY[1]} y devuelve \texttt{KEY[1] TYPE[1] VALUE}. \texttt{SET CONFIG} (\texttt{0x04}) envía esa misma terna y, si el cambio se acepta, recibe \texttt{DATA} vacío. Los tipos son \texttt{0x01} para \texttt{STRING} (un byte de largo, de 1 a 255, seguido de los bytes sin NUL), \texttt{0x02} para \texttt{U32} (4 bytes) y \texttt{0x03} para \texttt{BOOL} (\texttt{0x00} o \texttt{0x01}). Cada clave tiene un tipo fijo:
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}lp{125mm}@{}}
+    \toprule
+    \texttt{KEY} & Nombre y tipo \\
+    \midrule
+    \texttt{0x04} & \texttt{handshake\_buffer\_size}, \texttt{U32}, 512 a 65536 bytes \\
+    \texttt{0x05} & \texttt{relay\_buffer\_size}, \texttt{U32}, 512 a 65536 bytes \\
+    \texttt{0x06} & \texttt{handshake\_timeout\_seconds}, \texttt{U32}, 1 a 3600 segundos \\
+    \texttt{0x07} & \texttt{connect\_timeout\_seconds}, \texttt{U32}, 1 a 3600 segundos \\
+    \texttt{0x08} & \texttt{relay\_timeout\_seconds}, \texttt{U32}, 1 a 3600 segundos \\
+    \texttt{0x09} & \texttt{log\_enabled}, \texttt{BOOL} \\
+    \texttt{0x0A} & \texttt{log\_path}, \texttt{STRING}, 1 a 255 bytes \\
+    \bottomrule
+  \end{tabular}
+  \caption{Claves modificables mediante el protocolo de administración.}
+\end{table}
+
+\texttt{SET CONFIG BATCH} (\texttt{0x05}) recibe \texttt{COUNT[1]} seguido de esa cantidad de entradas \texttt{KEY TYPE VALUE}; \texttt{COUNT} debe estar entre 1 y 7 y no puede repetirse una clave. La respuesta exitosa no lleva datos. \texttt{GET CONFIG BATCH} (\texttt{0x06}) se pide sin datos y devuelve \texttt{COUNT[1]} y las siete entradas, ordenadas por clave. Un cambio por lote se valida y aplica de forma atómica. Todos los largos deben coincidir exactamente; una clave, un tipo o un valor inválido produce \texttt{BAD\_REQUEST}. Los cambios quedan en memoria y no se escriben automáticamente al archivo de configuración.
+
+\paragraph{Usuarios (\texttt{0x10} a \texttt{0x14}).} \texttt{LIST USERS} (\texttt{0x10}) se pide sin datos. Devuelve \texttt{COUNT[4]} y luego \texttt{COUNT} registros \texttt{ULEN[1] UNAME[ULEN] ROLE[1]}, ordenados por nombre; no incluye contraseñas. Los cuatro métodos siguientes modifican usuarios. \texttt{ULEN} y, cuando corresponde, \texttt{PLEN} están entre 1 y 255; no se admiten bytes nulos ni sobrantes:
+
+\begin{description}
+  \item[\texttt{CREATE USER} (\texttt{0x11})] Pide \texttt{ULEN UNAME PLEN PASSWD ROLE}; responde \texttt{ULEN UNAME ROLE}.
+  \item[\texttt{PASSWD USER} (\texttt{0x12})] Pide \texttt{ULEN UNAME PLEN PASSWD}; responde \texttt{ULEN UNAME}.
+  \item[\texttt{GRANT USER} (\texttt{0x13})] Pide \texttt{ULEN UNAME ROLE}; responde los mismos campos.
+  \item[\texttt{DELETE USER} (\texttt{0x14})] Pide \texttt{ULEN UNAME}; responde los mismos campos.
+\end{description}
+
+En estos formatos, \texttt{UNAME} ocupa \texttt{ULEN} bytes y \texttt{PASSWD} ocupa \texttt{PLEN}; \texttt{ROLE} usa los códigos del saludo. No se puede crear un usuario existente, modificar o borrar uno inexistente, ni cambiar el rol o eliminar al propio usuario. En esos casos se responde \texttt{BAD\_REQUEST}. El servidor vuelve a comprobar el rol del solicitante en cada pedido; los cambios afectan las próximas autenticaciones, pero no cierran sesiones existentes. Tampoco se guardan automáticamente en el archivo de configuración.
+
+\paragraph{Sesiones (\texttt{0x20} y \texttt{0x21}).} \texttt{LIST SESSION} (\texttt{0x20}) pide \texttt{PMAX[1] CURSOR[8]}. \texttt{PMAX} debe estar entre 1 y 255; \texttt{CURSOR = 0} empieza desde la primera sesión. La respuesta trae \texttt{PSIZE[1] CURSOR[8]} y \texttt{PSIZE} registros de 800 bytes. El cursor devuelto es el ID del primer registro pendiente o cero si no quedan más; para pedir la página siguiente se lo envía sin modificar.
+
+Cada registro de sesión contiene \texttt{ID[8] STATE[1] CLIENT TARGET ULEN[1] UNAME[ULEN] RSV}; \texttt{RSV} se llena con ceros hasta completar los 800 bytes. \texttt{CLIENT} y \texttt{TARGET} usan el mismo formato de dirección y puerto explicado para \texttt{LOGS}, aunque aquí \texttt{CLIENT} es una IP y \texttt{TARGET} también puede ser un dominio. Antes de que llegue un pedido SOCKS5, \texttt{TARGET} se envía como \texttt{0.0.0.0:0}. \texttt{ULEN} puede ser cero antes de la autenticación. \texttt{STATE} vale \texttt{0x00} saludo, \texttt{0x01} autenticación, \texttt{0x02} pedido, \texttt{0x03} resolución DNS, \texttt{0x04} conexión, \texttt{0x05} respuesta SOCKS, \texttt{0x06} relay o \texttt{0xFF} cierre.
+
+\texttt{KILL SESSION} (\texttt{0x21}) pide \texttt{ID[8]} y devuelve el mismo ID si tuvo éxito. El ID cero es inválido; si no existe una sesión con ese ID, el servidor responde igualmente con éxito.
+
+La sesión del servidor pasa por los estados \texttt{HANDSHAKE}, \texttt{HANDSHAKE\_REPLY}, \texttt{REQUEST} y \texttt{RESPONSE}; \texttt{ERROR} y \texttt{DONE} llevan al cierre. Después de responder un pedido vuelve a \texttt{REQUEST}, por lo que no hace falta abrir una conexión nueva para cada consulta. Si el cliente cierra su lado de TCP, la sesión termina; no hay un comando de cierre propio del protocolo. También se cierra ante un mensaje cuyo largo no se puede aceptar, un error interno o un timeout durante la autenticación. Una vez autenticado, un pedido con datos inválidos, un método desconocido o permisos insuficientes recibe su código de error y permite seguir usando la conexión.
+
+El formato actual no tiene un campo de versión ni bytes reservados en sus encabezados generales: \texttt{MAGIC} identifica este formato, pero por sí solo no permite negociar uno nuevo. Los registros de \texttt{LIST SESSION} sí tienen un campo \texttt{RSV} de relleno, que se envía en cero hasta completar sus 800 bytes. Por último, el protocolo no cifra el tráfico: tanto la contraseña del handshake como las contraseñas enviadas por los métodos de administración viajan en claro. Por defecto el puerto de monitoreo escucha en \texttt{127.0.0.1}; si se expone a otra red, el protocolo no aporta protección criptográfica para esas credenciales.
 
 \subsection{Servidor de monitoreo (Admin)}
 
