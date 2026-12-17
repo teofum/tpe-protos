@@ -35,6 +35,7 @@ typedef struct {
   cbuffer(cs_stats_history) history;
 } cs_stats;
 
+/** Sessions */
 extern const char *cs_session_state_name[];
 extern i32 cs_session_state_color[];
 
@@ -52,6 +53,7 @@ typedef struct {
   ui_tabindex ti;
 } cs_logs_ui;
 
+/** Users */
 typedef enum {
   CS_USER_DIALOG_NONE,
   CS_USER_DIALOG_NEW,

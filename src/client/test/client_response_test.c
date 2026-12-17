@@ -18,6 +18,7 @@
  */
 
 #include <arpa/inet.h>
+#include <assert.h>
 #include <check.h>
 #include <errno.h>
 #include <signal.h>
@@ -78,12 +79,12 @@ static client *client_new() {
     .signal = SIGUSR2,
     .select_timeout = {.tv_sec = 0, .tv_nsec = 20 * 1000000},
   };
-  ck_assert_int_eq(selector_init(&init), SELECTOR_SUCCESS);
+  assert(selector_init(&init) == SELECTOR_SUCCESS);
   test_selector = selector_new(FD_SETSIZE);
-  ck_assert_ptr_nonnull(test_selector);
+  assert(test_selector != NULL);
 
   client *cli = cl_init(test_selector);
-  ck_assert_ptr_nonnull(cli);
+  assert(cli != NULL);
   return cli;
 }
 
@@ -98,7 +99,7 @@ static usize server_drain(u8 *out, usize cap) {
     }
     if (n == 0) break;
     if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-    ck_abort_msg("server recv failed: %s", strerror(errno));
+    assert(0 && "server recv failed");
   }
 
   return total;
@@ -111,29 +112,29 @@ static void server_write_all(const void *buf, usize len) {
     isize n = write(server_fd, ptr, len);
     if (n < 0) {
       if (errno == EINTR) continue;
-      ck_abort_msg("server write failed: %s", strerror(errno));
+      assert(0 && "server write failed");
     }
-    ck_assert_int_gt(n, 0);
+    assert(n > 0);
     ptr += n;
     len -= (usize) n;
   }
 }
 
 static void authenticate(client *cli) {
-  ck_assert(cl_connect(cli, "user", "passwd"));
-  ck_assert_int_eq(cl_state(cli), CS_HANDSHAKE);
+  assert(cl_connect(cli, "user", "passwd"));
+  assert(cl_state(cli) == CS_HANDSHAKE);
 
   // Flush the auth request so it does not get mixed with responses.
-  ck_assert(cl_select(cli));
+  assert(cl_select(cli));
   u8 auth[256];
   usize auth_len = server_drain(auth, sizeof(auth));
-  ck_assert_uint_eq(auth_len, 4 + 1 + 4 + 1 + 6);
+  assert(auth_len == 4 + 1 + 4 + 1 + 6);
 
   const u8 reply[] = {'A', 'B', 'F', 'R', AR_SUCCESS, ROLE_MONITOR};
   server_write_all(reply, sizeof(reply));
 
-  ck_assert(cl_select(cli));
-  ck_assert_int_eq(cl_state(cli), CS_READY);
+  assert(cl_select(cli));
+  assert(cl_state(cli) == CS_READY);
 }
 
 static client *client_ready() {
@@ -170,7 +171,7 @@ static void response_write(u8 method, u8 status, const u8 *body, u32 dlen) {
 static bool wait_response(client *cli, client_response *out) {
   for (unsigned i = 0; i < 20; i++) {
     if (cl_pop_response(cli, out)) return true;
-    ck_assert(cl_select(cli));
+    assert(cl_select(cli));
   }
 
   return false;
