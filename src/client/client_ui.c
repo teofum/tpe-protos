@@ -28,6 +28,10 @@
 #define CONFIG_COLUMN_GAP 2
 #define CONFIG_WINDOW_BORDER_PADDING 6 // 2 * (window border + padding)
 
+#define LOGS_YEAR_WIDTH 8 // 4 digits + 2 arrows + 2 border columns
+#define LOGS_NUM_WIDTH 6  // 2 digits + 2 arrows + 2 border columns
+#define LOGS_FILTER_WIDTH (LOGS_YEAR_WIDTH + LOGS_NUM_WIDTH * 4 + 4)
+
 /* -- Main entrypoint ------------------------------------------------------- */
 
 void cui_main(client *cli, cs_client *cs) {
@@ -45,6 +49,9 @@ void cui_main(client *cli, cs_client *cs) {
     switch (cs->active_panel) {
     case P_DASHBOARD:
       cui_dashboard(cli, cs);
+      break;
+    case P_LOGS:
+      cui_logs(cli, cs, !cs->error);
       break;
     case P_SESSIONS:
       cui_sessions(cli, &cs->sessions);
@@ -123,7 +130,7 @@ void cui_statusline(client *cli, cs_client *cs) {
     ui_color_next(COLOR_HIGHLIGHT);
     ui_text_a((rect){1, 0}, A_BOLD, "q");
 
-    for_range(i, 0, 4) {
+    for_range(i, 0, 5) {
       if (i == P_CONFIG && !is_admin) continue;
 
       ui_text((rect){12 + i * 12, 0}, cs_ui_panel_name[i]);
@@ -139,6 +146,7 @@ void cui_statusline(client *cli, cs_client *cs) {
 
   if (ui_take_char('q')) cs->exit_requested = true;
   if (ui_take_char('d')) cs_switch_panel(cli, cs, P_DASHBOARD);
+  if (ui_take_char('l')) cs_switch_panel(cli, cs, P_LOGS);
   if (ui_take_char('s')) cs_switch_panel(cli, cs, P_SESSIONS);
   if (ui_take_char('u')) cs_switch_panel(cli, cs, P_USERS);
   if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
@@ -332,8 +340,141 @@ static i32 _log_type_color[] = {
   [LOG_TYPE_POP3_CRED] = RGB(5, 4, 2),
 };
 
+static const char *_log_type_checkbox_label[] = {
+  [LOG_TYPE_AUTH] = "auth",
+  [LOG_TYPE_CONNECT] = "connect",
+  [LOG_TYPE_CLOSE] = "close",
+  [LOG_TYPE_ADMIN] = "admin",
+  [LOG_TYPE_POP3_CRED] = "pop3",
+};
+
+static u16 _logs_pmax(i16 avail_h) {
+  return (u16) min(LOGS_MAX, max(1, avail_h));
+}
+
+static void _draw_logs_body(cs_logs *l, vec2i avail) {
+  i16 log_bottom = avail.y;
+  i16 text_x = 37;
+  i16 text_w = max(1, avail.x - text_x);
+  i16 y = 0;
+
+  for_range(i, 0, l->n_records) {
+    if (y >= log_bottom) break;
+
+    cs_log_record *r = &l->records[i];
+
+    char time_iso[TIMESTAMP_MIN_BUF_SIZE];
+    format_timestamp_ms(r->timestamp_ms, time_iso);
+
+    ui_text((rect){0, y}, "%19s", time_iso);
+    ui_text((rect){20, y}, "%6lu", r->session_id);
+    ui_color_next(_log_type_color[r->type]);
+    ui_text_a((rect){27, y}, A_BOLD, "%-10s", log_type_name[r->type]);
+
+    rect trect = {text_x, y, text_w, log_bottom - y};
+    u16 lines = 1;
+    switch (r->type) {
+    case LOG_TYPE_AUTH: {
+      if (r->auth.result == LOG_AUTH_OK) {
+        lines = ui_text_wrap(
+          trect,
+          "%s logged in from %s:%d",
+          r->auth.uname,
+          r->auth.client.addr,
+          r->auth.client.port
+        );
+      } else {
+        ui_color_next(RGB(5, 2, 2));
+        lines = ui_text_wrap(
+          trect,
+          "failed auth attempt for %s from %s:%d (%s)",
+          r->auth.uname,
+          r->auth.client.addr,
+          r->auth.client.port,
+          log_auth_result_name[r->auth.result]
+        );
+      }
+      break;
+    }
+    case LOG_TYPE_CLOSE: {
+      char relayed_str[100] = {0};
+      if (r->close.bytes_c2r > 0 || r->close.bytes_r2c > 0) {
+        u64 num_c2r, num_r2c;
+        const char *unit_c2r, *unit_r2c;
+        _human_readable_bytes(r->close.bytes_c2r, &num_c2r, &unit_c2r, 1);
+        _human_readable_bytes(r->close.bytes_r2c, &num_r2c, &unit_r2c, 1);
+        snprintf(
+          relayed_str,
+          sizeof(relayed_str),
+          ", relayed %lu%s/%lu%s",
+          num_c2r,
+          unit_c2r,
+          num_r2c,
+          unit_r2c
+        );
+      }
+      lines = ui_text_wrap(
+        trect,
+        "closed after %lums in state %s (%s%s)",
+        r->close.duration_ms,
+        cs_session_state_name[r->close.last_state],
+        log_close_reason_name[r->close.reason],
+        relayed_str
+      );
+      break;
+    }
+    case LOG_TYPE_CONNECT: {
+      if (r->connect.status == S5R_SUCCESS) {
+        lines = ui_text_wrap(
+          trect,
+          "connected to %s:%d (%s)",
+          r->connect.target.addr,
+          r->connect.target.port,
+          r->connect.connected.addr
+        );
+      } else {
+        ui_color_next(RGB(5, 2, 2));
+        lines = ui_text_wrap(
+          trect,
+          "connection to %s:%d failed (%s)",
+          r->connect.target.addr,
+          r->connect.target.port,
+          socks_status_name[r->connect.status]
+        );
+      }
+      break;
+    }
+    case LOG_TYPE_ADMIN: {
+      // Currently unused; reserved.
+      break;
+    }
+    case LOG_TYPE_POP3_CRED: {
+      lines = ui_text_wrap(
+        trect,
+        "pop3 credentials %s:%s for %s:%d from %s:%d",
+        r->pop3_cred.uname,
+        r->pop3_cred.password,
+        r->pop3_cred.target.addr,
+        r->pop3_cred.target.port,
+        r->pop3_cred.client.addr,
+        r->pop3_cred.client.port
+      );
+      break;
+    }
+    }
+    y += (i16) lines;
+  }
+
+  if (!l->reached_end && avail.y > 1) {
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_anchor_next(UI_CENTER, UI_START);
+    ui_origin_next(UI_CENTER, UI_START);
+    ui_text((rect){0, -1}, "newer logs available (m)");
+  }
+}
+
 void cui_live_logs(client *cli, cs_client *cs) {
-  cs_logs *l = &cs->logs;
+  cs_logs *l = &cs->live_logs;
   ui_window((rect){0, 0}, "server log", (vec2i){1, 0});
   {
     ui_anchor(UI_END, UI_START);
@@ -354,7 +495,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
     ui_text((rect){-7, -1}, "live");
     ui_color_next(COLOR_HIGHLIGHT);
     ui_text_a((rect){-5, -1}, A_BOLD, "v");
-    if (cs->logs.timer.mode == TIMER_ENABLED) {
+    if (cs->live_logs.timer.mode == TIMER_ENABLED) {
       ui_color_next(COLOR_HIGHLIGHT);
       ui_spinner((rect){-2, -1});
     } else {
@@ -365,131 +506,14 @@ void cui_live_logs(client *cli, cs_client *cs) {
   }
 
   vec2i avail = ui_avail((vec2i){0, 0});
-  u16 pmax = (u16) min(LOGS_MAX, max(1, avail.y));
+  u16 pmax = _logs_pmax(avail.y);
 
   if (!l->loaded) {
     ui_anchor_next(UI_CENTER, UI_CENTER);
     ui_origin_next(UI_CENTER, UI_CENTER);
     ui_text((rect){0, 0, 0, 1}, "Fetching logs...");
   } else {
-    i16 log_bottom = avail.y - 1;
-    i16 text_x = 37;
-    i16 text_w = max(1, avail.x - text_x);
-    i16 y = 0;
-
-    for_range(i, 0, l->n_records) {
-      if (y >= log_bottom) break;
-
-      cs_log_record *r = &l->records[i];
-
-      char time_iso[TIMESTAMP_MIN_BUF_SIZE];
-      format_timestamp_ms(r->timestamp_ms, time_iso);
-
-      ui_text((rect){0, y}, "%19s", time_iso);
-      ui_text((rect){20, y}, "%6lu", r->session_id);
-      ui_color_next(_log_type_color[r->type]);
-      ui_text_a((rect){27, y}, A_BOLD, "%-10s", log_type_name[r->type]);
-
-      rect trect = {text_x, y, text_w, log_bottom - y};
-      u16 lines = 1;
-      switch (r->type) {
-      case LOG_TYPE_AUTH: {
-        if (r->auth.result == LOG_AUTH_OK) {
-          lines = ui_text_wrap(
-            trect,
-            "%s logged in from %s:%d",
-            r->auth.uname,
-            r->auth.client.addr,
-            r->auth.client.port
-          );
-        } else {
-          ui_color_next(RGB(5, 2, 2));
-          lines = ui_text_wrap(
-            trect,
-            "failed auth attempt for %s from %s:%d (%s)",
-            r->auth.uname,
-            r->auth.client.addr,
-            r->auth.client.port,
-            log_auth_result_name[r->auth.result]
-          );
-        }
-        break;
-      }
-      case LOG_TYPE_CLOSE: {
-        char relayed_str[100] = {0};
-        if (r->close.bytes_c2r > 0 || r->close.bytes_r2c > 0) {
-          u64 num_c2r, num_r2c;
-          const char *unit_c2r, *unit_r2c;
-          _human_readable_bytes(r->close.bytes_c2r, &num_c2r, &unit_c2r, 1);
-          _human_readable_bytes(r->close.bytes_r2c, &num_r2c, &unit_r2c, 1);
-          snprintf(
-            relayed_str,
-            sizeof(relayed_str),
-            ", relayed %lu%s/%lu%s",
-            num_c2r,
-            unit_c2r,
-            num_r2c,
-            unit_r2c
-          );
-        }
-        lines = ui_text_wrap(
-          trect,
-          "closed after %lums in state %s (%s%s)",
-          r->close.duration_ms,
-          cs_session_state_name[r->close.last_state],
-          log_close_reason_name[r->close.reason],
-          relayed_str
-        );
-        break;
-      }
-      case LOG_TYPE_CONNECT: {
-        if (r->connect.status == S5R_SUCCESS) {
-          lines = ui_text_wrap(
-            trect,
-            "connected to %s:%d (%s)",
-            r->connect.target.addr,
-            r->connect.target.port,
-            r->connect.connected.addr
-          );
-        } else {
-          ui_color_next(RGB(5, 2, 2));
-          lines = ui_text_wrap(
-            trect,
-            "connection to %s:%d failed (%s)",
-            r->connect.target.addr,
-            r->connect.target.port,
-            socks_status_name[r->connect.status]
-          );
-        }
-        break;
-      }
-      case LOG_TYPE_ADMIN: {
-        // Currently unused; reserved.
-        break;
-      }
-      case LOG_TYPE_POP3_CRED: {
-        lines = ui_text_wrap(
-          trect,
-          "pop3 credentials %s:%s for %s:%d from %s:%d",
-          r->pop3_cred.uname,
-          r->pop3_cred.password,
-          r->pop3_cred.target.addr,
-          r->pop3_cred.target.port,
-          r->pop3_cred.client.addr,
-          r->pop3_cred.client.port
-        );
-        break;
-      }
-      }
-      y += (i16) lines;
-    }
-
-    if (!l->reached_end && avail.y > 1) {
-      ui_color_next(COLOR_HIGHLIGHT);
-      ui_anchor_next(UI_CENTER, UI_END);
-      ui_origin_next(UI_CENTER, UI_START);
-      ui_text((rect){0, 0}, "newer logs available (m)");
-    }
+    _draw_logs_body(l, avail);
   }
   ui_frame_end();
 
@@ -500,6 +524,172 @@ void cui_live_logs(client *cli, cs_client *cs) {
     req_logs_live_poll(cli, cs, pmax);
   } else if (ui_take_char('v')) {
     cs_logs_toggle_live(cs);
+  }
+}
+
+static void
+_logs_date_row(cs_logs_ui *ui, bool from, i16 y, u16 tab_base, bool active) {
+  ui_numbuf *year = from ? &ui->from_year : &ui->to_year;
+  ui_numbuf *month = from ? &ui->from_month : &ui->to_month;
+  ui_numbuf *day = from ? &ui->from_day : &ui->to_day;
+  ui_numbuf *hour = from ? &ui->from_hour : &ui->to_hour;
+  ui_numbuf *minute = from ? &ui->from_minute : &ui->to_minute;
+
+  rect r = {0, y, LOGS_YEAR_WIDTH, 0};
+  ui_numinput(r, "year", year, active && ui_tabitem(&ui->ti, tab_base));
+
+  r.x += LOGS_YEAR_WIDTH;
+  r.w = LOGS_NUM_WIDTH;
+  ui_numinput(r, "mon", month, active && ui_tabitem(&ui->ti, tab_base + 1));
+
+  r.x += LOGS_NUM_WIDTH;
+  ui_numinput(r, "day", day, active && ui_tabitem(&ui->ti, tab_base + 2));
+
+  r.x += LOGS_NUM_WIDTH;
+  ui_numinput(r, "hour", hour, active && ui_tabitem(&ui->ti, tab_base + 3));
+
+  r.x += LOGS_NUM_WIDTH;
+  ui_numinput(r, "min", minute, active && ui_tabitem(&ui->ti, tab_base + 4));
+}
+
+static void
+_logs_fetch_from_start(client *cli, cs_client *cs, cs_logs_ui *ui, u16 pmax) {
+  if (cs_logs_busy(cs)) return;
+
+  cs_log_filter filter;
+  cs_logs_ui_build_filter(ui, &filter);
+  cs_logs_start_query(cs, &filter);
+  req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
+}
+
+static void
+_logs_type_checkbox(cs_logs_ui *ui, log_type type, i16 y, bool active) {
+  usize checked_count = 0;
+  for (i32 t = LOG_TYPE_AUTH; t <= LOG_TYPE_POP3_CRED; t++) {
+    if (ui->types[t]) checked_count++;
+  }
+
+  bool checked = ui->types[type];
+  if (
+    ui_checkbox((rect){0, y}, _log_type_checkbox_label[type], &checked, active)
+  ) {
+    if (!checked && checked_count <= 1) return;
+    ui->types[type] = checked;
+  }
+}
+
+void cui_logs(client *cli, cs_client *cs, bool active) {
+  cs_logs *l = &cs->query_logs;
+  cs_logs_ui *ui = &cs->logs_ui;
+  ui_tabindex *ti = &ui->ti;
+  bool apply = false;
+  bool reset = false;
+
+  ui_window((rect){0, 0, LOGS_FILTER_WIDTH, 0}, "filters", (vec2i){1, 0});
+  {
+    ui_tabindex_update(ti);
+    cs_logs_ui_update_bounds(ui);
+
+    i16 y = 0;
+    ui_checkbox(
+      (rect){0, y++},
+      "time from",
+      &ui->from_enabled,
+      active && ui_tabitem(ti, 0)
+    );
+    _logs_date_row(ui, true, y, 1, active);
+    y += 3;
+
+    ui_checkbox(
+      (rect){0, y++},
+      "time to",
+      &ui->to_enabled,
+      active && ui_tabitem(ti, 6)
+    );
+    _logs_date_row(ui, false, y, 7, active);
+    y += 3;
+
+    for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++) {
+      _logs_type_checkbox(
+        ui,
+        type,
+        y++,
+        active && ui_tabitem(ti, (u16) (12 + type - LOG_TYPE_AUTH))
+      );
+    }
+
+    if (
+      ui_textinput(
+        (rect){0, y},
+        "username",
+        &ui->username,
+        active && ui_tabitem(ti, 17)
+      )
+    )
+      ui_tabindex_next(ti);
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_END, UI_END);
+    apply =
+      ui_button((rect){-1, -1, 10}, "apply", active && ui_tabitem(ti, 18));
+
+    ui_anchor_next(UI_CENTER, UI_END);
+    ui_origin_next(UI_START, UI_END);
+    reset = ui_button((rect){1, -1, 10}, "reset", active && ui_tabitem(ti, 19));
+  }
+  ui_frame_end();
+
+  u16 pmax = 1;
+  ui_window((rect){LOGS_FILTER_WIDTH, 0, 0, 0}, "server log", (vec2i){1, 0});
+  {
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-22, -1}, "┐     ┌");
+    ui_text((rect){-21, -1}, "begin");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-21, -1}, A_BOLD, "b");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-14, -1}, "┐    ┌");
+    ui_text((rect){-13, -1}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-13, -1}, A_BOLD, "m");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-7, -1}, "┐     ┌");
+    ui_text((rect){-6, -1}, "reset");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-6, -1}, A_BOLD, "r");
+    ui_anchor(UI_START, UI_START);
+
+    vec2i avail = ui_avail((vec2i){0, 0});
+    pmax = _logs_pmax(avail.y);
+
+    if (!l->loaded) {
+      ui_anchor_next(UI_CENTER, UI_CENTER);
+      ui_origin_next(UI_CENTER, UI_CENTER);
+      ui_text(
+        (rect){0, 0, 0, 1},
+        l->poll_pending ? "Fetching logs..." : "No logs loaded; apply filters"
+      );
+    } else {
+      _draw_logs_body(l, avail);
+    }
+  }
+  ui_frame_end();
+
+  if (active && ui_take_char('b')) {
+    _logs_fetch_from_start(cli, cs, ui, pmax);
+  } else if (active && ui_take_char('m')) {
+    req_logs_page(cli, cs, CS_LOGS_FILL_PREPEND, pmax);
+  } else if (active && ui_take_char('r')) {
+    cs_logs_ui_clear(ui);
+  }
+
+  if (apply) {
+    _logs_fetch_from_start(cli, cs, ui, pmax);
+  } else if (reset) {
+    cs_logs_ui_clear(ui);
   }
 }
 
