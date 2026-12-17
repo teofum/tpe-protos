@@ -20,6 +20,7 @@ cd -- "$(dirname -- "$SCRIPT_PATH")/.."
 
 SERVER_BIN="out/server"
 TESTER_BIN="out/tester"
+CLIENT_BIN="out/client"
 OUTPUT="${OUTPUT:-out/tester-${WORKLOAD}.csv}"
 SERVER_LOG="${OUTPUT%.csv}.server.log"
 mkdir -p "$(dirname "$OUTPUT")"
@@ -32,6 +33,10 @@ for file in "$SERVER_BIN" "$TESTER_BIN"; do
     exit 1
   fi
 done
+if [[ "${WITH_CLIENT:-0}" == "1" && ! -x "$CLIENT_BIN" ]]; then
+  echo "missing $CLIENT_BIN; run 'make all' first" >&2
+  exit 1
+fi
 
 SERVER_ARGS=(-l 127.0.0.1 -p 1080 -L 127.0.0.1 -P 1081)
 TESTER_ARGS=(
@@ -84,6 +89,12 @@ done
 TESTER_PID=$!
 echo "workload: $WORKLOAD"
 echo "csv: $OUTPUT"
+
+if [[ "${WITH_CLIENT:-0}" == "1" ]]; then
+  echo "monitor login: admin / admin"
+  "$CLIENT_BIN"
+  exit $?
+fi
 
 wait "$TESTER_PID"
 rc=$?
