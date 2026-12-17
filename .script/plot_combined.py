@@ -74,31 +74,18 @@ def plot_status_deltas(rows, out_path):
 
 def plot_attempts_and_sessions(rows, out_path):
     t = [int(r["elapsed_ms"]) / 1000.0 for r in rows]
-    active = [int(r["tester_active"]) for r in rows]
     current = [int(r["current_sessions"]) for r in rows]
     persistent_target = [int(r["target_persistent_sessions"]) for r in rows]
 
     fig, ax = plt.subplots(figsize=(11, 6), constrained_layout=True)
     ax.plot(
         t,
-        active,
-        color="#1f77b4",
-        linewidth=1.4,
-        label="tester active attempts",
-    )
-    ax.set_xlabel("Elapsed time (s)")
-    ax.set_ylabel("Tester active attempts")
-    ax.grid(True, alpha=0.3)
-
-    ax2 = ax.twinx()
-    ax2.plot(
-        t,
         current,
         color="#ff7f0e",
         linewidth=1.6,
         label="server current sessions",
     )
-    ax2.plot(
+    ax.plot(
         t,
         persistent_target,
         color="#d62728",
@@ -106,13 +93,11 @@ def plot_attempts_and_sessions(rows, out_path):
         linewidth=1.4,
         label="target persistent sessions",
     )
-    ax2.set_yscale("log")
-    ax2.set_ylabel("Server sessions (log scale)")
-
-    lines1, labels1 = ax.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax.legend(lines1 + lines2, labels1 + labels2, loc="upper left")
-    ax.set_title("Combined: active attempts and server concurrent sessions vs time")
+    ax.set_xlabel("Elapsed time (s)")
+    ax.set_ylabel("Sessions")
+    ax.set_title("Combined: server concurrent sessions vs target persistent sessions")
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="upper left")
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
 
