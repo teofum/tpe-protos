@@ -30,6 +30,9 @@
 #define TARGET_FQDN "example.com"
 #define TARGET_IPV4 "93.184.216.34"
 #define TARGET_PORT 443u
+#define POP3_PORT 110u
+#define POP3_USER "pop3user"
+#define POP3_PASS "pop3pass"
 #define BYTES_SENT_TO_REMOTE 1200u
 #define BYTES_SENT_TO_CLIENT 34000u
 #define SESSION_DURATION_MS 2500u
@@ -347,6 +350,28 @@ START_TEST(test_connect_event_records_requested_fqdn_and_connected_ip) {
 }
 END_TEST
 
+START_TEST(test_pop3_cred_event_records_sniffed_credentials) {
+  temp_log_dir t = _make_temp_log_dir();
+  _configure_log(true, t.first);
+  socks_access_info access = _make_access(AUTH_SUCCESS);
+  access.requested_addr = _make_ipv4_address(TARGET_IPV4, POP3_PORT);
+  access.requested_port = POP3_PORT;
+
+  ck_assert_int_eq(
+    access_log_pop3_cred(&access, POP3_USER, POP3_PASS),
+    LOG_STORE_OK
+  );
+  access_log_shutdown();
+
+  log_record rec = _read_single_record(t.first);
+  ck_assert_uint_eq(rec.header.type, LOG_TYPE_POP3_CRED);
+  ck_assert_uint_eq(rec.pop3_cred.target.port, POP3_PORT);
+  ck_assert_str_eq(rec.pop3_cred.username, POP3_USER);
+  ck_assert_str_eq(rec.pop3_cred.password, POP3_PASS);
+  _remove_temp_log_dir(&t);
+}
+END_TEST
+
 START_TEST(test_connect_event_records_requested_ip_target) {
   temp_log_dir t = _make_temp_log_dir();
   _configure_log(true, t.first);
@@ -445,6 +470,7 @@ Suite *access_log_suite(void) {
     tc,
     test_connect_event_records_requested_fqdn_and_connected_ip
   );
+  tcase_add_test(tc, test_pop3_cred_event_records_sniffed_credentials);
   tcase_add_test(tc, test_connect_event_records_requested_ip_target);
   tcase_add_test(tc, test_connect_event_failure_has_no_connected_address);
   tcase_add_test(tc, test_close_event_records_session_reason_and_transfer);

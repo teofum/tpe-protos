@@ -10,6 +10,8 @@
 #define NO_UPPER_LIMIT_MS 0u
 #define MIN_RECORDS 1u
 #define BODY_LEN_PLACEHOLDER 0u
+#define PAGE_COUNT_PLACEHOLDER 0u
+#define RECORD_NOT_ENCODED 0u
 #define PAGE_END 0x01u
 #define PAGE_MAY_CONTINUE 0x00u
 
@@ -163,6 +165,13 @@ static void _give_close(wire_writer *w, const log_close *close) {
   _give_u64(w, close->transfer.duration_ms);
 }
 
+static void _give_pop3_cred(wire_writer *w, const log_pop3_cred *cred) {
+  _give_endpoint(w, &cred->client);
+  _give_target(w, &cred->target);
+  _give_name(w, cred->username, sizeof cred->username);
+  _give_name(w, cred->password, sizeof cred->password);
+}
+
 static bool _give_body(wire_writer *w, const log_record *rec) {
   switch (rec->header.type) {
   case LOG_TYPE_AUTH:
@@ -173,6 +182,9 @@ static bool _give_body(wire_writer *w, const log_record *rec) {
     return true;
   case LOG_TYPE_CLOSE:
     _give_close(w, &rec->close);
+    return true;
+  case LOG_TYPE_POP3_CRED:
+    _give_pop3_cred(w, &rec->pop3_cred);
     return true;
   default:
     return false;
@@ -205,23 +217,35 @@ static bool _alloc_response(admin_logs_response *out, u16 record_slots) {
   return out->data != NULL;
 }
 
-static void _give_page_header(wire_writer *w, const log_query_page *page) {
-  _give_u64(w, page->next_cursor);
-  _give_u8(w, page->reached_end ? PAGE_END : PAGE_MAY_CONTINUE);
-  _give_u16(w, (u16) page->count);
+static bool
+_is_hidden_from_reader(const log_record *rec, bool reader_sees_credentials) {
+  return rec->header.type == LOG_TYPE_POP3_CRED && !reader_sees_credentials;
 }
 
 static admin_status _respond_with_page(
   admin_logs_response *out,
   const log_query_page *page,
-  const log_record *records
+  const log_record *records,
+  bool reader_sees_credentials
 ) {
   if (!_alloc_response(out, (u16) page->count)) return AR_SERVFAIL;
   wire_writer w = {.at = out->data};
-  _give_page_header(&w, page);
+  _give_u64(&w, page->next_cursor);
+  _give_u8(&w, page->reached_end ? PAGE_END : PAGE_MAY_CONTINUE);
+  u8 *count_at = w.at;
+  _give_u16(&w, PAGE_COUNT_PLACEHOLDER);
+
+  u16 sent = 0;
   for_range(i, 0, page->count) {
-    w.at += admin_logs_encode_record(&records[i], w.at);
+    if (_is_hidden_from_reader(&records[i], reader_sees_credentials)) continue;
+    usize encoded = admin_logs_encode_record(&records[i], w.at);
+    if (encoded == RECORD_NOT_ENCODED) continue;
+    w.at += encoded;
+    sent++;
   }
+
+  wire_writer count = {.at = count_at};
+  _give_u16(&count, sent);
   out->len = (usize) (w.at - out->data);
   return AR_SUCCESS;
 }
@@ -229,12 +253,13 @@ static admin_status _respond_with_page(
 static admin_status
 _respond_empty_final_page(admin_logs_response *out, u64 cursor) {
   log_query_page page = {.next_cursor = cursor, .reached_end = true};
-  return _respond_with_page(out, &page, NULL);
+  return _respond_with_page(out, &page, NULL, false);
 }
 
 static admin_status _query_log(
   const admin_logs_request *req,
   log_reader *reader,
+  bool reader_sees_credentials,
   admin_logs_response *out
 ) {
   log_record *records = calloc(req->max_records, sizeof *records);
@@ -251,9 +276,10 @@ static admin_status _query_log(
     req->max_records,
     &page
   );
-  admin_status result = status == LOG_STORE_OK
-                          ? _respond_with_page(out, &page, records)
-                          : AR_SERVFAIL;
+  admin_status result =
+    status == LOG_STORE_OK
+      ? _respond_with_page(out, &page, records, reader_sees_credentials)
+      : AR_SERVFAIL;
   free(records);
   return result;
 }
@@ -261,6 +287,7 @@ static admin_status _query_log(
 admin_status admin_logs_respond(
   const admin_logs_request *req,
   const admin_logs_source *source,
+  bool reader_sees_credentials,
   admin_logs_response *out
 ) {
   *out = (admin_logs_response){0};
@@ -272,7 +299,7 @@ admin_status admin_logs_respond(
     return _respond_empty_final_page(out, req->cursor);
   if (!reader) return AR_SERVFAIL;
 
-  admin_status result = _query_log(req, reader, out);
+  admin_status result = _query_log(req, reader, reader_sees_credentials, out);
   log_reader_close(reader);
   if (result != AR_SUCCESS) {
     free(out->data);

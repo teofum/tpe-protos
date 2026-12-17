@@ -648,15 +648,28 @@ static bool _parse_log_record(
     *include = true;
     return true;
   }
+  case LOG_TYPE_POP3_CRED: {
+    rec->type = LOG_TYPE_POP3_CRED;
+    if (!_parse_log_endpoint(&br, &rec->pop3_cred.client)) return false;
+    if (!_parse_log_target(&br, &rec->pop3_cred.target)) return false;
+    if (!_parse_log_username(&br, rec->pop3_cred.uname)) return false;
+    if (!_parse_log_username(&br, rec->pop3_cred.password)) return false;
+    *include = true;
+    return true;
+  }
   default:
     // Skip unknown record types.
     return true;
   }
 }
 
-static void
-_apply_logs_page(cs_logs *logs, const cs_log_record *records, usize count) {
-  switch (logs->fill_mode) {
+static void _apply_logs_page(
+  cs_logs *logs,
+  cs_logs_fill_mode fill_mode,
+  const cs_log_record *records,
+  usize count
+) {
+  switch (fill_mode) {
   case CS_LOGS_FILL_REPLACE:
     logs->n_records = min(count, (usize) LOGS_MAX);
     for (usize i = 0; i < logs->n_records; i++) {
@@ -692,10 +705,26 @@ _apply_logs_page(cs_logs *logs, const cs_log_record *records, usize count) {
   }
 }
 
+static cs_logs *_pending_logs(cs_client *cs) {
+  switch (cs->logs_pending) {
+  case CS_LOGS_CTX_LIVE:
+    return &cs->live_logs;
+  case CS_LOGS_CTX_QUERY:
+    return &cs->query_logs;
+  default:
+    return NULL;
+  }
+}
+
 static bool _handle_logs(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  cs_logs *logs = &cs->logs;
+  cs_logs *logs = _pending_logs(cs);
+  if (!logs) return false;
+
+  cs_logs_fill_mode fill_mode = cs->logs_pending_fill_mode;
+  u32 pending_generation = cs->logs_pending_generation;
   logs->poll_pending = false;
+  cs->logs_pending = CS_LOGS_CTX_NONE;
 
   if (!res->data || res->dlen < LOGS_RESPONSE_HEADER_SIZE) return false;
   log_wire_reader r = {.p = res->data, .end = res->data + res->dlen};
@@ -720,7 +749,10 @@ static bool _handle_logs(client_response *res, client *cli, cs_client *cs) {
   }
   if (r.p != r.end) return false;
 
-  _apply_logs_page(logs, parsed, parsed_count);
+  if (pending_generation != logs->generation) return true;
+
+  logs->fill_mode = fill_mode;
+  _apply_logs_page(logs, fill_mode, parsed, parsed_count);
   logs->cursor = next_cursor;
   logs->reached_end = end_flag == 1;
   logs->loaded = true;
@@ -748,7 +780,11 @@ static response_handler _dispatch[256] = {
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  if (res->method == AM_LOGS) cs->logs.poll_pending = false;
+  if (res->method == AM_LOGS) {
+    cs_logs *logs = _pending_logs(cs);
+    if (logs) logs->poll_pending = false;
+    cs->logs_pending = CS_LOGS_CTX_NONE;
+  }
   const char *status_name = res->status <= AR_BAD_REQUEST
                               ? admin_status_name[res->status]
                               : "unknown status";

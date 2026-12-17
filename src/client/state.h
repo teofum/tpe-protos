@@ -136,6 +136,13 @@ typedef struct {
 } cs_log_close;
 
 typedef struct {
+  cs_log_endpoint client;
+  cs_log_target target;
+  char uname[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+  char password[AUTH_MAX_CREDENTIAL_LENGTH + 1];
+} cs_log_pop3_cred;
+
+typedef struct {
   log_type type;
   u32 run_id;
   u64 session_id;
@@ -144,6 +151,7 @@ typedef struct {
     cs_log_auth auth;
     cs_log_connect connect;
     cs_log_close close;
+    cs_log_pop3_cred pop3_cred;
   };
 } cs_log_record;
 
@@ -162,6 +170,12 @@ typedef enum {
   CS_LOGS_FILL_APPEND,
 } cs_logs_fill_mode;
 
+typedef enum {
+  CS_LOGS_CTX_NONE = 0,
+  CS_LOGS_CTX_LIVE,
+  CS_LOGS_CTX_QUERY,
+} cs_logs_ctx;
+
 typedef struct {
   // Records are stored newest first regardless of response order.
   cs_log_record records[LOGS_MAX];
@@ -177,6 +191,7 @@ typedef struct {
   cs_log_filter filter;
   timer timer;
   bool poll_pending;
+  u32 generation;
 } cs_logs;
 
 /** Logs query filter controls */
@@ -259,11 +274,16 @@ typedef struct cs_client {
   cs_login login;
   cs_stats stats;
   cs_sessions sessions;
-  cs_logs logs;
+  cs_logs live_logs;
+  cs_logs query_logs;
   cs_logs_ui logs_ui;
   cs_users users;
   cs_users_ui users_ui;
   cs_config config;
+
+  cs_logs_ctx logs_pending;
+  cs_logs_fill_mode logs_pending_fill_mode;
+  u32 logs_pending_generation;
 
   cs_ui_panel active_panel;
   char *error;
@@ -295,6 +315,8 @@ void cs_logs_reset_live(cs_client *cs);
 void cs_logs_toggle_live(cs_client *cs);
 /** Maximum number of log rows currently visible in the dashboard. */
 u16 cs_logs_pmax(void);
+/** Whether a LOGS response is currently in flight. */
+bool cs_logs_busy(const cs_client *cs);
 
 /** Reset the logs filter controls to their defaults. */
 void cs_logs_ui_clear(cs_logs_ui *ui);

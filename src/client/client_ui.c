@@ -449,7 +449,16 @@ static void _draw_logs_body(cs_logs *l, vec2i avail) {
       break;
     }
     case LOG_TYPE_POP3_CRED: {
-      // Currently unused; reserved.
+      lines = ui_text_wrap(
+        trect,
+        "pop3 credentials %s:%s for %s:%d from %s:%d",
+        r->pop3_cred.uname,
+        r->pop3_cred.password,
+        r->pop3_cred.target.addr,
+        r->pop3_cred.target.port,
+        r->pop3_cred.client.addr,
+        r->pop3_cred.client.port
+      );
       break;
     }
     }
@@ -465,7 +474,7 @@ static void _draw_logs_body(cs_logs *l, vec2i avail) {
 }
 
 void cui_live_logs(client *cli, cs_client *cs) {
-  cs_logs *l = &cs->logs;
+  cs_logs *l = &cs->live_logs;
   ui_window((rect){0, 0}, "server log", (vec2i){1, 0});
   {
     ui_anchor(UI_END, UI_START);
@@ -486,7 +495,7 @@ void cui_live_logs(client *cli, cs_client *cs) {
     ui_text((rect){-7, -1}, "live");
     ui_color_next(COLOR_HIGHLIGHT);
     ui_text_a((rect){-5, -1}, A_BOLD, "v");
-    if (cs->logs.timer.mode == TIMER_ENABLED) {
+    if (cs->live_logs.timer.mode == TIMER_ENABLED) {
       ui_color_next(COLOR_HIGHLIGHT);
       ui_spinner((rect){-2, -1});
     } else {
@@ -545,14 +554,32 @@ _logs_date_row(cs_logs_ui *ui, bool from, i16 y, u16 tab_base, bool active) {
 
 static void
 _logs_fetch_from_start(client *cli, cs_client *cs, cs_logs_ui *ui, u16 pmax) {
+  if (cs_logs_busy(cs)) return;
+
   cs_log_filter filter;
   cs_logs_ui_build_filter(ui, &filter);
   cs_logs_start_query(cs, &filter);
   req_logs_page(cli, cs, CS_LOGS_FILL_REPLACE, pmax);
 }
 
+static void
+_logs_type_checkbox(cs_logs_ui *ui, log_type type, i16 y, bool active) {
+  usize checked_count = 0;
+  for (i32 t = LOG_TYPE_AUTH; t <= LOG_TYPE_POP3_CRED; t++) {
+    if (ui->types[t]) checked_count++;
+  }
+
+  bool checked = ui->types[type];
+  if (
+    ui_checkbox((rect){0, y}, _log_type_checkbox_label[type], &checked, active)
+  ) {
+    if (!checked && checked_count <= 1) return;
+    ui->types[type] = checked;
+  }
+}
+
 void cui_logs(client *cli, cs_client *cs, bool active) {
-  cs_logs *l = &cs->logs;
+  cs_logs *l = &cs->query_logs;
   cs_logs_ui *ui = &cs->logs_ui;
   ui_tabindex *ti = &ui->ti;
   bool apply = false;
@@ -583,10 +610,10 @@ void cui_logs(client *cli, cs_client *cs, bool active) {
     y += 3;
 
     for (i32 type = LOG_TYPE_AUTH; type <= LOG_TYPE_POP3_CRED; type++) {
-      ui_checkbox(
-        (rect){0, y++},
-        _log_type_checkbox_label[type],
-        &ui->types[type],
+      _logs_type_checkbox(
+        ui,
+        type,
+        y++,
         active && ui_tabitem(ti, (u16) (12 + type - LOG_TYPE_AUTH))
       );
     }
