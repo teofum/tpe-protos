@@ -139,6 +139,38 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \subsection{Pruebas de rendimiento}
 
+Para probar el rendimiento del servidor se desarrolló una tercera aplicación \textit{tester}, con la función de correr diferentes cargas contra el servidor y utilizar el mismo protocolo de monitoreo para obtener las métricas que el seridor registra. Esta aplicación guarda sus resultados en archivos CSV. Los datos fueron procesados con asistencia de LLMs para generar scripts sencillos en \textit{python} que grafiquen los datos obtenidos con tal de exponer varios puntos clave sobre el rendimiento del servidor.
+
+\subsubsection{Implementación de la aplicación \textit{tester}}
+
+\subsubsection{Pruebas realizadas}
+
+La aplicación de pruebas cuenta con cinco pruebas o \textit{workloads}, cada una con la intención de probar el comportamiento del servidor bajo distintos tipos de carga:
+
+\begin{description}
+  \item[Control (\texttt{short})] prueba simple de control, intenta mantener un número fijo (configurable) de sesiones concurrentes durante tiempo indefinido. Abre conexiones con distintos usuarios, sesiones cortas que transmiten 1-16KiB y cierran. También abre algunas conexiones inválidas de varias formas para probar esos caminos del servidor. Útil para probar que el protocolo de monitoreo reporte correctamente.
+	\item[Carga por número de sesiones (\texttt{ramp})] al igual que \texttt{short} abre sesiones cortas que transmiten un par de KiB y cierran, pero sólo abre sesiones válidas (no produce errores deliberadamente). Arranca con un número razonable de sesiones simultáneas a mantener (100) y escala linealmente sumando 50 por segundo hasta un máximo configurable (por defecto 10000). Utilizado para probar el comportamiento del servidor ante un constante bombardeo de nuevas conexiones.
+	\item[Carga por cantidad de datos (\texttt{persistent})] abre sesiones de largo plazo que permanecen abiertas indefinidamente, y transmiten el mayor volumen de datos que puedan generar. Arranca con una y suma una por segundo hasta un máximo configurable (por defecto 100). Utilizado para probar el máximo \textit{throughput} del servidor y cómo se degrada a medida aumenta el número de conexiones (en un peor caso donde cada conexión transmite un gran volumen de datos).
+	\item[Carga combinada (\texttt{combined})] corre \texttt{persistent} y \texttt{ramp} a la vez. Utilizado para probar cómo responde el servidor ante un gran volumen de nuevas conexiones cuando ya tiene conexiones existentes moviendo un gran volumen de datos.
+	\item[Mundo real (\texttt{real-world})] abre sesiones que se conectan a servicios reales: HTTP (\texttt{www.google.com:80}) y DNS (\texttt{1.1.1.1:53}), y envía tráfico mínimo pero real validando mínimamente que las respuestas sean efectivamente HTTP y DNS. No manda muchos requests para evitar pegarle a servicios públicos y a un rate limit, es más un \textit{smoke test} que prueba de rendimiento.
+\end{description}
+
+El programa \textit{tester} alcanzó a probar 15000 intentos de conexión simultáneos con la carga \texttt{ramp}, y la prueba completa con las cargas \texttt{persistent} y \texttt{combined} a 100 conexiones persistentes.
+
+\subsubsection{Resultados}
+
+Los resultados clave:
+\begin{enumerate}
+	\item El servidor soporta unos \textbf{4500 a 5000} intentos de conexión simultáneos sin ver degradación del servicio.
+	\item A lor \textbf{6000} intentos de conexión simultáneos se comienza a ver degradación de \textit{throughput} y aceptación de sesiones.
+	\item Con \textbf{8000 a 10000} intentos simultáneos, el rendimiento colapsa al punto de volverse inutilizable.
+	\item Bajo la prueba de sesiones persistentes, se mantuvieron \textbf{100 sesiones activas} sin errores, pero con \textit{throughput} muy reducido.
+	\item Bajo la prueba de carga combinada, se alcanzaron \textbf{65} sesiones de largo plazo activas y se mantuvieron una vez que el servidor comenzó a rechazar nuevas por el alto volumen de conexiones entrantes.
+	\item El servidor \textbf{sobrevivió todas las pruebas, sin abortar ni desconectar al cliente de monitoreo}. Una vez finalizada la prueba y cerradas las conexiones, \textbf{continuó aceptando conexiones normalmente}.
+\end{enumerate}
+
+Para la prueba por número de sesiones, se intentó alcanzar un número muy elevado de intentos simultáneos de conexión (64000), que no fue alcanzado ya que el mismo programa de prueba sólo tuvo capacidad para alrededor de 15000. Esto resultó suficiente ya que el servidor colapsa entre los 8000 a 10000 intentos de conexión simultáneos.
+
 \begin{figure}[H]
   \centering
   \includegraphics[width=\textwidth]{../figures/ramp-active-attempts-vs-server-sessions.png}
@@ -165,12 +197,6 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{../figures/ramp-load-vs-time.png}
-  \caption{Rampa: sesiones objetivo y sesiones concurrentes del servidor en el tiempo.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
   \includegraphics[width=\textwidth]{../figures/persistent-throughput-vs-sessions.png}
   \caption{Persistente: throughput del servidor frente a cantidad de sesiones.}
 \end{figure}
@@ -191,12 +217,6 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
   \centering
   \includegraphics[width=\textwidth]{../figures/persistent-multi-tester-comparison.png}
   \caption{Persistente: comparación de throughput con múltiples testers frente al total de sesiones.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{../figures/combined-throughput-and-load-vs-time.png}
-  \caption{Combinado: throughput y carga objetivo de sesiones cortas y persistentes en el tiempo.}
 \end{figure}
 
 \begin{figure}[H]
