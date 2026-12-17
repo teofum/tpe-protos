@@ -21,7 +21,7 @@ typedef enum {
   AM_CREATE_USER = 0x11,
   AM_PASSWD_USER = 0x12,
   AM_GRANT_USER = 0x13,
-  AM_SUSPEND_USER = 0x14,
+  AM_DELETE_USER = 0x14,
   /* Session management */
   AM_LIST_SESSION = 0x20,
   AM_KILL_SESSION = 0x21,
@@ -35,5 +35,6 @@ typedef enum {
   AR_UNAVAILABLE = 0x04,   // Request method is not available
   AR_BAD_REQUEST = 0x05,   // Request is ill-formed or contains invalid data
 } admin_status;
+extern const char *admin_status_name[];
 
 #endif

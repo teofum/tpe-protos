@@ -2,6 +2,7 @@
 #include <ctype.h>
 #include <curses.h>
 #include <locale.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -18,6 +19,8 @@
 #define R_URCORNER L"╮"
 #define R_LLCORNER L"╰"
 #define R_LRCORNER L"╯"
+#define ARROW_LEFT L"◂"
+#define ARROW_RIGHT L"▸"
 #define BRAILLE(dots) ((wchar_t[]){_braille((dots)), 0})
 
 typedef struct ui_frame ui_frame;
@@ -127,9 +130,11 @@ void ui_init() {
   setlocale(LC_ALL, ""); // Enable UTF-8
   (void) initscr();
   (void) nonl();
+  cbreak();
   nodelay(stdscr, true); // Nonblocking input
   keypad(stdscr, true);  // Enable non-char keys
   curs_set(false);       // Hide terminal cursor
+  noecho();              // Disable echo
 
   static i16 rgb_lv[] = {0, 370, 530, 680, 840, 1000};
   static i16 grey_lv[] = {30,  70,  100, 140, 180, 220, 260, 300,
@@ -185,6 +190,12 @@ i32 ui_char() {
   return _char;
 }
 
+bool ui_take_char(i32 key) {
+  if (_char != key) return false;
+  _char = ERR;
+  return true;
+}
+
 /* -- Helpers --------------------------------------------------------------- */
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap) {
@@ -193,15 +204,25 @@ void ui_textbuf_init(ui_textbuf *buf, usize cap) {
   buf->len = 0;
 }
 
+void ui_numbuf_init(ui_numbuf *buf, i64 min, i64 max, i64 step) {
+  assert(min <= max);
+  *buf = (ui_numbuf){
+    .min = min,
+    .max = max,
+    .step = step,
+    .val = max(min(0, max), min),
+  };
+}
+
 ui_tabindex ui_tabindex_create(u16 n_items) {
   ui_tabindex ti = {.idx = 0, .n_items = n_items};
   return ti;
 }
 
 void ui_tabindex_update(ui_tabindex *ti) {
-  if (_char == '\t') {
+  if (ui_take_char('\t')) {
     ui_tabindex_next(ti);
-  } else if (_char == KEY_BTAB) {
+  } else if (ui_take_char(KEY_BTAB)) {
     ui_tabindex_prev(ti);
   }
 }
@@ -315,18 +336,19 @@ void ui_frame_end() {
   _frame = container;
 }
 
-void ui_window(rect r, const char *title) {
-  ui_frame_begin(r, UI_FRAME_BORDER, (vec2i){2, 1});
+void ui_window(rect r, const char *title, vec2i padding) {
+  ui_frame_begin(r, UI_FRAME_BORDER, padding);
 
   ui_anchor_next(UI_START, UI_START);
-  rect titlebar = _align_default((rect){-3, -2, r.w + 6, 1});
+  rect titlebar =
+    _align_default((rect){1 - padding.x, -1 - padding.y, r.w + 6, 1});
 
   if (title) {
-    mvaddstr(titlebar.y, titlebar.x + 1, "┐");
-    mvaddstr(titlebar.y, titlebar.x + 2 + strlen(title), "┌");
+    mvaddstr(titlebar.y, titlebar.x, "┐");
+    mvaddstr(titlebar.y, titlebar.x + 1 + strlen(title), "┌");
 
     attr_set(A_BOLD, COLOR_WIN_TITLE, NULL);
-    move(titlebar.y, titlebar.x + 2);
+    move(titlebar.y, titlebar.x + 1);
     printw("%s", title);
   }
 }
@@ -402,8 +424,38 @@ bool ui_button(rect r, const char *label, bool active) {
   if (len < r.w) r.x += (r.w - len) / 2;
   mvaddnstr(r.y, r.x, label, r.w);
 
-  if (active && (_char == '\n' || _char == '\r')) {
-    _char = ERR; // Consume return
+  if (active && (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' ')))
+    return true;
+
+  return false;
+}
+
+/* -- Checkbox -------------------------------------------------------------- */
+
+bool ui_checkbox(rect r, const char *label, bool *checked, bool active) {
+  r.h = 1;
+  r = _align_default(r);
+
+  i32 pair = active ? COLOR_HIGHLIGHT : COLOR_DIM;
+  attr_set(A_NORMAL, 0, &pair);
+  mvaddch(r.y, r.x, '[');
+  mvaddch(r.y, r.x + 2, ']');
+
+  if (checked && *checked) {
+    i32 pair = active ? COLOR_HIGHLIGHT : COLOR_WIN_TITLE;
+    attr_set(A_BOLD, 0, &pair);
+    mvaddstr(r.y, r.x + 1, "✔");
+  }
+
+  pair = active ? COLOR_HIGHLIGHT : COLOR_DEFAULT;
+  attr_set(A_NORMAL, 0, &pair);
+  r.x += 3;
+  mvaddnstr(r.y, r.x, label, r.w);
+
+  if (
+    active && (ui_take_char('\n') || ui_take_char('\r') || ui_take_char(' '))
+  ) {
+    if (checked) *checked = !(*checked);
     return true;
   }
 
@@ -441,14 +493,13 @@ static bool _ui_textinput_impl(
   }
 
   if (active) {
-    if (_char == '\n' || _char == '\r') {
+    if (ui_take_char('\n') || ui_take_char('\r')) {
       ret = true;
-      _char = ERR; // Consume return
-    } else if (_char == KEY_LEFT) {
+    } else if (ui_take_char(KEY_LEFT)) {
       if (buf->cur > 0) buf->cur--;
-    } else if (_char == KEY_RIGHT) {
+    } else if (ui_take_char(KEY_RIGHT)) {
       if (buf->cur < buf->len) buf->cur++;
-    } else if (_char == KEY_BACKSPACE) {
+    } else if (ui_take_char(KEY_BACKSPACE)) {
       if (buf->cur > 0) {
         char *at_cur = buf->buf + buf->cur;
         usize len = buf->len - buf->cur + 1;
@@ -457,13 +508,14 @@ static bool _ui_textinput_impl(
         buf->len--;
       }
     } else if (isprint(_char)) {
-      if (buf->len < buf->cap) {
+      i32 key = _char;
+      if (ui_take_char(key) && buf->len < buf->cap) {
         if (buf->cur < buf->len) {
           char *at_cur = buf->buf + buf->cur;
           usize len = buf->len - buf->cur;
           memmove(at_cur + 1, at_cur, len);
         }
-        buf->buf[buf->cur++] = _char;
+        buf->buf[buf->cur++] = (char) key;
         buf->buf[++buf->len] = 0;
       }
     }
@@ -474,7 +526,6 @@ static bool _ui_textinput_impl(
     mvaddch(r.y + 1, r.x + 1 + buf->cur, cur_char == 0 ? ' ' : cur_char);
   }
 
-
   return ret;
 }
 
@@ -484,6 +535,49 @@ bool ui_textinput(rect r, const char *label, ui_textbuf *buf, bool active) {
 
 bool ui_maskedinput(rect r, const char *label, ui_textbuf *buf, bool active) {
   return _ui_textinput_impl(r, label, buf, active, '*');
+}
+
+
+/* -- Numeric Input --------------------------------------------------------- */
+
+bool ui_numinput(rect r, const char *label, ui_numbuf *buf, bool active) {
+  r.h = 3;
+  r = _align_default(r);
+
+  bool ret = false;
+  i32 border_pair = active ? COLOR_HIGHLIGHT : COLOR_DIM;
+
+  attr_set(A_NORMAL, border_pair, NULL);
+  _rect(r);
+
+  if (label) {
+    move(r.y, r.x);
+    printw("%s ", label);
+  }
+
+  char value[32];
+  i32 len = snprintf(value, sizeof value, "%ld", buf->val);
+  if (len > r.w - 2) len = r.w - 2;
+
+  attr_set(A_NORMAL, COLOR_DEFAULT, NULL);
+  move(r.y + 1, r.x + 1 + max(0, (r.w - 2 - len) / 2));
+  printw("%s", value);
+
+  if (active) {
+    attr_set(A_NORMAL, border_pair, NULL);
+    mvaddwstr(r.y + 1, r.x + 1, ARROW_LEFT);
+    mvaddwstr(r.y + 1, r.x + r.w - 2, ARROW_RIGHT);
+
+    if (ui_take_char('-') || ui_take_char(KEY_LEFT)) {
+      i64 next = buf->val - buf->step;
+      if (buf->val >= next && next >= buf->min) buf->val = next;
+    } else if (ui_take_char('+') || ui_take_char(KEY_RIGHT)) {
+      i64 next = buf->val + buf->step;
+      if (buf->val <= next && next <= buf->max) buf->val = next;
+    }
+  }
+
+  return ret;
 }
 
 /* -- Histogram ------------------------------------------------------------- */

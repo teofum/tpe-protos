@@ -6,8 +6,8 @@
 #include <server/admin_request.h>
 #include <server/admin_response.h>
 #include <server/config.h>
-#include <server/dyn_array.h>
 #include <server/init.h>
+#include <shared/dyn_array.h>
 #include <shared/mem.h>
 #include <shared/netutils.h>
 #include <shared/time_utils.h>
