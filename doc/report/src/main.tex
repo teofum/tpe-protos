@@ -97,17 +97,15 @@ El formato actual no tiene un campo de versión ni bytes reservados en sus encab
 
 \subsection{Servidor de monitoreo (Admin)}
 
-El servidor de monitoreo comparte el selector y el hilo principal con SOCKS5, pero escucha en otro puerto TCP. Cada conexión aceptada crea una sesión propia, con buffers de entrada y salida y una máquina de estados. Los sockets son no bloqueantes: la sesión conserva los bytes de un mensaje incompleto hasta poder procesarlo, y envía las respuestas en varias escrituras si hace falta.
+El servidor de monitoreo escucha en un puerto TCP propio, pero comparte el selector con SOCKS5. Cada conexión tiene sus buffers y una máquina de estados. Primero comprueba las credenciales y exige al menos el rol \texttt{MONITOR}; después acepta varios pedidos por la misma conexión. Los sockets son no bloqueantes, así que puede completar mensajes recibidos por partes y enviar respuestas en varias escrituras. El rol vigente se comprueba en cada pedido.
 
-El plazo para autenticarse empieza al aceptar la conexión. En \texttt{HANDSHAKE}, el servidor lee el saludo, comprueba las credenciales contra el almacén de usuarios y exige al menos el rol \texttt{MONITOR}. \texttt{HANDSHAKE\_REPLY} envía el resultado antes de cerrar una sesión rechazada o pasar a \texttt{REQUEST}. Si se agota el plazo durante el saludo, la conexión se cierra sin respuesta. Una vez autenticado, el servidor permite que el cliente mantenga la conexión abierta entre consultas sin un timeout de inactividad.
-
-En \texttt{REQUEST} se reconstruyen \texttt{METHOD}, \texttt{DLEN} y \texttt{DATA}, aun cuando lleguen en distintas lecturas. El servidor comprueba el rol vigente del usuario para cada método; así, un cambio de permisos también afecta a una conexión que ya estaba abierta. Las consultas de estadísticas y sesiones, los cambios de configuración y la gestión de usuarios se resuelven en el hilo del selector. Por ejemplo, \texttt{LIST SESSION} recorre las sesiones SOCKS5 activas y \texttt{KILL SESSION} termina la indicada por su ID. Para aplicar varios cambios de configuración, se prepara una copia y se valida completa antes de reemplazar la configuración vigente.
-
-La consulta \texttt{LOGS} puede requerir lectura del archivo, por lo que se ejecuta en un hilo auxiliar. Antes de iniciarlo, el hilo principal valida los filtros y le entrega una copia de la consulta, la ruta del registro y el rol necesario para decidir si puede incluir credenciales POP3. El trabajador lee el archivo con un descriptor propio, arma la página de respuesta y notifica al selector cuando termina. Así, la lectura del registro no detiene la atención de las otras conexiones.
-
-En \texttt{RESPONSE}, el servidor envía la respuesta y vuelve a \texttt{REQUEST}; los bytes de un pedido siguiente que ya hayan llegado quedan en el buffer para esa vuelta. Un método desconocido, permisos insuficientes o datos inválidos producen una respuesta de error y permiten continuar. Si \texttt{DLEN} supera 1 MiB, se cierra la conexión sin intentar leer ese cuerpo ni responder. Si el procesamiento de un método devuelve \texttt{SERVFAIL}, se envía ese estado y se cierra después de la respuesta. Al terminar una sesión, se desregistra su socket del selector y se liberan sus buffers de entrada y salida.
+Las consultas de métricas y sesiones, la gestión de usuarios y los cambios de configuración se resuelven en el hilo principal. Para \texttt{LOGS} se usa un hilo auxiliar que lee el archivo con su propio descriptor, sin detener al selector. Los cambios de configuración por lote se validan antes de aplicarse. Un pedido inválido recibe una respuesta de error y la conexión queda disponible para el siguiente.
 
 \subsection{Cliente de monitoreo (Admin)}
+
+El cliente es una aplicación de terminal basada en \texttt{ncurses}. Por defecto se conecta a \texttt{127.0.0.1:1081}, aunque permite cambiar la dirección y el puerto por línea de comandos. Pide usuario y contraseña y usa una conexión TCP no bloqueante para enviar pedidos y reconstruir las respuestas, incluso cuando llegan por partes.
+
+Después de autenticarse, muestra un tablero con sesiones, bytes transferidos, resultados SOCKS5 y un gráfico del tráfico; las métricas se actualizan cada segundo por defecto. Desde la interfaz también se pueden consultar logs con filtros, recorrer las sesiones por páginas y listar usuarios. El rol \texttt{ADMIN} habilita la gestión de usuarios y la edición de la configuración, que se envía en un lote.
 
 \section{Problemas encontrados}
 
