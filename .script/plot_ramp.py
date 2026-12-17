@@ -78,7 +78,7 @@ def status_columns(rows):
     return used
 
 
-def plot_status_deltas(rows, out_path, bin_ms=5000):
+def plot_status_deltas(rows, out_path, bin_ms=10000):
     rows = [r for r in rows if int(r["interval_ms"]) > 0]
     if not rows:
         raise SystemExit("no samples with positive interval")
@@ -120,6 +120,37 @@ def plot_status_deltas(rows, out_path, bin_ms=5000):
     ax.set_title(
         f"Ramp: session status deltas vs time ({bin_ms // 1000}s bins)"
     )
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="upper left")
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+
+
+def plot_load_vs_time(rows, out_path):
+    rows = [r for r in rows if int(r["interval_ms"]) > 0]
+    rows.sort(key=lambda r: int(r["elapsed_ms"]))
+    t = [int(r["elapsed_ms"]) / 1000.0 for r in rows]
+    target = [int(r["target_ramp_sessions"]) for r in rows]
+    current = [int(r["current_sessions"]) for r in rows]
+
+    fig, ax = plt.subplots(figsize=(11, 6), constrained_layout=True)
+    ax.plot(
+        t,
+        target,
+        color="#1f77b4",
+        linewidth=1.5,
+        label="target ramp sessions",
+    )
+    ax.plot(
+        t,
+        current,
+        color="#ff7f0e",
+        linewidth=1.4,
+        label="server current sessions",
+    )
+    ax.set_xlabel("Elapsed time (s)")
+    ax.set_ylabel("Sessions")
+    ax.set_title("Ramp: target and server current sessions vs time")
     ax.grid(True, alpha=0.3)
     ax.legend(loc="upper left")
     fig.savefig(out_path, dpi=150)
@@ -232,14 +263,17 @@ def main():
     p2 = os.path.join(out_dir, "status_deltas_vs_time.png")
     p3 = os.path.join(out_dir, "throughput_vs_load.png")
     p4 = os.path.join(out_dir, "session_throughput_vs_active_attempts.png")
+    p5 = os.path.join(out_dir, "load_vs_time.png")
     plot_attempts_vs_sessions(rows, p1)
     plot_status_deltas(rows, p2)
     plot_throughput(rows, p3)
     plot_session_throughput(rows, p4)
+    plot_load_vs_time(rows, p5)
     print(p1)
     print(p2)
     print(p3)
     print(p4)
+    print(p5)
 
 
 if __name__ == "__main__":
