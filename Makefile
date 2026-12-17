@@ -79,13 +79,7 @@ $(CLIENT): $(CLIENT_OBJECTS) $(SHARED_OBJECTS) | $(OUT_DIR)
 $(TEST_DIR)/buffer_test: $(SRC_DIR)/shared/test/buffer_test.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
-$(TEST_DIR)/netutils_test: $(SRC_DIR)/shared/test/netutils_test.c $(SRC_DIR)/shared/netutils.c $(SRC_DIR)/shared/buffer.c $(SRC_DIR)/shared/mem.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
-
-$(TEST_DIR)/parser_test: $(SRC_DIR)/shared/test/parser_test.c $(SRC_DIR)/shared/parser.c | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
-
-$(TEST_DIR)/parser_utils_test: $(SRC_DIR)/shared/test/parser_utils_test.c $(SRC_DIR)/shared/parser_utils.c $(SRC_DIR)/shared/parser.c | $(TEST_DIR)
+$(TEST_DIR)/netutils_test: $(SRC_DIR)/shared/test/netutils_test.c $(SRC_DIR)/shared/netutils.c | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $^ $(CHECK_LIBS) -o $@
 
 $(TEST_DIR)/selector_test: $(SRC_DIR)/shared/test/selector_test.c | $(TEST_DIR)
@@ -146,9 +140,6 @@ SERVER_TEST_DEPS = $(filter-out $(SRC_DIR)/server/main.c,$(SERVER_SOURCES))
 
 # Listener integration tests exercise the server through its public API.
 $(TEST_DIR)/server_config_test: $(SRC_DIR)/server/test/server_config_test.c $(CONFIG_TEST_HEADERS) $(SERVER_TEST_DEPS) $(SERVER_HEADERS) $(SHARED_SOURCES) | $(TEST_DIR)
-	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SERVER_TEST_DEPS) $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
-
-$(TEST_DIR)/session_config_test: $(SRC_DIR)/server/test/session_config_test.c $(CONFIG_TEST_HEADERS) $(SERVER_TEST_DEPS) $(SERVER_HEADERS) $(SHARED_SOURCES) | $(TEST_DIR)
 	$(GCC) $(GCCFLAGS) -I$(SRC_DIR) $< $(SERVER_TEST_DEPS) $(SHARED_SOURCES) $(CHECK_LIBS) -o $@
 
 # Metrics tests exercise the production store through its public snapshot API.

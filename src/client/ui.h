@@ -29,7 +29,7 @@
 
 #define COLOR_DEFAULT GREY(20)
 #define COLOR_DIM GREY(14)
-#define COLOR_HIGHLIGHT RGB(5, 2, 2)
+#define COLOR_HIGHLIGHT RGB(2, 4, 3)
 
 #define COLOR_WIN_BORDER GREY(10)
 #define COLOR_WIN_TITLE WHITE
@@ -80,8 +80,11 @@ void ui_end();      // End a frame. Call once per frame after any UI calls.
 void ui_update_input(); // Update input system, usually called after `ui_begin`.
 i32 ui_char();
 bool ui_take_char(i32 key); // If input is key return true and consume it
+void ui_disabled(bool disabled);
+void ui_end_disabled();
 
 void ui_textbuf_init(ui_textbuf *buf, usize cap);
+void ui_textbuf_clear(ui_textbuf *buf);
 void ui_numbuf_init(ui_numbuf *buf, i64 min, i64 max, i64 step);
 
 ui_tabindex ui_tabindex_create(u16 n_items);
@@ -116,7 +119,7 @@ void ui_window(rect r, const char *title, vec2i padding);
 
 void ui_text(rect r, const char *fmt, ...);
 void ui_text_a(rect r, i32 attr, const char *fmt, ...);
-void ui_text_wrap(rect r, const char *fmt, ...);
+u16 ui_text_wrap(rect r, const char *fmt, ...);
 
 bool ui_button(rect r, const char *label, bool active);
 
@@ -135,5 +138,7 @@ void ui_histogram(
 );
 
 void ui_progress(rect r, u64 val, u64 max);
+
+void ui_spinner(rect r);
 
 #endif

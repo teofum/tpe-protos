@@ -1,5 +1,11 @@
 #include "socks_types.h"
 
+const char *socks_address_type_name[] = {
+  [S5ADDR_IPV4] = "ipv4",
+  [S5ADDR_DNAME] = "domain",
+  [S5ADDR_IPV6] = "ipv6",
+};
+
 const char *socks_status_name[N_SOCKS_STATUSES] = {
   [S5R_SUCCESS] = "success",
   [S5R_SERVFAIL] = "server failure",

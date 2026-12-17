@@ -23,5 +23,6 @@ typedef enum {
 } socks_status;
 
 extern const char *socks_status_name[N_SOCKS_STATUSES];
+extern const char *socks_address_type_name[];
 
 #endif

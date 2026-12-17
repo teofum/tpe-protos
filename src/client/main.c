@@ -6,6 +6,7 @@
 
 #include <curses.h>
 
+#include <client/args.h>
 #include <client/client.h>
 #include <client/client_ui.h>
 #include <client/request.h>
@@ -18,20 +19,36 @@
 #include <shared/timer.h>
 #include <shared/types.h>
 
-int main(int argc, char *const *argv) {
+int main(int argc, char **argv) {
+  const char *address = NULL;
+  u16 port = 0;
+  client_parse_args(argc, argv, &address, &port);
+
   client *cli = cl_init();
-  cs_client *cs = cs_init();
+  if (!cli) return 1;
+  cl_set_server(cli, address, port);
+
+  cs_client *cs = cs_init(cli);
   ui_init();
 
-  bool connected = false;
+  client_state prev_state = cl_state(cli);
+  i32 ret = 0;
   while (!cs->exit_requested) {
-    cl_select(cli);
-
-    // On successful connection, reset the client state
-    if (!connected && cl_state(cli) == CS_READY) {
-      cs_reset(cs);
-      connected = true;
+    if (!cl_select(cli)) {
+      const char *cli_error = cl_error(cli);
+      fprintf(stderr, "client: %s\n", cli_error ? cli_error : "selector error");
+      cl_clear_error(cli);
+      ret = 1;
+      break;
     }
+
+    client_state state = cl_state(cli);
+    if (prev_state == CS_READY && state != CS_READY) {
+      cs_reset(cs, cli);
+    } else if (prev_state != CS_READY && state == CS_READY) {
+      cs_on_ready(cli, cs);
+    }
+    prev_state = state;
 
     const char *cli_error = cl_error(cli);
     if (!cs->error && cli_error) {
@@ -41,9 +58,11 @@ int main(int argc, char *const *argv) {
 
     bool stats_due = timer_update(&cs->stats.timer);
     if (cl_state(cli) == CS_READY && stats_due) req_stats(cli);
-    req_logs_live_tick(cli, cs);
+    req_logs_live_tick(cli, cs, cs_logs_pmax());
 
-    res_handle_responses(cli, cs);
+    if (!res_handle_responses(cli, cs) && !cs->error) {
+      cs->error = strdup("Response handling failed");
+    }
 
     cui_main(cli, cs);
   }
@@ -52,5 +71,5 @@ int main(int argc, char *const *argv) {
   cs_destroy(cs);
   cl_shutdown(cli);
 
-  return 0;
+  return ret;
 }

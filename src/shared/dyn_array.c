@@ -34,6 +34,7 @@ void _da_base_manage(_da_base *da, _da_base_destructor d) {
 void _da_base_free(_da_base *da) {
   _da_base_clear(da);
   if (da->dealloc) da->dealloc(da->data);
+  memset(da, 0, sizeof *da);
 }
 
 void _da_base_push(_da_base *da, void *v) {

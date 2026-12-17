@@ -95,24 +95,30 @@ typedef bool (*response_handler)(client_response *, client *, cs_client *);
 /* -- Response handlers ----------------------------------------------------- */
 
 static bool _handle_stats(client_response *res, client *cli, cs_client *cs) {
-  bool dlen_valid = res->dlen == (5 + N_SOCKS_STATUSES + 3) * sizeof(u64);
+  bool dlen_valid = res->dlen == ADMIN_STATS_WIRE_SIZE;
   if (!dlen_valid) return false; // TODO maybe handle error
 
   cs_stats_data new_data = {0};
   u64 *res_u64 = (u64 *) res->data;
 
   // Deserialize
-  new_data.total_sessions = ntohll(res_u64[0]);
-  new_data.current_sessions = ntohll(res_u64[1]);
-  new_data.max_sessions = ntohll(res_u64[2]);
-  new_data.relayed_bytes_c2r = ntohll(res_u64[3]);
-  new_data.relayed_bytes_r2c = ntohll(res_u64[4]);
+  new_data.total_sessions = ntohll(res_u64[ADMIN_STATS_TOTAL_SESSIONS]);
+  new_data.current_sessions = ntohll(res_u64[ADMIN_STATS_CURRENT_SESSIONS]);
+  new_data.max_sessions = ntohll(res_u64[ADMIN_STATS_MAX_SESSIONS]);
+  new_data.relayed_bytes_c2r =
+    ntohll(res_u64[ADMIN_STATS_RELAYED_BYTES_C2R]);
+  new_data.relayed_bytes_r2c =
+    ntohll(res_u64[ADMIN_STATS_RELAYED_BYTES_R2C]);
   for_range(i, 0, N_SOCKS_STATUSES) {
-    new_data.replies_by_status[i] = ntohll(res_u64[5 + i]);
+    new_data.replies_by_status[i] =
+      ntohll(res_u64[ADMIN_STATS_REPLIES + i]);
   }
-  new_data.aborted_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 0]);
-  new_data.no_method_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 1]);
-  new_data.auth_fail_sessions = ntohll(res_u64[5 + N_SOCKS_STATUSES + 2]);
+  new_data.aborted_sessions =
+    ntohll(res_u64[ADMIN_STATS_ABORTED_SESSIONS]);
+  new_data.no_method_sessions =
+    ntohll(res_u64[ADMIN_STATS_NO_METHOD_SESSIONS]);
+  new_data.auth_fail_sessions =
+    ntohll(res_u64[ADMIN_STATS_AUTH_FAIL_SESSIONS]);
 
   // Calculate deltas for history
   cs_stats_data *prev_data = &cs->stats.data;
@@ -663,9 +669,13 @@ static bool _parse_log_record(
   }
 }
 
-static void
-_apply_logs_page(cs_logs *logs, const cs_log_record *records, usize count) {
-  switch (logs->fill_mode) {
+static void _apply_logs_page(
+  cs_logs *logs,
+  cs_logs_fill_mode fill_mode,
+  const cs_log_record *records,
+  usize count
+) {
+  switch (fill_mode) {
   case CS_LOGS_FILL_REPLACE:
     logs->n_records = min(count, (usize) LOGS_MAX);
     for (usize i = 0; i < logs->n_records; i++) {
@@ -701,10 +711,26 @@ _apply_logs_page(cs_logs *logs, const cs_log_record *records, usize count) {
   }
 }
 
+static cs_logs *_pending_logs(cs_client *cs) {
+  switch (cs->logs_pending) {
+  case CS_LOGS_CTX_LIVE:
+    return &cs->live_logs;
+  case CS_LOGS_CTX_QUERY:
+    return &cs->query_logs;
+  default:
+    return NULL;
+  }
+}
+
 static bool _handle_logs(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  cs_logs *logs = &cs->logs;
+  cs_logs *logs = _pending_logs(cs);
+  if (!logs) return false;
+
+  cs_logs_fill_mode fill_mode = cs->logs_pending_fill_mode;
+  u32 pending_generation = cs->logs_pending_generation;
   logs->poll_pending = false;
+  cs->logs_pending = CS_LOGS_CTX_NONE;
 
   if (!res->data || res->dlen < LOGS_RESPONSE_HEADER_SIZE) return false;
   log_wire_reader r = {.p = res->data, .end = res->data + res->dlen};
@@ -729,7 +755,10 @@ static bool _handle_logs(client_response *res, client *cli, cs_client *cs) {
   }
   if (r.p != r.end) return false;
 
-  _apply_logs_page(logs, parsed, parsed_count);
+  if (pending_generation != logs->generation) return true;
+
+  logs->fill_mode = fill_mode;
+  _apply_logs_page(logs, fill_mode, parsed, parsed_count);
   logs->cursor = next_cursor;
   logs->reached_end = end_flag == 1;
   logs->loaded = true;
@@ -757,10 +786,16 @@ static response_handler _dispatch[256] = {
 
 void _handle_error_response(client_response *res, client *cli, cs_client *cs) {
   (void) cli;
-  if (res->method == AM_LOGS) cs->logs.poll_pending = false;
+  if (res->method == AM_LOGS) {
+    cs_logs *logs = _pending_logs(cs);
+    if (logs) logs->poll_pending = false;
+    cs->logs_pending = CS_LOGS_CTX_NONE;
+  }
   const char *status_name = res->status <= AR_BAD_REQUEST
                               ? admin_status_name[res->status]
                               : "unknown status";
+  if (cs->error) free(cs->error);
+  cs->error = NULL;
   assert(
     asprintf(&cs->error, "Error response from server: %s", status_name) != -1
   );
@@ -780,6 +815,7 @@ bool res_handle_responses(client *cli, cs_client *cs) {
 
     response_handler handler = _dispatch[res.method];
     if (!handler) {
+      if (cs->error) free(cs->error);
       cs->error = strdup("Unhandled response from server");
       if (res.data) free(res.data);
       memset(&res, 0, sizeof(client_response));
@@ -789,7 +825,10 @@ bool res_handle_responses(client *cli, cs_client *cs) {
 
     if (res.data) free(res.data);
     memset(&res, 0, sizeof(client_response));
-    if (!ret) return false;
+    if (!ret) {
+      if (!cs->error) cs->error = safe_strdup("Malformed response from server");
+      return false;
+    }
   }
 
   return true;

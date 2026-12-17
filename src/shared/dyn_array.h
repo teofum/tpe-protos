@@ -81,9 +81,9 @@ typedef struct {
 
 #define da_cap(da) _da_base_cap(&(da)->_da)
 
-#define da_pop(da, i) da_remove_unordered(da, da_size(da) - 1)
+#define da_pop(da) da_remove_unordered(da, da_size(da) - 1)
 
-#define da_peek(da, i) da_get(da, da_size(da) - 1)
+#define da_peek(da) da_get(da, da_size(da) - 1)
 
 #define for_each(it_name, da)                                                  \
   for (EL_PTR(da) it_name = da_get(da, 0); it_name != NULL;                    \

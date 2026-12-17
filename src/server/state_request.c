@@ -144,9 +144,13 @@ static bp_result _parse(buffer *input_buf, sd_request *sd) {
   case READ_CMD: {
     u8 cmd;
     res = bp_read_u8(input_buf, &cmd);
-    sd->cmd = cmd;
     if (res == BP_NEED_MORE) return res;
-    sd->state = res == BP_OK ? _cmd_next_state(sd) : ERROR;
+    if (res == BP_OK) {
+      sd->cmd = cmd;
+      sd->state = _cmd_next_state(sd);
+    } else {
+      sd->state = ERROR;
+    }
     break;
   }
   case READ_RSV: {
@@ -163,9 +167,13 @@ static bp_result _parse(buffer *input_buf, sd_request *sd) {
   case READ_ATYP: {
     u8 address_type;
     res = bp_read_u8(input_buf, &address_type);
-    sd->address_type = address_type;
     if (res == BP_NEED_MORE) return res;
-    sd->state = res == BP_OK ? _atype_next_state(sd) : ERROR;
+    if (res == BP_OK) {
+      sd->address_type = address_type;
+      sd->state = _atype_next_state(sd);
+    } else {
+      sd->state = ERROR;
+    }
     break;
   }
   case READ_ADDR_LEN: {

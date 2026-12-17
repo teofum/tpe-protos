@@ -1,6 +1,5 @@
 # All default settings. See doc/configuration.md for the format and APIs.
-# This file is not loaded automatically by the current executable.
-# The startup integration must supply its path in options.file_path.
+# Load with -f/--config; without a file the built-in defaults are used.
 
 # Listening endpoints: numeric IPv4/IPv6 addresses, without IPv6 brackets.
 # These settings become startup-only after config_finish_startup().
@@ -19,7 +18,7 @@ handshake_timeout_seconds=30
 connect_timeout_seconds=30
 relay_timeout_seconds=120
 
-# Access-log settings. The logging service is not connected yet.
+# Access-log settings.
 log_enabled=true
 log_path=access.log
 

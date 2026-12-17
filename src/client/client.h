@@ -35,6 +35,8 @@ client *cl_init();
 void cl_shutdown(client *cli);
 bool cl_select(client *cli);
 
+void cl_set_server(client *cli, const char *address, u16 port);
+
 bool cl_connect(client *cli, const char *uname, const char *passwd);
 void cl_disconnect(client *cli);
 
@@ -46,6 +48,7 @@ bool cl_push_request(client *cli, client_request *req);
 bool cl_pop_response(client *cli, client_response *out_res);
 
 auth_role cl_get_role(client *cli);
+const char *cl_get_username(client *cli);
 client_state cl_state(client *cli);
 const char *cl_error(client *cli);
 

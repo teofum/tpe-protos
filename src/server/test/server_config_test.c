@@ -153,8 +153,7 @@ static int _try_connect(int family, const char *ip, u16 port) {
 }
 
 static void _connect_client(int family, const char *ip, u16 port) {
-  // Connecting checks the live kernel listener without advancing this branch's
-  // still-incomplete SOCKS request/relay state machine.
+  // Connecting checks that the live kernel listener is accepting connections.
   client_fd = _try_connect(family, ip, port);
   ck_assert_int_ge(client_fd, 0);
 }
