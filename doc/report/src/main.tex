@@ -7,6 +7,508 @@
 \tableofcontents
 \pagebreak
 
-aca va el informe
+\section{Descripción del trabajo}
+
+La aplicación principal desarrollada es un servidor proxy SOCKS5 que implementa el protocolo descrito en RFC 1928 y la autenticación por usuario y contraseña de RFC 1929. Las conexiones se atienden con \textit{sockets} no bloqueantes en un único hilo de eventos, usando la librería \texttt{selector} provista por la cátedra y extendida para este trabajo. La resolución DNS y las consultas al archivo de registros se hacen en hilos auxiliares para no detener ese ciclo de eventos.
+
+Una vez establecida la conexión con el destino, el servidor reenvía datos en ambos sentidos. Al recibir \texttt{EOF} de uno de los extremos, termina de enviar los datos que quedaron en el \textit{buffer} antes de cerrar ese sentido de la comunicación. La sesión termina cuando se cerraron ambos sentidos, o antes si ocurre un error, vence un timeout o un administrador la finaliza. El servidor también registra accesos y lleva contadores de sesiones y bytes transferidos. Esos datos se pueden consultar a través del servicio de monitoreo, al que se conecta el cliente desarrollado para el trabajo mediante un protocolo propio.
+
+\subsection{Servidor SOCKS5}
+
+El servidor SOCKS5 maneja \textbf{sesiones}. Una sesión corresponde a una conexión TCP: el servidor expone un \textit{socket} pasivo para aceptar nuevas conexiones, y cada nueva conexión crea una sesión. Cada sesión tiene como coordinador central una máquina de estados o autómata finito (FSM), cuyos estados implementan la negociación, la autenticación, el pedido y el reenvío de datos. Algunas etapas se separan en estados de lectura y de respuesta.
+
+Los estados que necesitan información propia la guardan en una estructura dentro de la sesión. Cada uno define funciones para los eventos que le interesan, como la disponibilidad de lectura o escritura. La sesión conserva los datos que deben sobrevivir a las transiciones: los \textit{sockets} del cliente y del destino, los \textit{buffers}, el resultado del pedido y la información usada por el monitoreo.
+
+\subsubsection{Etapas del servidor}
+
+\begin{description}
+  \item[Negociación] En \texttt{HELLO}, el servidor lee la versión SOCKS, la cantidad de métodos y los métodos de autenticación ofrecidos. Si el saludo está mal formado o la versión es incorrecta, cierra la conexión sin responder. En \texttt{HELLO\_REPLY} anuncia \texttt{0x02}, el único método que admite, para usuario y contraseña. Si el cliente no lo ofreció, responde \texttt{0xFF} y cierra después de enviar la respuesta.
+  \item[Autenticación] En \texttt{AUTH}, lee las credenciales según RFC 1929 y las compara con los usuarios configurados. Un mensaje mal formado cierra la conexión sin respuesta. \texttt{AUTH\_REPLY} envía el resultado y registra el intento: si las credenciales son válidas pasa a \texttt{REQUEST}; si no, cierra después de responder.
+  \item[Pedido] En \texttt{REQUEST}, lee el comando, la dirección y el puerto solicitados. Solo se admite \texttt{CONNECT} con destinos IPv4, IPv6 o nombres de dominio. Los pedidos que pueden rechazarse con un código SOCKS5 pasan a \texttt{SOCKS\_REPLY}; si un error impide construir la respuesta, se cierra la sesión. Un dominio lleva a \texttt{RESOLVE} y una dirección IP, directamente a \texttt{CONNECT}.
+  \item[Resolución y conexión] En \texttt{RESOLVE}, un hilo auxiliar llama a \texttt{getaddrinfo} y deja el resultado en un trabajo asociado a la sesión. Después despierta al selector; el hilo principal revisa las sesiones que siguen en ese estado. Así evita entregar el resultado a otra sesión que haya reutilizado el mismo descriptor. Si obtuvo direcciones pasa a \texttt{CONNECT}; si falló la resolución o venció el timeout, prepara una respuesta de error. \texttt{CONNECT} intenta la conexión TCP sin bloquear y, si hay varias direcciones, prueba la siguiente cuando una falla o vence su timeout. Luego pasa a \texttt{SOCKS\_REPLY} con el resultado.
+  \item[Respuesta y reenvío] \texttt{SOCKS\_REPLY} envía el resultado del pedido y registra el intento de conexión. Si tuvo éxito pasa a \texttt{RELAY}; si no, cierra después de responder. En \texttt{RELAY}, el servidor reenvía datos con un \textit{buffer} por sentido y ajusta la lectura y escritura al espacio disponible. Cuando un extremo envía \texttt{EOF}, vacía los datos pendientes hacia el otro antes de propagar el cierre de escritura. Al terminar ambos sentidos pasa a \texttt{DONE}; también puede terminar por error o inactividad. En esta etapa se analiza el tráfico POP3 cuando corresponde.
+  \item[Cierre] \texttt{ERROR} y \texttt{DONE} son estados terminales. El primero cubre fallas que impiden continuar; al segundo se llega después de responder que no hay métodos de autenticación aceptables, rechazar credenciales o completar el reenvío. En ambos casos se cierran los sockets y se libera la sesión. Al destruirla se actualizan las métricas y se registra el motivo de cierre.
+\end{description}
+
+\subsection{Registro de accesos}
+
+Con el registro habilitado, el servidor agrega a un archivo binario los eventos de cada sesión. Todos los registros ocupan 1024 bytes, de modo que el registro $i$ se ubica con una cuenta y la búsqueda por fecha se resuelve con búsqueda binaria sobre los \textit{timestamps}. Cada registro lleva un encabezado común (tipo, corrida del servidor, sesión y hora) y un cuerpo según el tipo:
+
+\begin{description}
+  \item[\texttt{AUTH}] resultado de la autenticación, cliente y usuario.
+  \item[\texttt{CONNECT}] estado SOCKS, destino pedido (FQDN o IP antes de resolver) y dirección a la que se conectó.
+  \item[\texttt{CLOSE}] uno por sesión: motivo de cierre, último estado, bytes en cada sentido y duración.
+  \item[\texttt{POP3\_CRED}] usuario y contraseña capturados, uno por intento de login.
+\end{description}
+
+Con estos registros un administrador puede responder quién se conectó a qué sitio y cuándo. El par (corrida, número de sesión) distingue las sesiones registradas en un mismo archivo, incluso entre reinicios.
+
+Los registros se acumulan en memoria y se escriben en lote cuando el \textit{buffer} se llena o al terminar una vuelta del selector. La escritura se hace en el hilo principal. Si falla, el lote se conserva para reintentarlo; al recibir \texttt{SIGINT} o \texttt{SIGTERM}, el servidor intenta volcar lo pendiente antes de terminar.
+
+La consulta se hace con el método \texttt{LOGS} del protocolo de monitoreo, que filtra por rango de tiempo, tipo, usuario, corrida y sesión, y pagina con un cursor. La lectura corre fuera del hilo principal con un descriptor propio de solo lectura, sobre una foto de la cantidad de registros completos, por lo que no interfiere con la escritura. Cada registro viaja con su longitud, así un cliente puede saltear los tipos que no conoce.
+
+\subsection{Monitoreo de credenciales POP3}
+
+Cuando el destino pedido es el puerto 110 y los disectores están habilitados, el estado \texttt{RELAY} pasa los bytes que van del cliente al destino por un analizador de líneas que reconoce \texttt{USER} y \texttt{PASS}. El analizador conserva su estado entre lecturas, por lo que un comando partido en varios segmentos TCP se reconstruye igual. Cada par completo genera un registro \texttt{POP3\_CRED} si el registro está habilitado; el analizador se reinicia, de modo que también detecta reintentos en una misma conexión. Un segundo \texttt{USER} antes del \texttt{PASS} reemplaza al anterior.
+
+El tráfico se retransmite sin modificar. Los registros \texttt{POP3\_CRED} solo se entregan por \texttt{LOGS} a usuarios con rol \texttt{ADMIN}; un usuario \texttt{MONITOR} recibe el resto de los registros.
+
+\subsection{Protocolo de monitoreo y configuración}
+
+El servidor de monitoreo escucha en un puerto TCP separado del proxy SOCKS5. Para comunicarse con él definimos un protocolo binario de pedidos y respuestas. El cliente inicia la conexión y envía sus credenciales antes de poder hacer cualquier consulta. TCP garantiza que los bytes lleguen en orden, pero no marca dónde termina un mensaje y empieza el siguiente: esos límites los indican los campos de longitud del protocolo.
+
+El intercambio tiene cuatro formatos de mensaje. En la tabla, los números entre corchetes indican tamaños en bytes; cuando aparece el nombre de un campo entre corchetes, su tamaño está dado por el valor de ese campo.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}p{30mm}p{117mm}@{}}
+    \toprule
+    Mensaje & Campos, en orden \\
+    \midrule
+    Autenticación & \texttt{MAGIC[4] ULEN[1] UNAME[ULEN] PLEN[1] PASSWD[PLEN]} \\
+    Respuesta de autenticación & \texttt{MAGIC[4] STATUS[1] ROLE[1]} \\
+    Pedido & \texttt{METHOD[1] DLEN[4] DATA[DLEN]} \\
+    Respuesta & \texttt{METHOD[1] STATUS[1] DLEN[4] DATA[DLEN]} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Formato general de los mensajes del protocolo de monitoreo.}
+\end{table}
+
+\texttt{MAGIC} contiene las letras ASCII \texttt{ABFR}. \texttt{ULEN} y \texttt{PLEN} indican los tamaños del usuario y la contraseña, de 1 a 255 bytes, sin terminador ni codificación de caracteres fija. La implementación trata un byte nulo dentro de una credencial como fin de cadena: autentica solo la parte anterior o rechaza el campo si queda vacío. \texttt{DLEN} indica el tamaño de \texttt{DATA}; se rechazan pedidos mayores a 1 MiB. Los enteros de varios bytes viajan en orden de red. El receptor acumula los bytes hasta completar cada mensaje, aunque TCP lo entregue en varias lecturas.
+
+Al recibir el saludo, el servidor responde con \texttt{MAGIC}, el resultado y el rol. \texttt{STATUS} distingue éxito, credenciales inválidas, permisos insuficientes, mensaje mal formado y falla interna. El rol \texttt{USER} permite usar SOCKS5, pero el monitoreo exige \texttt{MONITOR} o \texttt{ADMIN}; este último también puede modificar la configuración y administrar usuarios y sesiones. Si rechaza el ingreso, el servidor responde y cierra. Si \texttt{MAGIC} es inválido, cierra sin responder.
+
+Una vez autenticado, el cliente puede enviar varios pedidos por la misma conexión. \texttt{METHOD} identifica la operación y se repite en la respuesta; los pedidos se asocian con sus respuestas por orden. \texttt{STATUS} distingue éxito, falla interna, permisos insuficientes, operación desconocida y datos inválidos. En general, los errores no llevan \texttt{DATA}. Las consultas de estadísticas, registros, usuarios y sesiones admiten el rol \texttt{MONITOR}; los cambios requieren \texttt{ADMIN}.
+
+\subsubsection{Operaciones del protocolo}
+
+\texttt{STATS} devuelve contadores de sesiones, bytes transferidos y resultados SOCKS5. \texttt{LOGS} consulta los registros de autenticación, conexión y cierre, además de las credenciales POP3 observadas. La consulta se pagina y admite filtros por tiempo, tipo, usuario, corrida y sesión. Solo \texttt{ADMIN} puede recibir registros de credenciales POP3.
+
+\texttt{GET CONFIG} y \texttt{SET CONFIG} leen o cambian una clave de configuración: tamaños de buffers, tiempos de espera, activación del registro y ruta del archivo. \texttt{GET CONFIG BATCH} obtiene todas las claves; \texttt{SET CONFIG BATCH} aplica varios cambios juntos, después de validarlos. Los cambios quedan en memoria y no se guardan automáticamente en el archivo de configuración.
+
+\texttt{LIST USERS} devuelve los usuarios y sus roles, sin contraseñas. \texttt{CREATE USER}, \texttt{PASSWD USER}, \texttt{GRANT USER} y \texttt{DELETE USER} permiten crearlos, cambiarles la contraseña o el rol y eliminarlos. No se puede cambiar el propio rol ni eliminarse. Los cambios afectan las próximas autenticaciones, pero no cierran las sesiones existentes.
+
+\texttt{LIST SESSION} devuelve por páginas las sesiones SOCKS5 activas, con su identificador, estado, cliente y destino. \texttt{KILL SESSION} termina una sesión por identificador; si ya no existe, también responde con éxito.
+
+La sesión del servidor pasa por los estados \texttt{HANDSHAKE}, \texttt{HANDSHAKE\_REPLY}, \texttt{REQUEST} y \texttt{RESPONSE}; \texttt{ERROR} y \texttt{DONE} llevan al cierre. Después de responder un pedido vuelve a \texttt{REQUEST}, por lo que no hace falta abrir una conexión nueva para cada consulta. Si el cliente cierra su lado de TCP, la sesión termina; no hay un comando de cierre propio del protocolo. También se cierra ante un mensaje cuyo largo no se puede aceptar, un error interno o un timeout durante la autenticación. Una vez autenticado, un pedido con datos inválidos, un método desconocido o permisos insuficientes recibe su código de error y permite seguir usando la conexión.
+
+El formato actual no tiene un campo de versión ni bytes reservados en sus encabezados generales: \texttt{MAGIC} identifica este formato, pero por sí solo no permite negociar uno nuevo. Los registros de \texttt{LIST SESSION} sí tienen un campo \texttt{RSV} de relleno, que se envía en cero hasta completar sus 800 bytes. Por último, el protocolo no cifra el tráfico: tanto la contraseña del handshake como las contraseñas enviadas por los métodos de administración viajan en claro. Por defecto el puerto de monitoreo escucha en \texttt{127.0.0.1}; si se expone a otra red, el protocolo no aporta protección criptográfica para esas credenciales.
+
+\subsection{Servidor de monitoreo (Admin)}
+
+El servidor de monitoreo escucha en un puerto TCP propio, pero comparte el selector con SOCKS5. Cada conexión tiene sus buffers y una máquina de estados. Primero comprueba las credenciales y exige al menos el rol \texttt{MONITOR}; después acepta varios pedidos por la misma conexión. Los sockets son no bloqueantes, así que puede completar mensajes recibidos por partes y enviar respuestas en varias escrituras. El rol vigente se comprueba en cada pedido.
+
+Las consultas de métricas y sesiones, la gestión de usuarios y los cambios de configuración se resuelven en el hilo principal. Para \texttt{LOGS} se usa un hilo auxiliar que lee el archivo con su propio descriptor, sin detener al selector. Los cambios de configuración por lote se validan antes de aplicarse. Un pedido inválido recibe una respuesta de error y la conexión queda disponible para el siguiente.
+
+\subsection{Cliente de monitoreo (Admin)}
+
+El cliente es una aplicación de terminal basada en \texttt{ncurses}. Por defecto se conecta a \texttt{127.0.0.1:1081}, aunque permite cambiar la dirección y el puerto por línea de comandos. Pide usuario y contraseña y usa una conexión TCP no bloqueante para enviar pedidos y reconstruir las respuestas, incluso cuando llegan por partes.
+
+Después de autenticarse, muestra un tablero con sesiones, bytes transferidos, resultados SOCKS5 y un gráfico del tráfico; las métricas se actualizan cada segundo por defecto. Desde la interfaz también se pueden consultar logs con filtros, recorrer las sesiones por páginas y listar usuarios. El rol \texttt{ADMIN} habilita la gestión de usuarios y la edición de la configuración, que se envía en un lote.
+
+\section{Problemas encontrados}
+
+El selector original usaba \texttt{pselect} y tenía un límite de 1024 descriptores. Como cada conexión SOCKS5 usa un socket para el cliente y otro para el destino, el servidor quedaba cerca de las 500 sesiones simultáneas. Lo reemplazamos por \texttt{epoll} para superar ese límite.
+
+La resolución DNS planteó otro problema: un hilo podía terminar después de que la sesión se cerrara por timeout o porque el cliente se desconectó. Para entonces, el mismo descriptor podía pertenecer a otra conexión. El trabajador ahora guarda el resultado aparte y solo despierta al selector; el hilo principal lo toma si la sesión todavía espera esa resolución.
+
+\section{Limitaciones de la aplicación}
+
+\begin{itemize}
+  \item La contraseña viaja en texto plano, porque así lo define el RFC 1929. Cualquiera que capture el tráfico entre el cliente y el proxy puede verla.
+  \item Las contraseñas se guardan en texto plano en memoria.
+  \item No hay límite de intentos. Como se cierra la conexión tras cada falla, un atacante puede reconectarse y volver a intentar.
+  \item El RFC define 3 posibles operaciones en los requests del cliente: CONNECT, BIND y UDP ASSOCIATE. En el proyecto se cumplió con el mínimo solicitado de contar con CONNECT, pero ni BIND ni UDP ASSOCIATE se encuentran implementados. Su incorporación al proyecto implican añadir nuevos estados y sockets a la máquina de estados.
+  \item Se crea un hilo por resolución, sin límite. Con muchos clientes pidiendo nombres a la vez se podrían crear muchos hilos.
+  \item No hay caché de DNS: cada pedido del mismo nombre vuelve a resolverse.
+  \item El monitoreo de credenciales solo analiza conexiones al puerto 110; un servidor POP3 en otro puerto no se detecta.
+  \item Solo se reconocen \texttt{USER} y \texttt{PASS}. No se capturan \texttt{APOP}, \texttt{AUTH} ni sesiones sobre TLS.
+  \item No se leen las respuestas del servidor POP3, por lo que se registra cada intento sin saber si el login fue aceptado.
+  \item Usuario y contraseña se truncan a 255 bytes, y las líneas de más de 511 bytes se descartan.
+  \item Las contraseñas capturadas se guardan en texto plano en el archivo de registro; su protección depende de los permisos del archivo.
+  \item El archivo de registro no rota ni se compacta: crece 1024 bytes por evento.
+\end{itemize}
+
+\section{Posibles extensiones}
+
+Se podrían ampliar los métodos que ofrece el servidor, ya que actualmente el
+mismo solo acepta usuario y contraseña (\texttt{0x02}). La negociación ya
+está preparada para más métodos: el método se elige recorriendo una lista de
+métodos aceptables ordenada por prioridad (\texttt{acceptable\_auth\_methods}),
+por lo que agregar uno consiste en sumarlo a esa lista y definir su estado.
+Se puede incorporar, por ejemplo, GSSAPI (\texttt{0x01}, RFC 1961) para lo cual
+sería necesario agregar nuevos estados requeridos por este método, mientras que
+también se puede incluir un método mucho más sencillo como el método sin
+autenticación (\texttt{0x00}) de forma configurable, registrando esas sesiones
+como anónimas.
+
+Por el lado de la cantidad de hilos para la resolución DNS, una posible mejora sería
+un \emph{pool} fijo de hilos con una cola de trabajos. De esta forma, la cantidad de
+hilos quedaría acotada y se evitaría el costo de crearlos y destruirlos en cada pedido.
+A su vez, el mecanismo de entrega del resultado no cambiaría, porque los trabajos ya están
+desacoplados de la sesión. También podría agregarse un caché de resoluciones que
+respete el TTL de los registros, para no resolver nuevamente el mismo nombre en
+pedidos consecutivos.
+
+Finalmente, se pueden tomar medidas para mejorar la seguridad del uso del proxy, el cual
+actualmente carece de medidas de seguridad óptimas. En primer lugar, las contraseñas se 
+guardan en texto plano, por lo cual una primera medida sería almacenarlas como hashes con
+\emph{salt} (por ejemplo con \texttt{crypt(3)} y un algoritmo como yescrypt o
+bcrypt), tanto en memoria como en el archivo de configuración. Así también se podría
+limitar la cantidad de intentos fallidos por dirección de origen, demorando o
+rechazando nuevas conexiones después de varias fallas consecutivas. La
+contraseña seguiría viajando en texto plano entre el cliente y el proxy, ya que
+así lo define el RFC 1929. Para el protocolo de administración, que es propio,
+sí podría agregarse cifrado con TLS.
+
+\section{Conclusiones}
+
+Se implementó un proxy SOCKS5 con autenticación por usuario y contraseña, soporte para destinos IPv4, IPv6 y nombres de dominio, y retransmisión bidireccional. El servicio de monitoreo y el cliente de terminal permiten consultar sesiones, métricas y registros, además de administrar usuarios y parámetros en ejecución. Las pruebas funcionales muestran las respuestas esperadas para autenticación, resolución de nombres y fallas de conexión.
+
+El reemplazo de \texttt{pselect} por \texttt{epoll} y el uso de trabajadores para DNS y lectura de registros permitieron atender las conexiones sin detener el ciclo principal. En las pruebas de carga, el servidor mantuvo un comportamiento estable hasta unos 4500--5000 intentos de conexión simultáneos; a partir de 6000 se degradó la aceptación de sesiones y entre 8000 y 10000 el rendimiento dejó de ser útil. Aun bajo esa carga, el proceso y el cliente de monitoreo siguieron activos, y el servidor volvió a aceptar conexiones al finalizar la prueba. Estos valores describen el entorno ensayado, no una capacidad garantizada para cualquier despliegue.
+
+La operación conserva límites de seguridad importantes: las contraseñas viajan sin cifrar en SOCKS5 y en el protocolo de monitoreo, y el registro de credenciales POP3 puede guardarlas en claro. Por eso, al utilizar el sistema fuera de las pruebas, se debe restringir el acceso al servicio de monitoreo y proteger el archivo de registros.
+
+\section{Ejemplos de prueba}
+
+\subsection{Pruebas funcionales}
+
+Se pone a correr el servidor, en el ejemplo se ejecutó el comando:
+\begin{verbatim}
+out/server -u user:pass
+\end{verbatim}
+Luego, se utiliza el proxy por medio del comando \texttt{curl}, incluyendo
+la opción \texttt{-v} para mostrar en detalle las interacciones con el proxy.
+
+\subsubsection*{Destino por FQDN resuelto por el proxy}
+
+El servidor recibe el nombre \texttt{example.com}, lo resuelve en el estado
+RESOLVE, se conecta al destino y responde \texttt{05 00} (\emph{request
+granted}). A partir de ahí, el pedido y la respuesta HTTP viajan por el túnel
+sin ser interpretados por el proxy.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-fqdn.png}
+  \caption{Destino por FQDN: la resolución DNS la realiza el servidor.}
+  \label{fig:curl-fqdn}
+\end{figure}
+
+\subsubsection*{Destino por IP resuelto por el cliente}
+
+En este caso curl resuelve \texttt{example.com} (obtiene direcciones IPv4 e
+IPv6) y envía al proxy únicamente la primera IPv4. El servidor no pasa por
+RESOLVE y se conecta directamente a la dirección recibida. En este modo, el
+reintento con otras direcciones queda a cargo del cliente.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-ip-local.png}
+  \caption{Destino por IP: la resolución DNS la realiza el cliente.}
+  \label{fig:curl-ip-local}
+\end{figure}
+
+\subsubsection*{Credenciales inválidas}
+
+Con una contraseña incorrecta, el servidor responde a la subnegociación del
+RFC 1929 con \texttt{01 42}, que curl muestra como \texttt{(1 66)}
+(\texttt{0x42} = 66), y cierra la conexión. El cliente nunca llega a enviar el
+pedido de conexión.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-failed-auth.png}
+  \caption{Autenticación rechazada por credenciales inválidas.}
+  \label{fig:curl-failed-auth}
+\end{figure}
+
+\subsubsection*{Cliente sin método de autenticación aceptable}
+
+Sin credenciales, curl ofrece solamente el método sin autenticación
+(\texttt{0x00}). Como el servidor solo acepta usuario y contraseña
+(\texttt{0x02}), responde \texttt{05 FF} en la negociación inicial y cierra la
+conexión.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-without-method.png}
+  \caption{Negociación rechazada: ningún método de autenticación aceptable.}
+  \label{fig:curl-without-method}
+\end{figure}
+
+\subsubsection*{Destino inexistente}
+
+El nombre se envía al proxy con \texttt{--socks5-hostname}. La resolución falla
+en el servidor y este responde con el código \texttt{0x04} (\emph{host
+unreachable}). Si se usara \texttt{--socks5}, el error lo detectaría curl
+antes de contactar al proxy.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-inexistent-host.png}
+  \caption{Destino inexistente: el servidor responde host inalcanzable (\texttt{0x04}).}
+  \label{fig:curl-inexistent-host}
+\end{figure}
+
+\subsubsection*{Puerto cerrado}
+
+El servidor intenta conectarse a \texttt{127.0.0.1:1}, donde no hay ningún
+proceso escuchando. El \texttt{connect()} no bloqueante falla con
+\texttt{ECONNREFUSED}, y el servidor responde con el código \texttt{0x05}
+(\emph{connection refused}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../figures/curl-refused-connection.png}
+  \caption{Puerto cerrado: el servidor responde conexión rechazada (\texttt{0x05}).}
+  \label{fig:curl-refused-connection}
+\end{figure}
+
+\subsection{Pruebas de rendimiento}
+
+Para probar el rendimiento del servidor se desarrolló una tercera aplicación \textit{tester}, con la función de correr diferentes cargas contra el servidor y utilizar el mismo protocolo de monitoreo para obtener las métricas que el servidor registra. Esta aplicación guarda sus resultados en archivos CSV. Los datos fueron procesados con asistencia de LLMs para generar scripts sencillos en \textit{Python} que grafiquen los datos obtenidos con tal de exponer varios puntos clave sobre el rendimiento del servidor.
+
+\subsubsection{Implementación de la aplicación \textit{tester}}\label{subsub:tester-impl}
+
+La aplicación de prueba cuenta con varios componentes:
+\begin{itemize}
+	\item Un cliente SOCKS5 mínimo que le permite conectarse al servidor.
+	\item Una versión mínima del cliente de monitoreo para obtener los datos del servidor. Utiliza el \textit{backend} (manejo de requests, serialización) compartido con el cliente de monitoreo completo.
+	\item Un \textit{echo server} TCP (\texttt{backend.c}) para hablarse a sí mismo mediante el proxy para las pruebas de carga.
+	\item Las funciones mínimas para acumular los datos, calcular deltas y escribir a un archivo CSV.
+	\item Las definiciones de \textit{workloads} y el código que las interpreta y se encarga de crear las sesiones apropiadas de SOCKS5.
+\end{itemize}
+
+\subsubsection{Pruebas realizadas}
+
+La aplicación de pruebas cuenta con cinco pruebas o \textit{workloads}, cada una con la intención de probar el comportamiento del servidor bajo distintos tipos de carga:
+
+\begin{description}
+  \item[Control (\texttt{short})] prueba simple de control, intenta mantener un número fijo (configurable) de sesiones concurrentes durante tiempo indefinido. Abre conexiones con distintos usuarios, sesiones cortas que transmiten 1-16KiB y cierran. También abre algunas conexiones inválidas de varias formas para probar esos caminos del servidor. Útil para probar que el protocolo de monitoreo reporte correctamente.
+	\item[Carga por número de sesiones (\texttt{ramp})] al igual que \texttt{short} abre sesiones cortas que transmiten un par de KiB y cierran, pero sólo abre sesiones válidas (no produce errores deliberadamente). Arranca con un número razonable de sesiones simultáneas a mantener (100) y escala linealmente sumando 50 por segundo hasta un máximo configurable (por defecto 10000). Utilizado para probar el comportamiento del servidor ante un bombardeo constante de nuevas conexiones.
+	\item[Carga por cantidad de datos (\texttt{persistent})] abre sesiones de largo plazo que permanecen abiertas indefinidamente, y transmiten el mayor volumen de datos que puedan generar. Arranca con una y suma una por segundo hasta un máximo configurable (por defecto 100). Utilizado para probar el máximo \textit{throughput} del servidor y cómo se degrada a medida que aumenta el número de conexiones (en un peor caso donde cada conexión transmite un gran volumen de datos).
+	\item[Carga combinada (\texttt{combined})] corre \texttt{persistent} y \texttt{ramp} a la vez. Utilizado para probar cómo responde el servidor ante un gran volumen de nuevas conexiones cuando ya tiene conexiones existentes moviendo un gran volumen de datos.
+	\item[Mundo real (\texttt{real-world})] abre sesiones que se conectan a servicios reales: HTTP (www.google.com:80) y DNS (1.1.1.1:53), y envía tráfico mínimo pero real validando mínimamente que las respuestas sean efectivamente HTTP y DNS. No manda muchos requests para evitar sobrecargar los servicios públicos o alcanzar un límite de solicitudes; es más un \textit{smoke test} que una prueba de rendimiento.
+\end{description}
+
+El programa \textit{tester} alcanzó a probar 15000 intentos de conexión simultáneos con la carga \texttt{ramp}, y la prueba completa con las cargas \texttt{persistent} y \texttt{combined} a 100 conexiones persistentes. Para demostrar que el límite de \textit{throughput} es efectivamente el servidor y no el programa de prueba, ejecutamos múltiples instancias simultáneas (en una PC con varios núcleos) y obtuvimos la misma degradación (\autoref{fig:persistent-multi-tester-comparison}).
+
+\subsubsection{Resultados}
+
+Los resultados clave son:
+\begin{enumerate}
+	\item El servidor soporta unos \textbf{4500 a 5000} intentos de conexión simultáneos sin ver degradación del servicio.
+	\item A los \textbf{6000} intentos de conexión simultáneos se comienza a ver degradación de \textit{throughput} y aceptación de sesiones.
+	\item Con \textbf{8000 a 10000} intentos simultáneos, el rendimiento colapsa al punto de volverse inutilizable.
+	\item Bajo la prueba de sesiones persistentes, se mantuvieron \textbf{100 sesiones activas} sin errores, pero con \textit{throughput} muy reducido.
+	\item Bajo la prueba de carga combinada, se alcanzaron \textbf{65} sesiones de largo plazo activas y se mantuvieron una vez que el servidor comenzó a rechazar nuevas por el alto volumen de conexiones entrantes.
+	\item El servidor \textbf{sobrevivió a todas las pruebas, sin abortar ni desconectar al cliente de monitoreo}. Una vez finalizada la prueba y cerradas las conexiones, \textbf{continuó aceptando conexiones normalmente}.
+\end{enumerate}
+
+Para la prueba por número de sesiones, se intentó alcanzar un número muy elevado de intentos simultáneos de conexión (64000), que no fue alcanzado ya que el mismo programa de prueba sólo tuvo capacidad para alrededor de 15000. Esto resultó suficiente ya que el servidor colapsa entre los 8000 y 10000 intentos de conexión simultáneos.
+
+En (\autoref{fig:ramp-active-attempts-vs-sessions}), se observa que la cantidad de conexiones simultáneas se mantuvo muy baja y relativamente constante hasta los 6000 intentos activos de conexión. Este es el comportamiento esperado ya que las sesiones son muy cortas y sólo viven unos milisegundos. El crecimiento rápido y ruidoso a partir de 6000 intentos activos indica inestabilidad y coincide con la degradación del servidor.
+
+En (\autoref{fig:ramp-status-deltas-vs-time}) se observa que aproximadamente al mismo tiempo (180-200 segundos, que corresponde a 6000-7000 intentos activos) el ritmo de aceptación de sesiones cae dramáticamente y el servidor comienza a abortar cerca del 50\% de las sesiones que acepta.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-active-attempts-vs-server-sessions.png}
+    \caption{Rampa: intentos activos frente a sesiones concurrentes del servidor.}
+    \label{fig:ramp-active-attempts-vs-sessions}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-status-deltas-vs-time.png}
+    \caption{Rampa: delta de resultados de sesión en intervalos de 10 segundos.}
+    \label{fig:ramp-status-deltas-vs-time}
+  \end{minipage}%
+\end{figure}
+
+El gráfico de \textit{throughput} contra ritmo de aceptación de sesiones (\autoref{fig:ramp-throughput-vs-session-rate}) muestra una diagonal concentrada alrededor de 4000-5000 conexiones, correspondiendo al período de estabilidad rápidamente alcanzado, y una zona ruidosa, caótica y generalmente de \textit{throughput} reducido que corresponde al período de inestabilidad posterior.
+
+El gráfico en (\autoref{fig:ramp-session-throughput-vs-active-attempts}) muestra otra perspectiva de lo mismo: la tasa de admisión de sesiones es relativamente estable en 4000-4500 hasta que los intentos simultáneos de conexión pasan 6000, donde se entra en inestabilidad y la tasa de aceptación baja y se vuelve inestable.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-throughput-vs-session-rate.png}
+    \caption{Rampa: throughput retransmitido frente a tasa de admisión de sesiones.}
+    \label{fig:ramp-throughput-vs-session-rate}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-session-throughput-vs-active-attempts.png}
+    \caption{Rampa: tasa de admisión de sesiones frente a intentos activos.}
+    \label{fig:ramp-session-throughput-vs-active-attempts}
+  \end{minipage}%
+\end{figure}
+
+Pasando a los resultados de la carga por cantidad de datos, en (\autoref{fig:persistent-throughput-vs-sessions}) y (\autoref{fig:persistent-per-session-throughput-vs-sessions}) vemos claramente una degradación severa de \textit{throughput} total a medida que aumenta la cantidad de conexiones simultáneas, y una reducción dramática en el \textit{throughput} de cada conexión individual.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-throughput-vs-sessions.png}
+    \caption{Persistente: throughput del servidor frente a cantidad de sesiones.}
+    \label{fig:persistent-throughput-vs-sessions}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-per-session-throughput-vs-sessions.png}
+    \caption{Persistente: throughput por sesión frente a cantidad de sesiones.}
+    \label{fig:persistent-per-session-throughput-vs-sessions}
+  \end{minipage}%
+\end{figure}
+
+(\autoref{fig:persistent-throughput-and-sessions-vs-time}) muestra lo mismo respecto al tiempo de la prueba, y en (\autoref{fig:persistent-multi-tester-comparison}) verificamos corriendo múltiples instancias en simultáneo que la degradación se debe al servidor y no a una limitación de la aplicación de prueba.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-throughput-and-sessions-vs-time.png}
+    \caption{Persistente: throughput y cantidad de sesiones en el tiempo.}
+    \label{fig:persistent-throughput-and-sessions-vs-time}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-multi-tester-comparison.png}
+    \caption{Persistente: comparación de throughput con múltiples testers frente al total de sesiones.}
+    \label{fig:persistent-multi-tester-comparison}
+  \end{minipage}%
+\end{figure}
+
+Finalmente, la carga combinada nos muestra que una vez alcanzada una masa crítica de intentos simultáneos de conexión con el servidor ya bajo carga de transmisión de datos, las aceptaciones de conexiones nuevas colapsan (\autoref{fig:combined-status-deltas-vs-time}). Sin embargo, las sesiones de largo plazo existentes sobreviven incluso cuando se mantiene y aumenta el bombardeo de intentos de conexión (\autoref{fig:combined-server-sessions-vs-persistent-target}), mostrando un comportamiento robusto del servidor bajo condiciones extremas.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/combined-status-deltas-vs-time.png}
+    \caption{Combinado: delta de resultados de sesión en el tiempo.}
+    \label{fig:combined-status-deltas-vs-time}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/combined-server-sessions-vs-persistent-target.png}
+    \caption{Combinado: sesiones concurrentes del servidor frente a sesiones persistentes objetivo.}
+    \label{fig:combined-server-sessions-vs-persistent-target}
+  \end{minipage}%
+\end{figure}
+
+Concluimos de estos resultados que el rendimiento obtenido del servidor es más que aceptable: si bien se degrada y colapsa bajo gran demanda de nuevas conexiones, el comportamiento es estable (mantiene conexiones existentes), robusto (no se cae ni corrompe datos, y al terminar el pico de demanda vuelve a funcionar normalmente) y consistente.
+
+\section{Guía de instalación}
+
+Para levantar el servidor se necesitan Git, \texttt{make} y Docker con Compose. Desde una terminal:
+
+\begin{verbatim}
+git clone https://github.com/teofum/tpe-protos.git
+cd tpe-protos
+make serve
+\end{verbatim}
+
+\texttt{make serve} usa el contenedor Linux definido por el proyecto, compila \texttt{out/server} y deja el servidor ejecutándose en primer plano. No hace falta instalar las dependencias de C en el equipo anfitrión. Se detiene con \texttt{Ctrl+C}. El servidor también puede compilarse de forma nativa en Linux con \texttt{make all}, que genera \texttt{out/server} y \texttt{out/client}.
+
+El arranque básico no instala usuarios: el proceso queda corriendo, pero todavía no puede autenticar clientes. Además, \texttt{make serve} usa \texttt{docker compose run}, que no publica los puertos del contenedor al equipo anfitrión. Para probar el proxy desde el anfitrión hay que agregar usuarios, escuchar en la interfaz del contenedor y publicar los puertos, como en el ejemplo de configuración siguiente.
+
+\section{Instrucciones de configuración}
+
+Al arrancar, el servidor aplica los valores por defecto, luego el archivo indicado con \texttt{-f} o \texttt{--config} y, por último, las opciones de línea de comandos. \texttt{make serve} no pasa un archivo de configuración y el servidor no lo busca automáticamente. Si se indica uno inexistente, vacío o inválido, el arranque falla. Los usuarios definidos en el archivo y con \texttt{-u} se agregan; un nombre repetido es un error, aunque las contraseñas coincidan.
+
+El archivo contiene una asignación \texttt{clave=valor} por línea. Las claves distinguen mayúsculas de minúsculas; se ignoran las líneas vacías y aquellas cuyo primer carácter no blanco es \texttt{\#}. Los comentarios deben ocupar una línea completa. Se quitan espacios y tabulaciones alrededor de claves y valores. Los valores no llevan comillas; \texttt{true} y \texttt{false} son los únicos booleanos válidos. Una clave desconocida, una clave simple repetida o un valor fuera de rango invalida todo el archivo.
+
+\begin{table}[H]
+  \centering
+  \small
+  \begin{tabular}{@{}p{53mm}p{26mm}p{68mm}@{}}
+    \toprule
+    Clave & Defecto & Valores admitidos \\
+    \midrule
+    \texttt{socks\_address} & \texttt{127.0.0.1} & Dirección IPv4 o IPv6 numérica del proxy. \\
+    \texttt{socks\_port} & \texttt{1080} & Puerto de 1 a 65535. \\
+    \texttt{admin\_address} & \texttt{127.0.0.1} & Dirección numérica IPv4 o IPv6 del monitoreo. \\
+    \texttt{admin\_port} & \texttt{1081} & Puerto de 1 a 65535. \\
+    \texttt{handshake\_buffer\_size} & \texttt{512} & Bytes, de 512 a 65536. \\
+    \texttt{relay\_buffer\_size} & \texttt{8192} & Bytes por sentido, de 512 a 65536. \\
+    \texttt{handshake\_timeout\_seconds} & \texttt{30} & Segundos, de 1 a 3600. \\
+    \texttt{connect\_timeout\_seconds} & \texttt{30} & Segundos para DNS y cada intento de conexión, de 1 a 3600. \\
+    \texttt{relay\_timeout\_seconds} & \texttt{120} & Segundos de inactividad, de 1 a 3600. \\
+    \texttt{log\_enabled} & \texttt{true} & \texttt{true} o \texttt{false}. \\
+    \texttt{log\_path} & \texttt{access.log} & Ruta no vacía de hasta 255 bytes. \\
+    \texttt{user} & ninguno & Repetible: \texttt{usuario:clave[:ROL]}. \\
+    \bottomrule
+  \end{tabular}
+  \caption{Claves del archivo de configuración.}
+\end{table}
+
+Cada usuario y contraseña tiene entre 1 y 255 bytes. El rol puede ser \texttt{USER}, \texttt{MONITOR} o \texttt{ADMIN}; si se omite, se usa \texttt{USER}. Un usuario \texttt{USER} solo accede al proxy, \texttt{MONITOR} puede consultar el servicio de monitoreo y \texttt{ADMIN} también puede modificar la configuración y administrar usuarios y sesiones. Los dos puntos dentro del usuario o la contraseña se escriben como \verb|\:| y una barra invertida literal como \verb|\\|. También se admiten \verb|\n|, \verb|\r|, \verb|\t| y \verb|\xHH| para un byte no nulo. Estas reglas de escape se aplican también a \texttt{log\_path} y a los usuarios indicados con \texttt{-u}. Las rutas relativas, incluida la del registro, se interpretan desde el directorio de trabajo del proceso.
+
+Las opciones \texttt{-l} y \texttt{-p} reemplazan la dirección y el puerto de SOCKS5; \texttt{-L} y \texttt{-P} hacen lo mismo para el servicio de monitoreo. \texttt{-u} agrega usuarios. \texttt{-N} desactiva la inspección POP3 y solo existe como opción de línea de comandos. \texttt{-h} muestra todas las opciones del servidor, incluidos sus nombres largos.
+
+Un administrador puede cambiar en ejecución los tamaños de buffers, los tiempos de espera y las opciones de registro desde el cliente de monitoreo. Las direcciones y puertos de escucha solo se cambian reiniciando el servidor. Los cambios hechos en ejecución quedan en memoria: no se escriben automáticamente en el archivo, y editar el archivo tampoco recarga su contenido.
+
+\section{Ejemplos de configuración}
+
+El siguiente archivo \texttt{servidor.conf}, guardado en la raíz del proyecto, inicia el proxy en el puerto 1095 y el servicio de monitoreo en el 1096. Dentro del contenedor, \texttt{0.0.0.0} permite recibir las conexiones que llegan por los puertos publicados; desde el anfitrión se usa \texttt{127.0.0.1}, como muestran las opciones \texttt{-p} y el pedido \texttt{curl}. El usuario \texttt{cliente} puede usar SOCKS5; \texttt{admin} también puede entrar al cliente de monitoreo. Las claves omitidas conservan los valores de la tabla anterior.
+
+\begin{verbatim}
+socks_address=0.0.0.0
+socks_port=1095
+admin_address=0.0.0.0
+admin_port=1096
+log_enabled=true
+log_path=access.log
+user=cliente:clave-cliente:USER
+user=admin:clave-admin:ADMIN
+\end{verbatim}
+
+Desde la raíz del proyecto, el siguiente comando compila y ejecuta el servidor configurado en Docker. En otra terminal se puede probar el proxy desde el anfitrión:
+
+\begin{verbatim}
+docker compose run -q --rm --user "$(id -u):$(id -g)" \
+  -p 127.0.0.1:1095:1095 -p 127.0.0.1:1096:1096 \
+  dev sh -c 'make out/server && out/server -f servidor.conf'
+
+curl --socks5-hostname 127.0.0.1:1095 \
+     --proxy-user cliente:clave-cliente http://example.com
+\end{verbatim}
+
+El pedido \texttt{curl} usa \texttt{cliente} y \texttt{clave-cliente} para autenticarse en SOCKS5. El servicio de monitoreo queda disponible en \texttt{127.0.0.1:1096} del anfitrión para un cliente que se autentique como \texttt{admin} con \texttt{clave-admin}. Se puede reemplazar el destino de \texttt{curl} por cualquier servicio HTTP accesible desde el servidor.
+
+\section{Documento de diseño}
+
+El proyecto genera dos ejecutables: \texttt{out/server} atiende SOCKS5 y monitoreo, mientras \texttt{out/client} presenta la interfaz de administración. El servidor registra los dos sockets pasivos en un mismo selector basado en \texttt{epoll}. Sus eventos avanzan las sesiones de ambos servicios mediante manejadores de lectura, escritura y cierre. El cliente se comunica con el servidor solo por el protocolo binario de monitoreo.
+
+\subsection{Organización de componentes}
+
+\begin{description}
+  \item[Infraestructura compartida] \texttt{src/shared} contiene el selector, los buffers, la máquina de estados y las funciones para direcciones y mensajes. Servidor, cliente y tester reutilizan ese código, cada uno con sus propias sesiones y selector.
+  \item[Proxy SOCKS5] \texttt{src/server/socks.c} acepta clientes y administra las sesiones. Los archivos \texttt{state\_*.c} implementan negociación, autenticación, pedido, resolución, conexión y retransmisión. Cada sesión posee sus sockets y buffers.
+  \item[Monitoreo] \texttt{src/server/admin.c} acepta conexiones de monitoreo y despacha pedidos a los módulos de métricas, registros, configuración, usuarios y sesiones SOCKS5. Cada operación comprueba el rol vigente.
+  \item[Configuración, métricas y registros] \texttt{config.c} y \texttt{auth\_store.c} conservan valores y cuentas; \texttt{metrics\_store.c} acumula contadores. \texttt{access\_log.c} y \texttt{log\_store.c} escriben eventos, que \texttt{log\_query.c} permite consultar.
+  \item[Cliente/Backend] \texttt{src/client\_shared} contiene el transporte, implementación de cliente del protocolo de monitoreo, serialización de requests y deserialización de respuestas. Encola pedidos, recibe respuestas y define estructuras para las respuestas deserializadas.
+  \item[Cliente/Frontend] \texttt{src/client} implementa la interfaz TUI del cliente de monitoreo, utilizando el backend, presenta pantallas para consultar logs, sesiones y administrar usuarios, y consulta periódicamente las métricas del dashboard principal y los últimos logs.
+  \item[Tester] \texttt{src/tester} implementa el programa de pruebas de rendimiento, utilizando el backend del cliente de monitoreo. Su implementación se describe en detalle en \autoref{subsub:tester-impl};
+\end{description}
+
+\subsection{Sesiones, concurrencia y cierre}
+
+Cada sesión SOCKS5 conserva sus descriptores, buffers, destino, contadores y plazo de la etapa actual. Los datos que sobreviven a una transición quedan en la sesión; cada estado crea y libera sus datos temporales. En \texttt{RELAY}, la lectura de un extremo depende del espacio libre en el buffer hacia el otro, para limitar la memoria utilizada por conexiones lentas.
+
+El hilo principal es dueño de las sesiones y modifica los almacenes compartidos. Para resolver DNS, un trabajador recibe una copia del nombre y el puerto, deja el resultado en un trabajo independiente y despierta al selector. El hilo principal lo incorpora solo si la sesión aún espera esa resolución. La consulta \texttt{LOGS} usa otro trabajador, con descriptor propio y una foto de los registros completos. Los trabajadores no acceden directamente a las sesiones durante esas operaciones bloqueantes.
+
+Con \texttt{SIGINT} o \texttt{SIGTERM}, el servidor cierra listeners y sesiones, espera a los trabajadores DNS activos e intenta volcar los registros pendientes antes de salir.
 
 \end{document}
