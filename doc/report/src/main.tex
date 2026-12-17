@@ -173,62 +173,87 @@ Para la prueba por número de sesiones, se intentó alcanzar un número muy elev
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{../figures/ramp-active-attempts-vs-server-sessions.png}
-  \caption{Rampa: intentos activos frente a sesiones concurrentes del servidor.}
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-active-attempts-vs-server-sessions.png}
+    \caption{Rampa: intentos activos frente a sesiones concurrentes del servidor.}
+    \label{fig:ramp-active-attempts-vs-sessions}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-status-deltas-vs-time.png}
+    \caption{Rampa: delta de resultados de sesión en intervalos de 10 segundos.}
+    \label{fig:ramp-status-deltas-vs-time}
+  \end{minipage}%
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{../figures/ramp-status-deltas-vs-time.png}
-  \caption{Rampa: delta de resultados de sesión en intervalos de 10 segundos.}
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-throughput-vs-session-rate.png}
+    \caption{Rampa: throughput retransmitido frente a tasa de admisión de sesiones.}
+    \label{fig:ramp-throughput-vs-session-rate}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/ramp-session-throughput-vs-active-attempts.png}
+    \caption{Rampa: tasa de admisión de sesiones frente a intentos activos.}
+    \label{fig:ramp-session-throughput-vs-active-attempts}
+  \end{minipage}%
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{../figures/ramp-throughput-vs-session-rate.png}
-  \caption{Rampa: throughput retransmitido frente a tasa de admisión de sesiones.}
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-throughput-vs-sessions.png}
+    \caption{Persistente: throughput del servidor frente a cantidad de sesiones.}
+    \label{fig:persistent-throughput-vs-sessions}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-per-session-throughput-vs-sessions.png}
+    \caption{Persistente: throughput por sesión frente a cantidad de sesiones.}
+    \label{fig:persistent-per-session-throughput-vs-sessions}
+  \end{minipage}%
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{../figures/ramp-session-throughput-vs-active-attempts.png}
-  \caption{Rampa: tasa de admisión de sesiones frente a intentos activos.}
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-throughput-and-sessions-vs-time.png}
+    \caption{Persistente: throughput y cantidad de sesiones en el tiempo.}
+    \label{fig:persistent-throughput-and-sessions-vs-time}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/persistent-multi-tester-comparison.png}
+    \caption{Persistente: comparación de throughput con múltiples testers frente al total de sesiones.}
+    \label{fig:persistent-multi-tester-comparison}
+  \end{minipage}%
 \end{figure}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\textwidth]{../figures/persistent-throughput-vs-sessions.png}
-  \caption{Persistente: throughput del servidor frente a cantidad de sesiones.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{../figures/persistent-per-session-throughput-vs-sessions.png}
-  \caption{Persistente: throughput por sesión frente a cantidad de sesiones.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{../figures/persistent-throughput-and-sessions-vs-time.png}
-  \caption{Persistente: throughput y cantidad de sesiones en el tiempo.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{../figures/persistent-multi-tester-comparison.png}
-  \caption{Persistente: comparación de throughput con múltiples testers frente al total de sesiones.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{../figures/combined-status-deltas-vs-time.png}
-  \caption{Combinado: delta de resultados de sesión en el tiempo.}
-\end{figure}
-
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\textwidth]{../figures/combined-server-sessions-vs-persistent-target.png}
-  \caption{Combinado: sesiones concurrentes del servidor frente a sesiones persistentes objetivo.}
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/combined-status-deltas-vs-time.png}
+    \caption{Combinado: delta de resultados de sesión en el tiempo.}
+    \label{fig:combined-status-deltas-vs-time}
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{../figures/combined-server-sessions-vs-persistent-target.png}
+    \caption{Combinado: sesiones concurrentes del servidor frente a sesiones persistentes objetivo.}
+    \label{fig:combined-server-sessions-vs-persistent-target}
+  \end{minipage}%
 \end{figure}
 
 \section{Guía de instalación}
