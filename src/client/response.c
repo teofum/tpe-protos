@@ -819,7 +819,10 @@ bool res_handle_responses(client *cli, cs_client *cs) {
 
     if (res.data) free(res.data);
     memset(&res, 0, sizeof(client_response));
-    if (!ret) return false;
+    if (!ret) {
+      if (!cs->error) cs->error = safe_strdup("Malformed response from server");
+      return false;
+    }
   }
 
   return true;

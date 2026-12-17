@@ -447,7 +447,12 @@ void cl_shutdown(client *cli) {
 }
 
 bool cl_select(client *cli) {
-  return selector_select(cli->s) == SELECTOR_SUCCESS;
+  selector_status ss = selector_select(cli->s);
+  if (ss != SELECTOR_SUCCESS) {
+    _set_error(cli, selector_error(ss));
+    return false;
+  }
+  return true;
 }
 
 void cl_set_server(client *cli, const char *address, u16 port) {
@@ -474,10 +479,14 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
   }
 
   cli->fd = socket(sa.ss_family, SOCK_STREAM, IPPROTO_TCP);
-  if (cli->fd == -1) return false;
+  if (cli->fd == -1) {
+    _set_error(cli, strerror(errno));
+    return false;
+  }
 
   i32 res = selector_fd_set_nio(cli->fd);
   if (res == -1) {
+    _set_error(cli, strerror(errno));
     close(cli->fd);
     cli->fd = -1;
     return false;
@@ -485,6 +494,7 @@ bool cl_connect(client *cli, const char *uname, const char *passwd) {
 
   res = selector_register(cli->s, cli->fd, &client_handler, OP_WRITE, cli);
   if (res != 0) {
+    _set_error(cli, selector_error((selector_status) res));
     close(cli->fd);
     cli->fd = -1;
     return false;

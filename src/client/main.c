@@ -32,8 +32,15 @@ int main(int argc, char **argv) {
   ui_init();
 
   client_state prev_state = cl_state(cli);
+  i32 ret = 0;
   while (!cs->exit_requested) {
-    cl_select(cli);
+    if (!cl_select(cli)) {
+      const char *cli_error = cl_error(cli);
+      fprintf(stderr, "client: %s\n", cli_error ? cli_error : "selector error");
+      cl_clear_error(cli);
+      ret = 1;
+      break;
+    }
 
     client_state state = cl_state(cli);
     if (prev_state == CS_READY && state != CS_READY) {
@@ -53,7 +60,9 @@ int main(int argc, char **argv) {
     if (cl_state(cli) == CS_READY && stats_due) req_stats(cli);
     req_logs_live_tick(cli, cs, cs_logs_pmax());
 
-    res_handle_responses(cli, cs);
+    if (!res_handle_responses(cli, cs) && !cs->error) {
+      cs->error = strdup("Response handling failed");
+    }
 
     cui_main(cli, cs);
   }
@@ -62,5 +71,5 @@ int main(int argc, char **argv) {
   cs_destroy(cs);
   cl_shutdown(cli);
 
-  return 0;
+  return ret;
 }
