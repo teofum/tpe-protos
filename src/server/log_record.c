@@ -119,6 +119,30 @@ void log_record_build_close(
   if (transfer) rec->close.transfer = *transfer;
 }
 
+void log_record_build_pop3_cred(
+  log_record *rec,
+  u64 session_id,
+  u64 timestamp_ms,
+  const socks_address *client,
+  const log_target *target,
+  const char *username,
+  const char *password
+) {
+  _init_record(rec, LOG_TYPE_POP3_CRED, session_id, timestamp_ms);
+  _copy_address_to_endpoint(&rec->pop3_cred.client, client);
+  if (target) rec->pop3_cred.target = *target;
+  _copy_optional_string(
+    rec->pop3_cred.username,
+    sizeof rec->pop3_cred.username,
+    username
+  );
+  _copy_optional_string(
+    rec->pop3_cred.password,
+    sizeof rec->pop3_cred.password,
+    password
+  );
+}
+
 const char *log_record_username(const log_record *rec) {
   switch (rec->header.type) {
   case LOG_TYPE_AUTH:

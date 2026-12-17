@@ -107,6 +107,25 @@ log_store_status access_log_connect(
   return access_log_append(&rec);
 }
 
+log_store_status access_log_pop3_cred(
+  const socks_access_info *access,
+  const char *username,
+  const char *password
+) {
+  log_target target = _requested_target(access);
+  log_record rec;
+  log_record_build_pop3_cred(
+    &rec,
+    access->session_id,
+    _wall_clock_ms(),
+    &access->client,
+    &target,
+    username,
+    password
+  );
+  return access_log_append(&rec);
+}
+
 log_store_status access_log_close(
   const socks_access_info *access,
   log_close_reason reason,

@@ -88,6 +88,17 @@ START_TEST(test_user_records_support_roles_and_escapes) {
 }
 END_TEST
 
+START_TEST(test_no_dissectors_flag_disables_dissectors) {
+  char *argv[] = {"server", "-N"};
+  config_startup_options options;
+  auth_user users[MAX_USERS] = {0};
+  _parse(argv, (i32) N(argv), &options, users);
+
+  ck_assert_uint_eq(options.overrides.fields, CONFIG_OVERRIDE_DISSECTORS);
+  ck_assert(!options.overrides.values.dissectors_enabled);
+}
+END_TEST
+
 START_TEST(test_user_records_keep_other_overrides) {
   char record[] = "ops:secret:ADMIN";
   char *argv[] = {"server", "-p", "1095", "-u", record, "-l", "::1"};
@@ -146,6 +157,7 @@ static Suite *_args_suite() {
   Suite *s = suite_create("server_args");
   TCase *tc = tcase_create("user_records");
   tcase_add_test(tc, test_user_records_support_roles_and_escapes);
+  tcase_add_test(tc, test_no_dissectors_flag_disables_dissectors);
   tcase_add_test(tc, test_user_records_keep_other_overrides);
   tcase_add_loop_test(tc, test_invalid_user_records_are_rejected, 0, 9);
   tcase_add_test(tc, test_too_many_user_records_are_rejected);

@@ -142,7 +142,8 @@ void parse_args(
       ov->fields |= CONFIG_OVERRIDE_ADMIN_ADDRESS;
       break;
     case 'N':
-      // TODO
+      ov->values.dissectors_enabled = false;
+      ov->fields |= CONFIG_OVERRIDE_DISSECTORS;
       break;
     case 'p':
       ov->values.socks_port = port(optarg);

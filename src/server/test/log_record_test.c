@@ -20,6 +20,9 @@
 #define TARGET_PORT 443u
 
 #define USERNAME "alice"
+#define POP3_PORT 110u
+#define POP3_USERNAME "pop3user"
+#define POP3_PASSWORD "pop3pass"
 
 #define BYTES_CLIENT_TO_REMOTE 1234u
 #define BYTES_REMOTE_TO_CLIENT 567890u
@@ -423,6 +426,30 @@ START_TEST(test_close_record_leaves_unused_bytes_zeroed) {
 }
 END_TEST
 
+START_TEST(test_pop3_cred_record_stores_credentials) {
+  socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
+  socks_address target_addr = _make_ipv4_address(TARGET_IPV4, POP3_PORT);
+  log_target target = log_target_from_address(&target_addr);
+  log_record rec;
+  log_record_build_pop3_cred(
+    &rec,
+    SESSION_ID,
+    TIMESTAMP_MS,
+    &client,
+    &target,
+    POP3_USERNAME,
+    POP3_PASSWORD
+  );
+
+  ck_assert_uint_eq(rec.header.type, LOG_TYPE_POP3_CRED);
+  ck_assert_uint_eq(rec.pop3_cred.client.atype, S5ADDR_IPV4);
+  ck_assert_uint_eq(rec.pop3_cred.client.port, CLIENT_PORT);
+  ck_assert_mem_eq(&rec.pop3_cred.target, &target, sizeof target);
+  ck_assert_str_eq(rec.pop3_cred.username, POP3_USERNAME);
+  ck_assert_str_eq(rec.pop3_cred.password, POP3_PASSWORD);
+}
+END_TEST
+
 START_TEST(test_username_of_connect_record) {
   socks_address client = _make_ipv4_address(CLIENT_IPV4, CLIENT_PORT);
   log_target target = log_target_from_fqdn(TARGET_FQDN, TARGET_PORT);
@@ -498,6 +525,7 @@ Suite *log_record_suite(void) {
     test_close_record_before_auth_leaves_user_and_target_empty
   );
   tcase_add_test(tc, test_close_record_leaves_unused_bytes_zeroed);
+  tcase_add_test(tc, test_pop3_cred_record_stores_credentials);
   tcase_add_test(tc, test_username_of_connect_record);
   tcase_add_test(tc, test_username_of_close_record);
   tcase_add_test(tc, test_username_of_record_without_user_is_null);

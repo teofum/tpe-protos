@@ -38,6 +38,7 @@ A session is identified by `(run_id, session_id)`.
 | `AUTH` | result, client endpoint, username |
 | `CONNECT` | SOCKS status, client endpoint, username, target as requested (FQDN or IP, before resolution), connected address |
 | `CLOSE` | reason, last state, client endpoint, username, target, bytes each way, duration |
+| `POP3_CRED` | client endpoint, target POP3 server, sniffed username and password |
 
 ## Close reason
 

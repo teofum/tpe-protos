@@ -14,6 +14,7 @@ static const server_config defaults = {
   .relay_timeout_seconds = CONFIG_DEFAULT_RELAY_TIMEOUT_SECONDS,
   .log_enabled = CONFIG_DEFAULT_LOG_ENABLED,
   .log_path = CONFIG_DEFAULT_LOG_PATH,
+  .dissectors_enabled = CONFIG_DEFAULT_DISSECTORS_ENABLED,
 };
 
 static server_config current;
