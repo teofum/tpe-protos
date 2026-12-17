@@ -1,5 +1,6 @@
 #include <curses.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -16,6 +17,8 @@
 #include "client/request.h"
 #include "client_ui.h"
 #include "shared/auth.h"
+#include "shared/log_types.h"
+#include "shared/time_utils.h"
 
 #define HIST_SCALE (1024 * 32) // Number in KiB/s where the histogram tops out
 #define STATS_WINDOW_WIDTH 42
@@ -41,7 +44,7 @@ void cui_main(client *cli, cs_client *cs) {
     ui_frame_begin((rect){0, 0, 0, -1}, UI_FRAME_NONE, (vec2i){0, 0});
     switch (cs->active_panel) {
     case P_DASHBOARD:
-      cui_dashboard(cs);
+      cui_dashboard(cli, cs);
       break;
     case P_SESSIONS:
       cui_sessions(cli, &cs->sessions);
@@ -75,6 +78,8 @@ void cui_main(client *cli, cs_client *cs) {
 
 /* -- UI screens ------------------------------------------------------------ */
 
+/* -- Login ----------------------------------------------------------------- */
+
 bool cui_login(cs_login *l, bool *quit, bool active) {
   bool ret = false;
   ui_tabindex *ti = &l->ti;
@@ -105,6 +110,8 @@ bool cui_login(cs_login *l, bool *quit, bool active) {
 
   return ret;
 }
+
+/* -- Shared statusline/nav help -------------------------------------------- */
 
 void cui_statusline(client *cli, cs_client *cs) {
   bool is_admin = cl_get_role(cli) == ROLE_ADMIN;
@@ -137,7 +144,9 @@ void cui_statusline(client *cli, cs_client *cs) {
   if (is_admin && ui_take_char('c')) cs_switch_panel(cli, cs, P_CONFIG);
 }
 
-void cui_dashboard(cs_client *cs) {
+/* -- Dashboard ------------------------------------------------------------- */
+
+void cui_dashboard(client *cli, cs_client *cs) {
   vec2i avail = ui_avail((vec2i){0, 0});
   i16 h = avail.y >= 32 ? 15 : 0;
   i16 w = avail.x >= 80 ? 30 : 0;
@@ -153,12 +162,7 @@ void cui_dashboard(cs_client *cs) {
       ui_frame_end();
     }
     ui_frame_begin((rect){w, h, 0, 0}, UI_FRAME_NONE, (vec2i){0, 0});
-    {
-      ui_rect((rect){0, 0}); // Placeholder
-      ui_anchor_next(UI_CENTER, UI_CENTER);
-      ui_origin_next(UI_CENTER, UI_CENTER);
-      ui_text((rect){0, 0, 0, 1}, "This space reserved for logs");
-    }
+    cui_live_logs(cli, cs);
     ui_frame_end();
   }
 }
@@ -320,6 +324,187 @@ void cui_stats_breakdown(cs_stats *l) {
   ui_frame_end();
 }
 
+static i32 _log_type_color[] = {
+  [LOG_TYPE_AUTH] = RGB(1, 3, 5),
+  [LOG_TYPE_CONNECT] = RGB(2, 5, 3),
+  [LOG_TYPE_CLOSE] = RGB(3, 2, 4),
+  [LOG_TYPE_ADMIN] = RGB(5, 1, 4),
+  [LOG_TYPE_POP3_CRED] = RGB(5, 4, 2),
+};
+
+void cui_live_logs(client *cli, cs_client *cs) {
+  cs_logs *l = &cs->logs;
+  ui_window((rect){0, 0}, "server log", (vec2i){1, 0});
+  {
+    ui_anchor(UI_END, UI_START);
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-21, -1}, "┐    ┌");
+    ui_text((rect){-20, -1}, "more");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-20, -1}, A_BOLD, "m");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-14, -1}, "┐   ┌");
+    ui_text((rect){-13, -1}, "top");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-13, -1}, A_BOLD, "t");
+
+    ui_color_next(COLOR_WIN_BORDER);
+    ui_text((rect){-8, -1}, "┐      ┌");
+    ui_text((rect){-7, -1}, "live");
+    ui_color_next(COLOR_HIGHLIGHT);
+    ui_text_a((rect){-5, -1}, A_BOLD, "v");
+    if (cs->logs.timer.mode == TIMER_ENABLED) {
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_spinner((rect){-2, -1});
+    } else {
+      ui_text((rect){-2, -1}, "X");
+    }
+
+    ui_anchor(UI_START, UI_START);
+  }
+
+  vec2i avail = ui_avail((vec2i){0, 0});
+  u16 pmax = (u16) min(LOGS_MAX, max(1, avail.y));
+
+  if (!l->loaded) {
+    ui_anchor_next(UI_CENTER, UI_CENTER);
+    ui_origin_next(UI_CENTER, UI_CENTER);
+    ui_text((rect){0, 0, 0, 1}, "Fetching logs...");
+  } else {
+    i16 log_bottom = avail.y - 1;
+    i16 text_x = 37;
+    i16 text_w = max(1, avail.x - text_x);
+    i16 y = 0;
+
+    for_range(i, 0, l->n_records) {
+      if (y >= log_bottom) break;
+
+      cs_log_record *r = &l->records[i];
+
+      char time_iso[TIMESTAMP_MIN_BUF_SIZE];
+      format_timestamp_ms(r->timestamp_ms, time_iso);
+
+      ui_text((rect){0, y}, "%19s", time_iso);
+      ui_text((rect){20, y}, "%6lu", r->session_id);
+      ui_color_next(_log_type_color[r->type]);
+      ui_text_a((rect){27, y}, A_BOLD, "%-10s", log_type_name[r->type]);
+
+      rect trect = {text_x, y, text_w, log_bottom - y};
+      u16 lines = 1;
+      switch (r->type) {
+      case LOG_TYPE_AUTH: {
+        if (r->auth.result == LOG_AUTH_OK) {
+          lines = ui_text_wrap(
+            trect,
+            "%s logged in from %s:%d",
+            r->auth.uname,
+            r->auth.client.addr,
+            r->auth.client.port
+          );
+        } else {
+          ui_color_next(RGB(5, 2, 2));
+          lines = ui_text_wrap(
+            trect,
+            "failed auth attempt for %s from %s:%d (%s)",
+            r->auth.uname,
+            r->auth.client.addr,
+            r->auth.client.port,
+            log_auth_result_name[r->auth.result]
+          );
+        }
+        break;
+      }
+      case LOG_TYPE_CLOSE: {
+        char relayed_str[100] = {0};
+        if (r->close.bytes_c2r > 0 || r->close.bytes_r2c > 0) {
+          u64 num_c2r, num_r2c;
+          const char *unit_c2r, *unit_r2c;
+          _human_readable_bytes(r->close.bytes_c2r, &num_c2r, &unit_c2r, 1);
+          _human_readable_bytes(r->close.bytes_r2c, &num_r2c, &unit_r2c, 1);
+          snprintf(
+            relayed_str,
+            sizeof(relayed_str),
+            ", relayed %lu%s/%lu%s",
+            num_c2r,
+            unit_c2r,
+            num_r2c,
+            unit_r2c
+          );
+        }
+        lines = ui_text_wrap(
+          trect,
+          "closed after %lums in state %s (%s%s)",
+          r->close.duration_ms,
+          cs_session_state_name[r->close.last_state],
+          log_close_reason_name[r->close.reason],
+          relayed_str
+        );
+        break;
+      }
+      case LOG_TYPE_CONNECT: {
+        if (r->connect.status == S5R_SUCCESS) {
+          lines = ui_text_wrap(
+            trect,
+            "connected to %s:%d (%s)",
+            r->connect.target.addr,
+            r->connect.target.port,
+            r->connect.connected.addr
+          );
+        } else {
+          ui_color_next(RGB(5, 2, 2));
+          lines = ui_text_wrap(
+            trect,
+            "connection to %s:%d failed (%s)",
+            r->connect.target.addr,
+            r->connect.target.port,
+            socks_status_name[r->connect.status]
+          );
+        }
+        break;
+      }
+      case LOG_TYPE_ADMIN: {
+        // Currently unused; reserved.
+        break;
+      }
+      case LOG_TYPE_POP3_CRED: {
+        lines = ui_text_wrap(
+          trect,
+          "pop3 credentials %s:%s for %s:%d from %s:%d",
+          r->pop3_cred.uname,
+          r->pop3_cred.password,
+          r->pop3_cred.target.addr,
+          r->pop3_cred.target.port,
+          r->pop3_cred.client.addr,
+          r->pop3_cred.client.port
+        );
+        break;
+      }
+      }
+      y += (i16) lines;
+    }
+
+    if (!l->reached_end && avail.y > 1) {
+      ui_color_next(COLOR_HIGHLIGHT);
+      ui_anchor_next(UI_CENTER, UI_END);
+      ui_origin_next(UI_CENTER, UI_START);
+      ui_text((rect){0, 0}, "newer logs available (m)");
+    }
+  }
+  ui_frame_end();
+
+  if (ui_take_char('m')) {
+    req_logs_live_poll(cli, cs, pmax);
+  } else if (ui_take_char('t')) {
+    cs_logs_reset_live(cs);
+    req_logs_live_poll(cli, cs, pmax);
+  } else if (ui_take_char('v')) {
+    cs_logs_toggle_live(cs);
+  }
+}
+
+/* -- Sessions -------------------------------------------------------------- */
+
 static u8 _sessions_pmax(i16 avail_h) {
   i16 available = avail_h - 1;
   if (available < 1) available = 1;
@@ -395,12 +580,16 @@ void cui_sessions(client *cli, cs_sessions *s) {
     req_sessions(cli, pmax, s->cursor);
 }
 
+/* -- Users ----------------------------------------------------------------- */
+
 void cui_users() {
   ui_rect((rect){0, 0}); // Placeholder
   ui_anchor_next(UI_CENTER, UI_CENTER);
   ui_origin_next(UI_CENTER, UI_CENTER);
   ui_text((rect){0, 0, 0, 1}, "Users not yet implemented");
 }
+
+/* -- Config ---------------------------------------------------------------- */
 
 static usize _config_collect_values(
   const cs_config *cfg,

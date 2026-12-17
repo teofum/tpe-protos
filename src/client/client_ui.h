@@ -23,9 +23,10 @@ bool cui_login(cs_login *l, bool *quit, bool active);
 
 void cui_statusline(client *cli, cs_client *cs);
 
-void cui_dashboard(cs_client *cs);
-void cui_stats(cs_stats *l);
-void cui_stats_breakdown(cs_stats *l);
+void cui_dashboard(client *cli, cs_client *cs);
+void cui_stats(cs_stats *st);
+void cui_stats_breakdown(cs_stats *st);
+void cui_live_logs(client *cli, cs_client *cs);
 
 void cui_sessions(client *cli, cs_sessions *s);
 

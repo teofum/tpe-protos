@@ -32,4 +32,8 @@ typedef enum {
   LOG_CLOSE_SERVER_SHUTDOWN = 12,
 } log_close_reason;
 
+extern const char *log_type_name[];
+extern const char *log_auth_result_name[];
+extern const char *log_close_reason_name[];
+
 #endif

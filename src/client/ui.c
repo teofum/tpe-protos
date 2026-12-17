@@ -8,6 +8,7 @@
 #include <wchar.h>
 
 #include <shared/mem.h>
+#include <shared/time_utils.h>
 #include <shared/types.h>
 #include <shared/utils.h>
 
@@ -355,29 +356,75 @@ void ui_window(rect r, const char *title, vec2i padding) {
 
 /* -- Text ------------------------------------------------------------------ */
 
-void _vtext(rect r, bool wrap, i32 attr, const char *fmt, va_list args) {
+u16 _vtext(rect r, bool wrap, i32 attr, const char *fmt, va_list args) {
   char *str = NULL;
   i32 len = vasprintf(&str, fmt, args);
   assert(len != -1);
   if (!len) {
     free(str);
-    return;
+    return 0;
   }
 
   if (r.w == 0 && !wrap) r.w = len;
   r = _align_default(r);
   attr_set(attr, _default_color(), NULL);
+
+  u16 lines = 0;
   if (wrap) {
-    // TODO
+    if (r.w <= 0 || r.h <= 0) {
+      free(str);
+      return 0;
+    }
+
+    const char *p = str;
+    const char *end = str + len;
+    usize width = (usize) r.w;
+    while (p < end && lines < (u16) r.h) {
+      while (p < end && isspace((unsigned char) *p)) p++;
+      if (p >= end) break;
+
+      usize remaining = (usize) (end - p);
+      usize line_len;
+      usize advance;
+
+      if (remaining <= width) {
+        line_len = remaining;
+        advance = remaining;
+      } else if (isspace((unsigned char) p[width])) {
+        line_len = width;
+        advance = width;
+      } else {
+        usize break_len = 0;
+        for (usize i = width; i > 0; i--) {
+          if (isspace((unsigned char) p[i - 1])) {
+            break_len = i - 1;
+            break;
+          }
+        }
+        if (break_len > 0) {
+          line_len = break_len;
+          advance = break_len;
+        } else {
+          line_len = width;
+          advance = width;
+        }
+      }
+
+      mvaddnstr(r.y + lines, r.x, p, line_len);
+      lines++;
+      p += advance;
+    }
   } else {
     if (len > r.w) {
       usize offset = min(r.w - 3, 0);
       strlcpy(str + offset, "...", len - offset);
     }
     mvaddnstr(r.y, r.x, str, len);
+    lines = 1;
   }
 
   free(str);
+  return lines;
 }
 
 void ui_text(rect r, const char *fmt, ...) {
@@ -394,11 +441,12 @@ void ui_text_a(rect r, i32 attr, const char *fmt, ...) {
   va_end(args);
 }
 
-void ui_text_wrap(rect r, const char *fmt, ...) {
+u16 ui_text_wrap(rect r, const char *fmt, ...) {
   va_list args;
   va_start(args, fmt);
-  _vtext(r, true, A_NORMAL, fmt, args);
+  u16 lines = _vtext(r, true, A_NORMAL, fmt, args);
   va_end(args);
+  return lines;
 }
 
 /* -- Button ---------------------------------------------------------------- */
@@ -656,4 +704,26 @@ void ui_progress(rect r, u64 val, u64 max) {
     attr_set(A_BOLD, RGB(max(0, min(red, 5)), max(0, min(grn, 5)), 2), NULL);
     mvaddstr(r.y, r.x + x, blocks[lval]);
   }
+}
+
+static const u8 _spinner[] = {
+  0b00000111,
+  0b00010011,
+  0b00110001,
+  0b01110000,
+  0b11100000,
+  0b11001000,
+  0b10001100,
+  0b00001110,
+};
+
+void ui_spinner(rect r) {
+  u64 t = timespec_to_ms(get_monotonic_time());
+  t = (t / 100) % sizeof(_spinner);
+
+  r.w = r.h = 1;
+  r = _align_default(r);
+
+  attr_set(A_BOLD, _default_color(), NULL);
+  mvaddwstr(r.y, r.x, BRAILLE(_spinner[t]));
 }

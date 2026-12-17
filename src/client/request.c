@@ -256,18 +256,19 @@ bool req_logs(
   return success;
 }
 
-bool req_logs_live_poll(client *cli, cs_client *cs) {
+bool req_logs_live_poll(client *cli, cs_client *cs, u16 max_records) {
   if (!cli || !cs || cs->logs.poll_pending) return false;
 
   cs->logs.fill_mode = CS_LOGS_FILL_PREPEND;
-  if (!req_logs(cli, &cs->logs.filter, cs->logs.cursor, LOGS_MAX))
+  if (!req_logs(cli, &cs->logs.filter, cs->logs.cursor, max_records))
     return false;
   cs->logs.poll_pending = true;
   return true;
 }
 
-bool req_logs_live_tick(client *cli, cs_client *cs) {
-  if (!cli || !cs || cl_state(cli) != CS_READY) return false;
+bool req_logs_live_tick(client *cli, cs_client *cs, u16 max_records) {
+  if (!cli || !cs || cl_state(cli) != CS_READY || max_records == 0)
+    return false;
   if (!timer_update(&cs->logs.timer)) return false;
-  return req_logs_live_poll(cli, cs);
+  return req_logs_live_poll(cli, cs, max_records);
 }

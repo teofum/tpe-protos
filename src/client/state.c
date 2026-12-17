@@ -5,9 +5,11 @@
 #include <shared/circular_buffer.h>
 #include <shared/dyn_array.h>
 #include <shared/mem.h>
+#include <shared/time_utils.h>
 #include <shared/timer.h>
 #include <shared/utils.h>
 
+#include "client/client.h"
 #include "state.h"
 
 #define LOGIN_UI_ITEMS 4
@@ -114,6 +116,34 @@ void cs_logs_stop_live(cs_client *cs) {
   timer_set_mode(&cs->logs.timer, TIMER_DISABLED);
 }
 
+void cs_logs_reset_live(cs_client *cs) {
+  if (!cs) return;
+
+  cs_logs *logs = &cs->logs;
+  logs->n_records = 0;
+  logs->cursor = 0;
+  logs->reached_end = false;
+  logs->loaded = false;
+  logs->filter.from_ms = timespec_to_ms(get_wall_time());
+}
+
+void cs_logs_toggle_live(cs_client *cs) {
+  if (!cs) return;
+
+  timer *t = &cs->logs.timer;
+  timer_set_mode(t, t->mode == TIMER_DISABLED ? TIMER_ENABLED : TIMER_DISABLED);
+}
+
+u16 cs_logs_pmax(void) {
+  // The dashboard shows logs only when its content area is at least 32 rows
+  // tall, below a 15-row stats pane and inside a 2-row bordered window
+  i16 content_h = ui_screen_bounds().h - 1;
+  if (content_h < 32) return 0;
+  i16 rows = content_h - 15 - 2;
+  if (rows < 1) rows = 1;
+  return (u16) min(LOGS_MAX, rows);
+}
+
 static void _init_config(cs_config *config) {
   memset(config, 0, sizeof(cs_config));
   ui_numbuf_init(
@@ -154,9 +184,9 @@ static void _destroy_config(cs_config *config) {
   if (config->log_path.buf) free(config->log_path.buf);
 }
 
-cs_client *cs_init() {
+cs_client *cs_init(client *cli) {
   cs_client *cs = new(cs_client);
-  cs_reset(cs);
+  cs_reset(cs, cli);
 
   return cs;
 }
@@ -174,24 +204,18 @@ void cs_destroy(cs_client *cs) {
   free(cs);
 }
 
-void cs_reset(cs_client *cs) {
-  cs->active_panel = P_DASHBOARD;
-
-  _init_login(&cs->login);
-  _init_stats(&cs->stats);
-  _init_sessions(&cs->sessions);
-  _init_logs(&cs->logs);
-  _init_config(&cs->config);
-}
-
 static void _dashboard_enter(client *cli, cs_client *cs) {
-  (void) cli;
-  (void) cs;
+  cs_log_filter live_log_filter = {
+    .from_ms = timespec_to_ms(get_wall_time()),
+  };
+  cs_logs_start_live(cs, &live_log_filter, LOGS_LIVE_TIMER_DEFAULT);
+  u16 pmax = cs_logs_pmax();
+  if (cl_state(cli) == CS_READY && pmax > 0) req_logs_live_poll(cli, cs, pmax);
 }
 
 static void _dashboard_leave(client *cli, cs_client *cs) {
   (void) cli;
-  (void) cs;
+  cs_logs_stop_live(cs);
 }
 
 static void _sessions_enter(client *cli, cs_client *cs) {
@@ -261,6 +285,17 @@ static void _panel_enter(client *cli, cs_client *cs) {
     _config_enter(cli, cs);
     break;
   }
+}
+
+void cs_reset(cs_client *cs, client *cli) {
+  _init_login(&cs->login);
+  _init_stats(&cs->stats);
+  _init_sessions(&cs->sessions);
+  _init_logs(&cs->logs);
+  _init_config(&cs->config);
+
+  cs->active_panel = P_DASHBOARD;
+  _panel_enter(cli, cs);
 }
 
 void cs_switch_panel(client *cli, cs_client *cs, cs_ui_panel panel) {

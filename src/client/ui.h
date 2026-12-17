@@ -29,7 +29,7 @@
 
 #define COLOR_DEFAULT GREY(20)
 #define COLOR_DIM GREY(14)
-#define COLOR_HIGHLIGHT RGB(5, 2, 2)
+#define COLOR_HIGHLIGHT RGB(2, 4, 3)
 
 #define COLOR_WIN_BORDER GREY(10)
 #define COLOR_WIN_TITLE WHITE
@@ -116,7 +116,7 @@ void ui_window(rect r, const char *title, vec2i padding);
 
 void ui_text(rect r, const char *fmt, ...);
 void ui_text_a(rect r, i32 attr, const char *fmt, ...);
-void ui_text_wrap(rect r, const char *fmt, ...);
+u16 ui_text_wrap(rect r, const char *fmt, ...);
 
 bool ui_button(rect r, const char *label, bool active);
 
@@ -135,5 +135,7 @@ void ui_histogram(
 );
 
 void ui_progress(rect r, u64 val, u64 max);
+
+void ui_spinner(rect r);
 
 #endif
