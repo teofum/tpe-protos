@@ -131,6 +131,12 @@ La resolución DNS planteó otro problema: un hilo podía terminar después de q
 
 \section{Conclusiones}
 
+Se implementó un proxy SOCKS5 con autenticación por usuario y contraseña, soporte para destinos IPv4, IPv6 y nombres de dominio, y retransmisión bidireccional. El servicio de monitoreo y el cliente de terminal permiten consultar sesiones, métricas y registros, además de administrar usuarios y parámetros en ejecución. Las pruebas funcionales muestran las respuestas esperadas para autenticación, resolución de nombres y fallas de conexión.
+
+El reemplazo de \texttt{pselect} por \texttt{epoll} y el uso de trabajadores para DNS y lectura de registros permitieron atender las conexiones sin detener el ciclo principal. En las pruebas de carga, el servidor mantuvo un comportamiento estable hasta unos 4500--5000 intentos de conexión simultáneos; a partir de 6000 se degradó la aceptación de sesiones y entre 8000 y 10000 el rendimiento dejó de ser útil. Aun bajo esa carga, el proceso y el cliente de monitoreo siguieron activos, y el servidor volvió a aceptar conexiones al finalizar la prueba. Estos valores describen el entorno ensayado, no una capacidad garantizada para cualquier despliegue.
+
+La operación conserva límites de seguridad importantes: las contraseñas viajan sin cifrar en SOCKS5 y en el protocolo de monitoreo, y el registro de credenciales POP3 puede guardarlas en claro. Por eso, al utilizar el sistema fuera de las pruebas, se debe restringir el acceso al servicio de monitoreo y proteger el archivo de registros.
+
 \section{Ejemplos de prueba}
 
 \subsection{Pruebas funcionales}
